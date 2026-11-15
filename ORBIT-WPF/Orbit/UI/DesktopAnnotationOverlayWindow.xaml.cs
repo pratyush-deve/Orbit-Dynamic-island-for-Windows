@@ -27,13 +27,16 @@ public partial class DesktopAnnotationOverlayWindow : Window
     private bool _isClickThrough = false;
     private AnnotationToolMode _currentTool = AnnotationToolMode.Cursor;
     private MediaColor _currentColor = MediaColor.FromRgb(0xEF, 0x44, 0x44);
+    private double _strokeWidth = 3.5;
 
     public IntPtr Hwnd => _hwnd;
     public bool IsClickThrough => _isClickThrough;
     public AnnotationToolMode CurrentTool => _currentTool;
     public MediaColor CurrentColor => _currentColor;
+    public double StrokeWidth => _strokeWidth;
     public Func<NativeMethods.POINT, bool>? IsOverToolbarOrPaletteFunc { get; set; }
     public Action? RequestCursorModeAction { get; set; }
+    public Action? DismissPopupsAction { get; set; }
 
     public DesktopAnnotationOverlayWindow() : this(IntPtr.Zero)
     {
@@ -136,17 +139,38 @@ public partial class DesktopAnnotationOverlayWindow : Window
     {
         if (AnnotationCanvas == null) return;
 
-        var da = new DrawingAttributes
+        if (AnnotationCanvas.DefaultDrawingAttributes != null)
         {
-            Color = _currentColor,
-            Width = 3.5,
-            Height = 3.5,
-            FitToCurve = true,
-            StylusTip = StylusTip.Ellipse,
-            IgnorePressure = true
-        };
+            AnnotationCanvas.DefaultDrawingAttributes.Color = _currentColor;
+            AnnotationCanvas.DefaultDrawingAttributes.Width = _strokeWidth;
+            AnnotationCanvas.DefaultDrawingAttributes.Height = _strokeWidth;
+            AnnotationCanvas.DefaultDrawingAttributes.FitToCurve = true;
+            AnnotationCanvas.DefaultDrawingAttributes.StylusTip = StylusTip.Ellipse;
+            AnnotationCanvas.DefaultDrawingAttributes.IgnorePressure = true;
+        }
+        else
+        {
+            var da = new DrawingAttributes
+            {
+                Color = _currentColor,
+                Width = _strokeWidth,
+                Height = _strokeWidth,
+                FitToCurve = true,
+                StylusTip = StylusTip.Ellipse,
+                IgnorePressure = true
+            };
+            AnnotationCanvas.DefaultDrawingAttributes = da;
+        }
+    }
 
-        AnnotationCanvas.DefaultDrawingAttributes = da;
+    /// <summary>
+    /// Sets the drawing stroke thickness for subsequent pen strokes.
+    /// </summary>
+    public void SetStrokeWidth(double width)
+    {
+        _strokeWidth = Math.Max(1.0, width);
+        ApplyDrawingAttributes();
+        OrbitLogger.Info(LogCategory, $"Overlay stroke width updated to {_strokeWidth}.");
     }
 
     /// <summary>
@@ -398,6 +422,21 @@ public partial class DesktopAnnotationOverlayWindow : Window
         }
 
         return current != IntPtr.Zero ? current : foundTopLevel;
+    }
+
+    protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
+    {
+        base.OnPreviewMouseDown(e);
+        try
+        {
+            var ptScreen = PointToScreen(e.GetPosition(this));
+            var pt = new NativeMethods.POINT((int)ptScreen.X, (int)ptScreen.Y);
+            if (!IsOverOrbitUI(pt))
+            {
+                DismissPopupsAction?.Invoke();
+            }
+        }
+        catch { }
     }
 
     protected override void OnPreviewMouseRightButtonDown(MouseButtonEventArgs e)

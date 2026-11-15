@@ -17,7 +17,7 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- 1. Header Toolbar -->
+        <!-- 1. Header Toolbar (Material 3) -->
         <Grid Grid.Row="0" Margin="0,0,0,6">
             <Grid.ColumnDefinitions>
                 <!-- Back Button -->
@@ -28,55 +28,58 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <!-- Back to Dashboard Button -->
+            <!-- Back to Dashboard Button (Material 3 Tonal) -->
             <Button x:Name="BtnBack"
                     Grid.Column="0"
-                    Width="24"
-                    Height="24"
+                    Width="26"
+                    Height="26"
                     VerticalAlignment="Center"
                     Cursor="Hand"
                     Click="OnBackClicked">
                 <Button.Template>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="BackBorder"
-                                Background="#221834"
-                                BorderBrush="#472C6F"
+                                Background="#D4312A48"
+                                BorderBrush="#667D71A8"
                                 BorderThickness="1"
-                                CornerRadius="6"
+                                CornerRadius="10"
                                 RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
                                 <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
                             </Border.RenderTransform>
 
-                            <!-- Left Arrow Glyph -->
-                            <Path x:Name="ArrowGlyph"
-                                  Data="M9,4 L5,8 L9,12 M5,8 L13,8"
-                                  Stroke="{DynamicResource Brush.Text.Muted}"
-                                  StrokeThickness="1.4"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round"
-                                  StrokeLineJoin="Round"
-                                  HorizontalAlignment="Center"
-                                  VerticalAlignment="Center"/>
+                            <!-- Material Symbols Rounded arrow_back -->
+                            <Viewbox Width="13" Height="13" Stretch="Uniform"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Canvas Width="24" Height="24">
+                                    <Path x:Name="ArrowGlyph"
+                                          Data="M19,12 H5 M11.5,5.5 L5,12 L11.5,18.5"
+                                          Stroke="#EDEAF6"
+                                          StrokeThickness="2.2"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round"/>
+                                </Canvas>
+                            </Viewbox>
                         </Border>
 
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="BackBorder" Property="Background" Value="#352458"/>
-                                <Setter TargetName="BackBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
-                                <Setter TargetName="ArrowGlyph" Property="Stroke" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
+                                <Setter TargetName="BackBorder" Property="Background" Value="#E4413860"/>
+                                <Setter TargetName="BackBorder" Property="BorderBrush" Value="#96A396CF"/>
+                                <Setter TargetName="ArrowGlyph" Property="Stroke" Value="#FFFFFF"/>
                                 <Setter TargetName="BackBorder" Property="Effect">
                                     <Setter.Value>
-                                        <DropShadowEffect Color="#C084FC"
+                                        <DropShadowEffect Color="#7A6FA8"
                                                           BlurRadius="8"
                                                           ShadowDepth="0"
-                                                          Opacity="0.6"/>
+                                                          Opacity="0.26"/>
                                     </Setter.Value>
                                 </Setter>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="BackBorder" Property="Background" Value="#1C1032"/>
-                                <Setter TargetName="BackBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent.PurpleGlow}"/>
+                                <Setter TargetName="BackBorder" Property="Background" Value="#B8262038"/>
+                                <Setter TargetName="BackBorder" Property="BorderBrush" Value="#A6B8ACE8"/>
                                 <Setter TargetName="BackBorder" Property="RenderTransform">
                                     <Setter.Value>
                                         <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
@@ -88,44 +91,45 @@
                 </Button.Template>
             </Button>
 
-            <!-- Title & Badge -->
+            <!-- Title & WORK Tonal Badge -->
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
                 <TextBlock Text="Work"
-                           FontFamily="{DynamicResource Font.Main}"
-                           FontSize="13"
+                           FontFamily="Segoe UI Variable Display, Segoe UI"
+                           FontSize="13.5"
                            FontWeight="Bold"
-                           Foreground="{DynamicResource Brush.Text.Primary}"
+                           Foreground="#F6F4FC"
                            VerticalAlignment="Center"/>
 
-                <Border Background="#2B1A4A"
-                        BorderBrush="{DynamicResource Brush.Accent.Border}"
+                <Border Background="#CC483870"
+                        BorderBrush="#888E79BD"
                         BorderThickness="1"
-                        CornerRadius="6"
-                        Padding="6,1"
+                        CornerRadius="9.5"
+                        Padding="8,2"
                         Margin="8,0,0,0"
                         VerticalAlignment="Center">
                     <TextBlock Text="WORK"
-                               FontSize="9"
+                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                               FontSize="8.5"
                                FontWeight="Bold"
-                               Foreground="{DynamicResource Brush.Accent.PurpleLight}"/>
+                               Foreground="#DDD3FA"/>
                 </Border>
             </StackPanel>
 
-            <!-- Settings Gear Button -> Navigates to Manage Work Apps -->
+            <!-- Settings Gear Button -> Navigates to Manage Work Apps (Material 3 Tonal) -->
             <Button x:Name="BtnManageApps"
                     Grid.Column="2"
-                    Width="24"
-                    Height="24"
+                    Width="26"
+                    Height="26"
                     VerticalAlignment="Center"
                     Cursor="Hand"
                     Click="OnManageAppsClicked">
                 <Button.Template>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="SettingsBorder"
-                                Background="#221834"
-                                BorderBrush="#472C6F"
+                                Background="#D4312A48"
+                                BorderBrush="#667D71A8"
                                 BorderThickness="1"
-                                CornerRadius="6"
+                                CornerRadius="10"
                                 RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
                                 <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
@@ -134,27 +138,30 @@
                             <!-- Gear Glyph -->
                             <Path x:Name="GearGlyph"
                                   Data="M9,2 L11,2 L11.3,3.5 C11.7,3.6 12.1,3.8 12.4,4.1 L13.8,3.3 L14.8,4.3 L14,5.7 C14.3,6 14.5,6.4 14.6,6.8 L16.1,7.1 L16.1,8.9 L14.6,9.2 C14.5,9.6 14.3,10 14,10.3 L14.8,11.7 L13.8,12.7 L12.4,11.9 C12.1,12.2 11.7,12.4 11.3,12.5 L11,14 L9,14 L8.7,12.5 C8.3,12.4 7.9,12.2 7.6,11.9 L6.2,12.7 L5.2,11.7 L6,10.3 C5.7,10 5.5,9.6 5.4,9.2 L3.9,8.9 L3.9,7.1 L5.4,6.8 C5.5,6.4 5.7,6 6,5.7 L5.2,4.3 L6.2,3.3 L7.6,4.1 C7.9,3.8 8.3,3.6 8.7,3.5 Z M10,5.8 A2.2,2.2 0 1,0 10,10.2 A2.2,2.2 0 1,0 10,5.8 Z"
-                                  Fill="{DynamicResource Brush.Text.Muted}"
+                                  Fill="#EDEAF6"
+                                  Width="14"
+                                  Height="14"
+                                  Stretch="Uniform"
                                   HorizontalAlignment="Center"
                                   VerticalAlignment="Center"/>
                         </Border>
 
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="SettingsBorder" Property="Background" Value="#352458"/>
-                                <Setter TargetName="SettingsBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
-                                <Setter TargetName="GearGlyph" Property="Fill" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
+                                <Setter TargetName="SettingsBorder" Property="Background" Value="#E4413860"/>
+                                <Setter TargetName="SettingsBorder" Property="BorderBrush" Value="#96A396CF"/>
+                                <Setter TargetName="GearGlyph" Property="Fill" Value="#FFFFFF"/>
                                 <Setter TargetName="SettingsBorder" Property="Effect">
                                     <Setter.Value>
-                                        <DropShadowEffect Color="#C084FC"
+                                        <DropShadowEffect Color="#7A6FA8"
                                                           BlurRadius="8"
                                                           ShadowDepth="0"
-                                                          Opacity="0.6"/>
+                                                          Opacity="0.26"/>
                                     </Setter.Value>
                                 </Setter>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="SettingsBorder" Property="Background" Value="#1C1032"/>
+                                <Setter TargetName="SettingsBorder" Property="Background" Value="#B8262038"/>
                                 <Setter TargetName="SettingsBorder" Property="RenderTransform">
                                     <Setter.Value>
                                         <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
@@ -204,10 +211,10 @@
         <!-- Empty Workspace Fallback if 0 apps are selected -->
         <Border x:Name="EmptyWorkspacePrompt"
                 Grid.Row="1"
-                Background="#160F24"
-                BorderBrush="#3D295F"
+                Background="#C8221C34"
+                BorderBrush="#556D6294"
                 BorderThickness="1"
-                CornerRadius="8"
+                CornerRadius="12"
                 Padding="16,10"
                 Margin="0,2,0,2"
                 Visibility="Collapsed"
@@ -215,15 +222,15 @@
                 VerticalAlignment="Center">
             <StackPanel HorizontalAlignment="Center">
                 <TextBlock Text="No applications selected"
-                           FontFamily="{DynamicResource Font.Main}"
+                           FontFamily="Segoe UI Variable Text, Segoe UI"
                            FontSize="11"
                            FontWeight="SemiBold"
-                           Foreground="{DynamicResource Brush.Text.Muted}"
+                           Foreground="#EDEAF6"
                            HorizontalAlignment="Center"/>
-                <TextBlock Text="Click the ⚙️ icon above to add apps"
-                           FontFamily="{DynamicResource Font.Main}"
+                <TextBlock Text="Use Settings above to add apps"
+                           FontFamily="Segoe UI Variable Text, Segoe UI"
                            FontSize="9.5"
-                           Foreground="#7C6D96"
+                           Foreground="#A69CC4"
                            Margin="0,3,0,0"
                            HorizontalAlignment="Center"/>
             </StackPanel>
@@ -235,8 +242,8 @@
                 Width="90"
                 Height="2.5"
                 Visibility="Collapsed"
-                Background="#221538"
-                BorderBrush="#3E2368"
+                Background="#992A2240"
+                BorderBrush="#556D6294"
                 BorderThickness="0.8"
                 CornerRadius="1.25"
                 HorizontalAlignment="Center"
@@ -248,14 +255,14 @@
                         Height="2.5"
                         Width="28"
                         HorizontalAlignment="Left"
-                        Background="#A855F7"
+                        Background="#B8A3F8"
                         CornerRadius="1.25"
                         SnapsToDevicePixels="True">
                     <Border.RenderTransform>
                         <TranslateTransform x:Name="AppsScrollThumbTransform" X="0"/>
                     </Border.RenderTransform>
                     <Border.Effect>
-                        <DropShadowEffect Color="#A855F7" BlurRadius="4" ShadowDepth="0" Opacity="0.45"/>
+                        <DropShadowEffect Color="#8E77D6" BlurRadius="4" ShadowDepth="0" Opacity="0.25"/>
                     </Border.Effect>
                 </Border>
             </Grid>

@@ -50,17 +50,23 @@ public partial class MainWindow : Window
     // Standard dimensions (DIPs)
     public const double CollapsedWidth = 160.0;
     public const double CollapsedHeight = 38.0;
-    public const double QuickActionsWidth = 310.0;
-    public const double QuickActionsHeight = 48.0;
+    public const double QuickActionsWidth = 200.0;
+    public const double QuickActionsHeight = 96.0;
+    public const double VoiceModeWidth = 200.0;
+    public const double VoiceModeHeight = 72.0;
     public const double AnnotationToolbarWidth = 420.0;
+    public const double AnnotationToolbarHeight = 46.0;
     public const double TuckedToolbarWidth = 72.0;
-    public const double FileDockTotalHeight = 150.0;
+    public const double FileDockWidth = 320.0;
+    public const double FileDockHeight = 175.0;
     public const double HoverActivationSeconds = 2.0;
-    public const double CollapseDelayMilliseconds = 450.0;
+    public const double CollapseDelayMilliseconds = 4500.0;
     public const double ExpandedWidth = 480.0;
     public const double ExpandedHeight = 168.0;
     public const double NotesWidth = 500.0;
     public const double NotesHeight = 280.0;
+    public const double AiModeWidth = 720.0;
+    public const double AiModeHeight = 460.0;
     public const double TopMargin = 0.0;
 
     private readonly IMonitorService _monitorService;
@@ -112,11 +118,13 @@ public partial class MainWindow : Window
     // File Dock & Quick Actions state management
     private bool _isFileDockOpen = false;
     private bool _isFileDockTransitioning = false;
+    private bool _isClosingToFileDockCollapsed = false;
     private bool _isVoiceModeActive = false;
     private bool _isAnnotationModeActive = false;
     private AnnotationToolMode _currentAnnotationTool = AnnotationToolMode.Cursor;
     private string _currentAnnotationColorHex = "#EF4444";
     private MediaColor _currentAnnotationColor = MediaColor.FromRgb(0xEF, 0x44, 0x44);
+    private double _currentStrokeWidth = 3.5;
     private Orbit.UI.DesktopAnnotationOverlayWindow? _annotationOverlayWindow;
     public bool IsFileDockOpen => _isFileDockOpen;
     public bool IsVoiceModeActive => _isVoiceModeActive;
@@ -124,6 +132,7 @@ public partial class MainWindow : Window
     public AnnotationToolMode CurrentAnnotationTool => _currentAnnotationTool;
     public string CurrentAnnotationColorHex => _currentAnnotationColorHex;
     public MediaColor CurrentAnnotationColor => _currentAnnotationColor;
+    public double CurrentStrokeWidth => _currentStrokeWidth;
     public Orbit.UI.DesktopAnnotationOverlayWindow? AnnotationOverlayWindow => _annotationOverlayWindow;
     public IFileDockService FileDockService => _fileDockService;
     public IVoiceSessionManager VoiceSessionManager => _voiceSessionManager;
@@ -144,6 +153,7 @@ public partial class MainWindow : Window
     private static readonly LinearGradientBrush BrushGreenNotchShelf = CreateGreenShelfBrush();
     private static readonly LinearGradientBrush BrushRedNotchOutline = CreateRedOutlineBrush();
     private static readonly LinearGradientBrush BrushRedNotchShelf = CreateRedShelfBrush();
+    private static readonly LinearGradientBrush BrushToolbarOutline = CreateToolbarOutlineBrush();
 
     private static LinearGradientBrush CreatePurpleOutlineBrush()
     {
@@ -210,6 +220,18 @@ public partial class MainWindow : Window
         brush.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(0x20, 0xEF, 0x44, 0x44), 0.25));
         brush.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(0x50, 0xEF, 0x44, 0x44), 0.65));
         brush.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(0x85, 0xEF, 0x44, 0x44), 1.0));
+        brush.Freeze();
+        return brush;
+    }
+
+    private static LinearGradientBrush CreateToolbarOutlineBrush()
+    {
+        var brush = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+        brush.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(0x18, 0x94, 0x8B, 0xB8), 0.0));
+        brush.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(0x28, 0x94, 0x8B, 0xB8), 0.15));
+        brush.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(0x42, 0x84, 0x7B, 0xA8), 0.50));
+        brush.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(0x58, 0x75, 0x6D, 0x98), 0.85));
+        brush.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(0x68, 0x82, 0x79, 0xA8), 1.0));
         brush.Freeze();
         return brush;
     }
@@ -312,9 +334,28 @@ public partial class MainWindow : Window
             return new[] { new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(x, y), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal) };
         };
 
+        // CustomPopupPlacementCallback to precisely center the Stroke Width Popup directly below the Stroke Width button
+        AnnotationStrokeWidthPopup.CustomPopupPlacementCallback = (popupSize, targetSize, offset) =>
+        {
+            double x = Math.Round((targetSize.Width - popupSize.Width) / 2.0);
+            double y = Math.Round(targetSize.Height + 6.0);
+            return new[] { new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(x, y), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal) };
+        };
+
         AnnotationColorPalettePopup.Opened += (s, e) =>
         {
             if (AnnotationColorPalettePopup.Child is UIElement child &&
+                PresentationSource.FromVisual(child) is HwndSource source &&
+                source.Handle != IntPtr.Zero)
+            {
+                NativeMethods.SetWindowPos(source.Handle, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
+                    NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+            }
+        };
+
+        AnnotationStrokeWidthPopup.Opened += (s, e) =>
+        {
+            if (AnnotationStrokeWidthPopup.Child is UIElement child &&
                 PresentationSource.FromVisual(child) is HwndSource source &&
                 source.Handle != IntPtr.Zero)
             {
@@ -385,6 +426,28 @@ public partial class MainWindow : Window
 
         EnsureOverlayZOrder();
 
+        // Collapse Quick Actions toolbar when focus moves away from ORBIT to another application
+        if (_isQuickActionsOpen && !_isTransitioningToFullExpand && !_isHoverCollapsing && !_isVoiceModeActive && !_isAnnotationModeActive && !_isAiGenerating && !_isAiResponseBubbleOpen)
+        {
+            _ = Dispatcher.InvokeAsync(() =>
+            {
+                if (_isQuickActionsOpen && !_isTransitioningToFullExpand && !_isHoverCollapsing && !_isVoiceModeActive && !_isAnnotationModeActive)
+                {
+                    if (_isFileDockOpen)
+                    {
+                        if (_fileDockService.CurrentMode != FileDockMode.Pinned || _fileDockService.Items.Count == 0)
+                        {
+                            CloseFileDock(toQuickActions: false);
+                        }
+                    }
+                    else
+                    {
+                        ExecuteHoverCollapse();
+                    }
+                }
+            });
+        }
+
         // Packaged WinUI/MSIX apps (e.g. WhatsApp.Root) finish maximizing/re-parenting ~100ms after foreground activation
         _ = Dispatcher.InvokeAsync(async () =>
         {
@@ -434,9 +497,17 @@ public partial class MainWindow : Window
         };
 
         // Initialize active apps manager, system controls, dev workspace, AI agent monitor, social/work hubs, and responsive height changes
-        IslandPanel.Initialize(_windowManager, _systemControlsService, _devWorkspaceService, _agentStateManager, _attentionManager, _socialHubService, _workHubService, _notesService, _systemMonitorService, _ollamaServerManager);
+        IslandPanel.Initialize(_windowManager, _systemControlsService, _devWorkspaceService, _agentStateManager, _attentionManager, _socialHubService, _workHubService, _notesService, _systemMonitorService, _ollamaServerManager, _aiAssistantService);
         IslandPanel.DesiredHeightChanged += OnIslandDesiredHeightChanged;
         IslandPanel.NotesModeChanged += OnNotesModeChanged;
+        IslandPanel.AiModeChanged += OnAiModeChanged;
+
+        if (_aiAssistantService != null)
+        {
+            _aiAssistantService.GenerationStarted += OnQwenTaskStarted;
+            _aiAssistantService.GenerationCompleted += OnQwenTaskCompleted;
+            _aiAssistantService.GenerationFailed += OnQwenTaskFailed;
+        }
 
         FileDockPanel.Initialize(_fileDockService);
 
@@ -555,6 +626,49 @@ public partial class MainWindow : Window
         BeginAnimation(HeightProperty, heightAnim);
     }
 
+    private void OnAiModeChanged(bool isActive)
+    {
+        if (isActive)
+        {
+            HideQwenTaskIndicator();
+        }
+
+        if (_lifecycleService.CurrentState != CompanionState.Expanded) return;
+
+        var primary = _monitorService.GetPrimaryMonitor();
+        double targetWidth = isActive ? AiModeWidth : ExpandedWidth;
+        double targetHeight = isActive ? AiModeHeight : ExpandedHeight;
+
+        var (targetLeft, topY) = _monitorService.GetTopCenterPosition(primary, targetWidth, TopMargin);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var duration = TimeSpan.FromMilliseconds(240);
+
+        if (double.IsNaN(Left)) Left = targetLeft;
+        if (double.IsNaN(Width)) Width = targetWidth;
+        if (double.IsNaN(Height)) Height = targetHeight;
+
+        var widthAnim = new DoubleAnimation(targetWidth, duration) { EasingFunction = ease };
+        var leftAnim = new DoubleAnimation(targetLeft, duration) { EasingFunction = ease };
+        var heightAnim = new DoubleAnimation(targetHeight, duration) { EasingFunction = ease };
+
+        widthAnim.Completed += (s, e) =>
+        {
+            Width = targetWidth;
+            Left = targetLeft;
+            Height = targetHeight;
+
+            BeginAnimation(WidthProperty, null);
+            BeginAnimation(LeftProperty, null);
+            BeginAnimation(HeightProperty, null);
+
+            _overlayService.ReapplyTopmost(_hwnd);
+        };
+
+        BeginAnimation(WidthProperty, widthAnim);
+        BeginAnimation(LeftProperty, leftAnim);
+        BeginAnimation(HeightProperty, heightAnim);
+    }
+
     private void OnWindowDeactivated(object? sender, EventArgs e)
     {
         OrbitLogger.Debug(LogCategory, $"Window deactivated. CurrentState = {_lifecycleService.CurrentState}");
@@ -562,11 +676,39 @@ public partial class MainWindow : Window
         // Reapply topmost so ORBIT stays pinned to the top of the screen even when the user clicks into other applications
         EnsureOverlayZOrder();
 
-        // The topbar, AI response bubble, QuickActions, Voice mode, Annotation mode, and FileDock remain ACTIVE
-        // even when focus moves to another window (e.g. IDE, browser, terminal).
-        // Clicking outside ORBIT must NOT dismiss or collapse the topbar.
-        if (_isAiGenerating || _isAiResponseBubbleOpen || _isVoiceModeActive || _isAnnotationModeActive || _isQuickActionsOpen || _isFileDockOpen)
+        // While in AI Mode, keep window open! Never collapse on focus loss (only ESC or Hide collapses it)
+        if (IslandPanel != null && IslandPanel.IsInAiMonitorView)
         {
+            return;
+        }
+
+        // While in annotation mode, keep toolbar active but dismiss any open option popups when focus moves away
+        if (_isAnnotationModeActive)
+        {
+            DismissAnnotationPopups();
+            return;
+        }
+
+        // While AI is generating or voice mode is active, keep active
+        if (_isAiGenerating || _isAiResponseBubbleOpen || _isVoiceModeActive)
+        {
+            return;
+        }
+
+        // If File Dock is open: collapse if focus is gone and there are no files present in it; keep open only when files are present in it
+        if (_isFileDockOpen && !_isFileDockTransitioning)
+        {
+            if (_fileDockService.Items.Count == 0)
+            {
+                CloseFileDock(toQuickActions: false);
+            }
+            return;
+        }
+
+        // Collapse Quick Actions toolbar when focus moves away from ORBIT
+        if (_isQuickActionsOpen && !_isTransitioningToFullExpand && !_isHoverCollapsing)
+        {
+            ExecuteHoverCollapse();
             return;
         }
 
@@ -580,6 +722,125 @@ public partial class MainWindow : Window
         {
             IslandPanel.ResetToHomeView();
             _lifecycleService.RequestCollapse();
+        }
+    }
+
+    private bool _isQwenTaskRunning = false;
+    private DispatcherTimer? _qwenTaskCompletionTimer;
+
+    private void OnMainWindowPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            if (IslandPanel != null && IslandPanel.IsInAiMonitorView)
+            {
+                e.Handled = true;
+                CollapseAiWindow();
+                return;
+            }
+        }
+    }
+
+    private void CollapseAiWindow()
+    {
+        OrbitLogger.Info(LogCategory, "ESC key pressed in AI Mode. Collapsing AI card to notch.");
+        if (_lifecycleService.CurrentState == CompanionState.Expanded)
+        {
+            _lifecycleService.RequestCollapse();
+        }
+    }
+
+    private void OnQwenTaskStarted()
+    {
+        Dispatcher.Invoke(() =>
+        {
+            _isQwenTaskRunning = true;
+            _qwenTaskCompletionTimer?.Stop();
+
+            if (_lifecycleService.CurrentState == CompanionState.Collapsed || (IslandPanel != null && !IslandPanel.IsInAiMonitorView))
+            {
+                ShowQwenTaskIndicatorWorking();
+            }
+        });
+    }
+
+    private void OnQwenTaskCompleted(string result)
+    {
+        Dispatcher.Invoke(() =>
+        {
+            _isQwenTaskRunning = false;
+
+            if (QwenTaskStatusIndicator != null && QwenTaskStatusIndicator.Visibility == Visibility.Visible)
+            {
+                ShowQwenTaskIndicatorCompleted();
+            }
+        });
+    }
+
+    private void OnQwenTaskFailed(string error)
+    {
+        Dispatcher.Invoke(() =>
+        {
+            _isQwenTaskRunning = false;
+            HideQwenTaskIndicator();
+        });
+    }
+
+    private void ShowQwenTaskIndicatorWorking()
+    {
+        if (QwenTaskStatusIndicator == null) return;
+        QwenTaskStatusIndicator.BeginAnimation(OpacityProperty, null);
+        QwenTaskStatusIndicator.Background = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#8A2BE2"));
+        if (QwenTaskIndicatorGlow != null)
+        {
+            QwenTaskIndicatorGlow.Color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#A855F7");
+        }
+        QwenTaskStatusIndicator.Visibility = Visibility.Visible;
+        QwenTaskStatusIndicator.Opacity = 1.0;
+    }
+
+    private void ShowQwenTaskIndicatorCompleted()
+    {
+        if (QwenTaskStatusIndicator == null) return;
+        QwenTaskStatusIndicator.Background = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#10B981"));
+        if (QwenTaskIndicatorGlow != null)
+        {
+            QwenTaskIndicatorGlow.Color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#10B981");
+        }
+        QwenTaskStatusIndicator.Visibility = Visibility.Visible;
+        QwenTaskStatusIndicator.Opacity = 1.0;
+
+        _qwenTaskCompletionTimer?.Stop();
+        _qwenTaskCompletionTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(3.5)
+        };
+        _qwenTaskCompletionTimer.Tick += (s, e) =>
+        {
+            _qwenTaskCompletionTimer.Stop();
+            var fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(400))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            fadeOut.Completed += (s2, e2) =>
+            {
+                QwenTaskStatusIndicator.BeginAnimation(OpacityProperty, null);
+                QwenTaskStatusIndicator.Visibility = Visibility.Collapsed;
+                QwenTaskStatusIndicator.Opacity = 0.0;
+            };
+            QwenTaskStatusIndicator.BeginAnimation(OpacityProperty, fadeOut);
+        };
+        _qwenTaskCompletionTimer.Start();
+    }
+
+    private void HideQwenTaskIndicator()
+    {
+        _qwenTaskCompletionTimer?.Stop();
+        if (QwenTaskStatusIndicator != null)
+        {
+            QwenTaskStatusIndicator.BeginAnimation(OpacityProperty, null);
+            QwenTaskStatusIndicator.Visibility = Visibility.Collapsed;
+            QwenTaskStatusIndicator.Opacity = 0.0;
         }
     }
 
@@ -661,6 +922,8 @@ public partial class MainWindow : Window
             QuickActionsBar.Visibility = Visibility.Collapsed;
             QuickActionsBar.Opacity = 0.0;
             QuickActionsBar.IsHitTestVisible = false;
+            QuickActionsBar.Width = QuickActionsWidth;
+            QuickActionsBar.Height = QuickActionsHeight;
 
             // Reset geometry to collapsed notch
             BeginAnimation(WidthProperty, null);
@@ -857,6 +1120,10 @@ public partial class MainWindow : Window
 
                     UpdateCompactNotchGlow(_currentAgentState);
                     IslandPanel.ResetToHomeView();
+                    if (_isQwenTaskRunning)
+                    {
+                        ShowQwenTaskIndicatorWorking();
+                    }
                     _overlayService.BringToFront(_hwnd);
                     break;
             }
@@ -900,29 +1167,18 @@ public partial class MainWindow : Window
                 return; // Don't collapse during active drag-out
             }
 
-            // If there are zero files, no need to pin: collapse when cursor leaves
-            if (_fileDockService.Items.Count == 0)
+            // Keep File Dock open when files are present!
+            if (_fileDockService.Items.Count > 0)
             {
-                if (!IsMouseOver && FileDockPanel?.IsMouseOver != true && QuickActionsBar?.IsMouseOver != true)
-                {
-                    ScheduleHoverCollapse();
-                }
                 return;
             }
 
-            if (_fileDockService.CurrentMode == FileDockMode.Pinned)
+            // If zero files present and cursor leaves, collapse File Dock back to idle
+            if (!IsMouseOver && FileDockPanel?.IsMouseOver != true && QuickActionsBar?.IsMouseOver != true)
             {
-                return; // Pinned mode with files never collapses on mouse leave
+                CloseFileDock(toQuickActions: false);
             }
-
-            if (_fileDockService.CurrentMode == FileDockMode.Temporary)
-            {
-                if (!IsMouseOver && FileDockPanel?.IsMouseOver != true && QuickActionsBar?.IsMouseOver != true)
-                {
-                    CloseFileDock(toQuickActions: false);
-                }
-                return;
-            }
+            return;
         }
 
         // CRITICAL: While Voice Mode is actively listening, do NOT collapse on window mouse leave!
@@ -931,13 +1187,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_isQuickActionsOpen && !_isTransitioningToFullExpand && !_isHoverCollapsing)
-        {
-            if (!IsMouseOver && !QuickActionsBar.IsMouseOver)
-            {
-                ScheduleHoverCollapse();
-            }
-        }
+        // Collapse on mouse-leave removed: toolbar collapses only when focus moves away from Orbit
     }
 
     private void OnPillMascotLeftEyeMouseDown(object sender, MouseButtonEventArgs e)
@@ -1089,6 +1339,7 @@ public partial class MainWindow : Window
     private void ExecuteHoverExpansion()
     {
         _isHoverExpanding = true;
+        _isQuickActionsOpen = true;
         OrbitLogger.Info(LogCategory, "Expanding Quick Actions tray horizontally.");
 
         // Guard: ensure StandardQuickActionsPanel is visible and VoiceModePanel is collapsed
@@ -1096,6 +1347,9 @@ public partial class MainWindow : Window
         VoiceModePanel.Visibility = Visibility.Collapsed;
         VoiceModePanel.Opacity = 0.0;
         VoiceModePanel.IsHitTestVisible = false;
+
+        QuickActionsBar.Width = QuickActionsWidth;
+        QuickActionsBar.Height = QuickActionsHeight;
 
         StandardQuickActionsPanel.BeginAnimation(OpacityProperty, null);
         StandardQuickActionsPanel.Visibility = Visibility.Visible;
@@ -1108,10 +1362,27 @@ public partial class MainWindow : Window
         // 1. Gracefully close eyes during expansion
         PillMascot.GracefullyCloseEyes(TimeSpan.FromMilliseconds(220));
 
+        if (CollapsedNotchOutline != null)
+        {
+            CollapsedNotchOutline.Stroke = BrushToolbarOutline;
+        }
+        if (CollapsedNotchGlow != null)
+        {
+            CollapsedNotchGlow.Color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#7C72A8");
+            CollapsedNotchGlow.BlurRadius = 8.0;
+            CollapsedNotchGlow.Opacity = 0.14;
+        }
+
+        if (double.IsNaN(Left)) Left = targetLeft;
+        if (double.IsNaN(Width)) Width = CollapsedWidth;
+        if (double.IsNaN(Height)) Height = CollapsedHeight;
+
+        ArrangeSemicircularToolbar(QuickActionsWidth, QuickActionsHeight);
+
         var duration = TimeSpan.FromMilliseconds(260);
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
 
-        // 2. Smoothly animate width expansion (160 -> 310), height (38 -> 42), and left position
+        // 2. Smoothly animate width expansion (160 -> 260), height (38 -> 134), and left position
         var widthAnim = new DoubleAnimation(QuickActionsWidth, duration) { EasingFunction = ease };
         var heightAnim = new DoubleAnimation(QuickActionsHeight, duration) { EasingFunction = ease };
         var leftAnim = new DoubleAnimation(targetLeft, duration) { EasingFunction = ease };
@@ -1136,13 +1407,21 @@ public partial class MainWindow : Window
 
         widthAnim.Completed += (s, e) =>
         {
-            Width = QuickActionsWidth;
-            Height = QuickActionsHeight;
-            Left = targetLeft;
             BeginAnimation(WidthProperty, null);
             BeginAnimation(HeightProperty, null);
             BeginAnimation(LeftProperty, null);
 
+            Width = QuickActionsWidth;
+            Height = QuickActionsHeight;
+            Left = targetLeft;
+
+            QuickActionsBar.Width = QuickActionsWidth;
+            QuickActionsBar.Height = QuickActionsHeight;
+
+            _isQuickActionsOpen = true;
+            _isHoverExpanding = false;
+
+            ArrangeSemicircularToolbar(QuickActionsWidth, QuickActionsHeight);
             UpdateUnifiedIslandGeometry(QuickActionsWidth, QuickActionsHeight);
 
             MascotContainerGrid.Visibility = Visibility.Collapsed;
@@ -1151,11 +1430,9 @@ public partial class MainWindow : Window
             QuickActionsBar.IsHitTestVisible = true;
             QuickActionsBar.Opacity = 1.0;
 
-            _isQuickActionsOpen = true;
-            _isHoverExpanding = false;
-
             _overlayService.ReapplyTopmost(_hwnd);
-            OrbitLogger.Info(LogCategory, "Quick Actions horizontal expansion completed.");
+            Activate();
+            OrbitLogger.Info(LogCategory, "Quick Actions semicircular expansion completed.");
         };
 
         BeginAnimation(WidthProperty, widthAnim);
@@ -1172,48 +1449,51 @@ public partial class MainWindow : Window
 
     private void OnQuickActionsMouseLeave(object sender, MouseEventArgs e)
     {
-        if (!_isQuickActionsOpen || _isTransitioningToFullExpand || _isHoverCollapsing) return;
+        // Collapse on mouse-leave removed: toolbar collapses only when focus moves away from Orbit
+    }
 
-        // CRITICAL: While Voice Mode or Annotation Mode is active, do not collapse when cursor leaves
-        if (_isVoiceModeActive || _isAnnotationModeActive)
+    private void OnQuickCloseClicked(object sender, RoutedEventArgs e)
+    {
+        OrbitLogger.Info(LogCategory, "Close FAB clicked in semicircular toolbar. Collapsing to idle mascot.");
+        ExecuteHoverCollapse();
+    }
+
+    private void ArrangeSemicircularToolbar(double width, double height)
+    {
+        if (QuickActionsCanvas == null) return;
+        double cx = width / 2.0;
+
+        // 1. Position Coral Close FAB at top center (replaces mascot eyes)
+        if (BtnQuickClose != null)
         {
-            return;
+            double closeW = BtnQuickClose.Width > 0 ? BtnQuickClose.Width : 30.0;
+            double closeH = BtnQuickClose.Height > 0 ? BtnQuickClose.Height : 30.0;
+            System.Windows.Controls.Canvas.SetLeft(BtnQuickClose, cx - closeW / 2.0);
+            System.Windows.Controls.Canvas.SetTop(BtnQuickClose, 3.0);
         }
 
-        // If dragging out, do not collapse
-        if (FileDockPanel != null && FileDockPanel.IsDraggingOut)
+        // 2. Position 4 Action FABs radially along the semicircular lower arc
+        double originX = cx;
+        double originY = 18.0;
+        double radius = 54.0;
+
+        var buttons = new[] { BtnQuickFileDock, BtnQuickVoiceAssistant, BtnQuickAnnotation, BtnQuickFullExpand };
+        double[] anglesDeg = { 150.0, 110.0, 70.0, 30.0 };
+
+        for (int i = 0; i < buttons.Length; i++)
         {
-            return;
+            var btn = buttons[i];
+            if (btn == null) continue;
+            double rad = anglesDeg[i] * Math.PI / 180.0;
+            double bx = originX + radius * Math.Cos(rad);
+            double by = originY + radius * Math.Sin(rad);
+
+            double btnW = btn.Width > 0 ? btn.Width : 30.0;
+            double btnH = btn.Height > 0 ? btn.Height : 30.0;
+
+            System.Windows.Controls.Canvas.SetLeft(btn, bx - btnW / 2.0);
+            System.Windows.Controls.Canvas.SetTop(btn, by - btnH / 2.0);
         }
-
-        // If mouse is still anywhere over QuickActionsBar, FileDockPanel, or MainWindow, do not collapse
-        if (QuickActionsBar.IsMouseOver || (FileDockPanel != null && FileDockPanel.IsMouseOver) || IsMouseOver)
-        {
-            return;
-        }
-
-        if (_isFileDockOpen)
-        {
-            // If there are zero files, allow it to collapse when cursor leaves
-            if (_fileDockService.Items.Count == 0)
-            {
-                ScheduleHoverCollapse();
-                return;
-            }
-
-            if (_fileDockService.CurrentMode == FileDockMode.Pinned)
-            {
-                return;
-            }
-
-            if (_fileDockService.CurrentMode == FileDockMode.Temporary)
-            {
-                CloseFileDock(toQuickActions: false);
-                return;
-            }
-        }
-
-        ScheduleHoverCollapse();
     }
 
     private void ScheduleHoverCollapse()
@@ -1302,6 +1582,10 @@ public partial class MainWindow : Window
         var primary = _monitorService.GetPrimaryMonitor();
         var (targetLeft, topY) = _monitorService.GetTopCenterPosition(primary, CollapsedWidth, TopMargin);
 
+        if (double.IsNaN(Left)) Left = targetLeft;
+        if (double.IsNaN(Width)) Width = QuickActionsWidth;
+        if (double.IsNaN(Height)) Height = QuickActionsHeight;
+
         // Hide quick actions
         QuickActionsBar.IsHitTestVisible = false;
         var actionsFadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(100));
@@ -1329,21 +1613,29 @@ public partial class MainWindow : Window
 
         widthAnim.Completed += (s, e) =>
         {
-            Width = CollapsedWidth;
-            Height = CollapsedHeight;
-            Left = targetLeft;
+            _isHoverCollapsing = false;
+            _isHovering = false;
+            _isQuickActionsOpen = false;
+
             BeginAnimation(WidthProperty, null);
             BeginAnimation(HeightProperty, null);
             BeginAnimation(LeftProperty, null);
+            Width = CollapsedWidth;
+            Height = CollapsedHeight;
+            Left = targetLeft;
 
             UpdateUnifiedIslandGeometry(CollapsedWidth, CollapsedHeight);
+            UpdateCompactNotchGlow(_currentAgentState);
 
             QuickActionsBar.Visibility = Visibility.Collapsed;
+            QuickActionsBar.Opacity = 0.0;
+            QuickActionsBar.IsHitTestVisible = false;
+            QuickActionsBar.Width = QuickActionsWidth;
+            QuickActionsBar.Height = QuickActionsHeight;
+
+            MascotContainerGrid.Visibility = Visibility.Visible;
             MascotContainerGrid.IsHitTestVisible = true;
             MascotContainerGrid.Opacity = 1.0;
-
-            _isHoverCollapsing = false;
-            _isHovering = false;
 
             _overlayService.ReapplyTopmost(_hwnd);
             OrbitLogger.Info(LogCategory, "Quick Actions collapsed back to idle.");
@@ -1360,6 +1652,8 @@ public partial class MainWindow : Window
     {
         if (_isFileDockTransitioning) return;
         _isFileDockTransitioning = true;
+        _isClosingToFileDockCollapsed = false;
+        _isFileDockOpen = true;
         _fileDockService.CurrentMode = mode;
 
         CancelHoverTimer();
@@ -1367,28 +1661,33 @@ public partial class MainWindow : Window
         OrbitLogger.Info(LogCategory, $"Opening File Dock in {mode} mode.");
 
         var primary = _monitorService.GetPrimaryMonitor();
-        var (targetLeft, topY) = _monitorService.GetTopCenterPosition(primary, QuickActionsWidth, TopMargin);
+        var (targetLeft, topY) = _monitorService.GetTopCenterPosition(primary, FileDockWidth, TopMargin);
 
-        var duration = TimeSpan.FromMilliseconds(240);
+        var duration = TimeSpan.FromMilliseconds(260);
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
 
-        // 1. Ensure QuickActionsBar and FileDockPanel are visible
-        QuickActionsBar.Visibility = Visibility.Visible;
-        QuickActionsBar.IsHitTestVisible = true;
-        QuickActionsBar.Opacity = 1.0;
+        // Hide QuickActionsBar so the entire semicircular dome belongs to the File Dock
+        QuickActionsBar.Visibility = Visibility.Collapsed;
+        QuickActionsBar.IsHitTestVisible = false;
+        QuickActionsBar.Opacity = 0.0;
 
         FileDockPanel.Visibility = Visibility.Visible;
         FileDockPanel.IsHitTestVisible = true;
+        FileDockPanel.Opacity = 0.0;
 
-        // Visual indicator on File Dock quick action button
         HighlightFileDockButton(true);
 
+        if (double.IsNaN(Left)) Left = targetLeft;
+        if (double.IsNaN(Width)) Width = CollapsedWidth;
+        if (double.IsNaN(Height)) Height = CollapsedHeight;
+
         // 2. Animate dimensions
-        var widthAnim = new DoubleAnimation(QuickActionsWidth, duration) { EasingFunction = ease };
-        var heightAnim = new DoubleAnimation(FileDockTotalHeight, duration) { EasingFunction = ease };
+        var widthAnim = new DoubleAnimation(FileDockWidth, duration) { EasingFunction = ease };
+        var heightAnim = new DoubleAnimation(FileDockHeight, duration) { EasingFunction = ease };
         var leftAnim = new DoubleAnimation(targetLeft, duration) { EasingFunction = ease };
         var dockFadeIn = new DoubleAnimation(1.0, duration) { EasingFunction = ease };
 
+        MascotContainerGrid.IsHitTestVisible = false;
         if (MascotContainerGrid.Visibility == Visibility.Visible && MascotContainerGrid.Opacity > 0.0)
         {
             PillMascot.GracefullyCloseEyes(TimeSpan.FromMilliseconds(180));
@@ -1398,21 +1697,22 @@ public partial class MainWindow : Window
 
         heightAnim.Completed += (s, e) =>
         {
-            Width = QuickActionsWidth;
-            Height = FileDockTotalHeight;
-            Left = targetLeft;
             BeginAnimation(WidthProperty, null);
             BeginAnimation(HeightProperty, null);
             BeginAnimation(LeftProperty, null);
 
-            UpdateUnifiedIslandGeometry(QuickActionsWidth, FileDockTotalHeight);
+            Width = FileDockWidth;
+            Height = FileDockHeight;
+            Left = targetLeft;
+
+            UpdateUnifiedIslandGeometry(FileDockWidth, FileDockHeight);
 
             MascotContainerGrid.Visibility = Visibility.Collapsed;
             MascotContainerGrid.IsHitTestVisible = false;
 
             FileDockPanel.Opacity = 1.0;
             _isFileDockOpen = true;
-            _isQuickActionsOpen = true;
+            _isQuickActionsOpen = false;
             _isFileDockTransitioning = false;
 
             _overlayService.ReapplyTopmost(_hwnd);
@@ -1443,25 +1743,47 @@ public partial class MainWindow : Window
 
         if (toQuickActions)
         {
+            var primary = _monitorService.GetPrimaryMonitor();
+            var (targetLeft, topY) = _monitorService.GetTopCenterPosition(primary, QuickActionsWidth, TopMargin);
+
+            var widthAnim = new DoubleAnimation(QuickActionsWidth, duration) { EasingFunction = ease };
             var heightAnim = new DoubleAnimation(QuickActionsHeight, duration) { EasingFunction = ease };
+            var leftAnim = new DoubleAnimation(targetLeft, duration) { EasingFunction = ease };
 
             heightAnim.Completed += (s, e) =>
             {
-                Height = QuickActionsHeight;
+                BeginAnimation(WidthProperty, null);
                 BeginAnimation(HeightProperty, null);
+                BeginAnimation(LeftProperty, null);
+
+                Width = QuickActionsWidth;
+                Height = QuickActionsHeight;
+                Left = targetLeft;
+
                 UpdateUnifiedIslandGeometry(QuickActionsWidth, QuickActionsHeight);
 
                 FileDockPanel.Visibility = Visibility.Collapsed;
+                QuickActionsBar.Visibility = Visibility.Visible;
+                QuickActionsBar.Opacity = 1.0;
+                QuickActionsBar.IsHitTestVisible = true;
+                QuickActionsBar.Width = QuickActionsWidth;
+                QuickActionsBar.Height = QuickActionsHeight;
+                ArrangeSemicircularToolbar(QuickActionsWidth, QuickActionsHeight);
+
                 _isFileDockOpen = false;
+                _isQuickActionsOpen = true;
                 _isFileDockTransitioning = false;
                 _overlayService.ReapplyTopmost(_hwnd);
                 OrbitLogger.Info(LogCategory, "File Dock closed back to Quick Actions bar.");
             };
 
+            BeginAnimation(WidthProperty, widthAnim);
             BeginAnimation(HeightProperty, heightAnim);
+            BeginAnimation(LeftProperty, leftAnim);
         }
         else
         {
+            _isClosingToFileDockCollapsed = true;
             var primary = _monitorService.GetPrimaryMonitor();
             var (targetLeft, topY) = _monitorService.GetTopCenterPosition(primary, CollapsedWidth, TopMargin);
 
@@ -1498,17 +1820,18 @@ public partial class MainWindow : Window
                 BeginAnimation(HeightProperty, null);
                 BeginAnimation(LeftProperty, null);
 
+                _isFileDockOpen = false;
+                _isQuickActionsOpen = false;
+                _isHovering = false;
+                _isFileDockTransitioning = false;
+                _isClosingToFileDockCollapsed = false;
+
                 UpdateUnifiedIslandGeometry(CollapsedWidth, CollapsedHeight);
 
                 FileDockPanel.Visibility = Visibility.Collapsed;
                 QuickActionsBar.Visibility = Visibility.Collapsed;
                 MascotContainerGrid.IsHitTestVisible = true;
                 MascotContainerGrid.Opacity = 1.0;
-
-                _isFileDockOpen = false;
-                _isQuickActionsOpen = false;
-                _isHovering = false;
-                _isFileDockTransitioning = false;
 
                 _overlayService.ReapplyTopmost(_hwnd);
                 OrbitLogger.Info(LogCategory, "File Dock closed completely to idle.");
@@ -1522,11 +1845,11 @@ public partial class MainWindow : Window
 
     private void HighlightFileDockButton(bool active)
     {
-        if (BtnQuickFileDock.Template?.FindName("Bg", BtnQuickFileDock) is Border border)
+        if (BtnQuickFileDock?.Template?.FindName("Bg", BtnQuickFileDock) is Border border)
         {
             border.Background = active
-                ? new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x35, 0xA8, 0x55, 0xF7))
-                : Brushes.Transparent;
+                ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xE2, 0xD4, 0xFF))
+                : new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xD0, 0xBC, 0xFF));
         }
     }
 
@@ -1561,7 +1884,9 @@ public partial class MainWindow : Window
     private void OnFileDockCloseRequested()
     {
         if (_isFileDockTransitioning) return;
-        CloseFileDock(toQuickActions: true);
+        if (FileDockPanel != null && FileDockPanel.IsDraggingOut) return;
+        OrbitLogger.Info(LogCategory, "Close FAB clicked in File Dock. Collapsing to idle mascot.");
+        CloseFileDock(toQuickActions: false);
     }
 
     private void OnWindowPreviewDragEnter(object sender, DragEventArgs e)
@@ -1763,6 +2088,12 @@ public partial class MainWindow : Window
         HandleVoiceAssistantToggle();
     }
 
+    private void OnVoiceMicIconClicked(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        HandleVoiceAssistantToggle();
+    }
+
     private void OnVoiceMicIconPreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
@@ -1791,6 +2122,7 @@ public partial class MainWindow : Window
     /// </summary>
     public void EnterVoiceMode()
     {
+        if (IslandPanel != null && IslandPanel.IsInAiMonitorView) return;
         if (_isVoiceModeActive || _isTransitioningToFullExpand) return;
 
         StopDialogTimeoutTimer();
@@ -1824,18 +2156,20 @@ public partial class MainWindow : Window
 
         _isVoiceModeActive = true;
 
-        // Transition window dimensions and island contour directly to Voice Mode notch (310 x 48 DIP)
+        // Transition window dimensions and island contour directly to compact semicircular Voice Mode (200 x 72 DIP)
         var primary = _monitorService.GetPrimaryMonitor();
-        var (targetLeft, topY) = _monitorService.GetTopCenterPosition(primary, QuickActionsWidth, TopMargin);
+        var (targetLeft, topY) = _monitorService.GetTopCenterPosition(primary, VoiceModeWidth, TopMargin);
 
-        BeginAnimation(WidthProperty, null);
-        BeginAnimation(HeightProperty, null);
-        BeginAnimation(LeftProperty, null);
-        Width = QuickActionsWidth;
-        Height = QuickActionsHeight;
-        if (!double.IsNaN(targetLeft)) Left = targetLeft;
-        Top = topY;
-        UpdateUnifiedIslandGeometry(QuickActionsWidth, QuickActionsHeight);
+        var duration = TimeSpan.FromMilliseconds(220);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+        var widthAnim = new DoubleAnimation(VoiceModeWidth, duration) { EasingFunction = ease };
+        var heightAnim = new DoubleAnimation(VoiceModeHeight, duration) { EasingFunction = ease };
+        var leftAnim = new DoubleAnimation(targetLeft, duration) { EasingFunction = ease };
+
+        if (double.IsNaN(Left)) Left = targetLeft;
+        if (double.IsNaN(Width)) Width = CollapsedWidth;
+        if (double.IsNaN(Height)) Height = CollapsedHeight;
 
         // Cancel any active Done / Completed green state hold from previous AI generation
         PillMascot.ResetToIdle(immediate: true);
@@ -1866,6 +2200,9 @@ public partial class MainWindow : Window
         QuickActionsBar.Visibility = Visibility.Visible;
         QuickActionsBar.Opacity = 1.0;
         QuickActionsBar.IsHitTestVisible = true;
+        QuickActionsBar.Width = VoiceModeWidth;
+        QuickActionsBar.Height = VoiceModeHeight;
+
         StandardQuickActionsPanel.Visibility = Visibility.Collapsed;
         StandardQuickActionsPanel.Opacity = 0.0;
         StandardQuickActionsPanel.IsHitTestVisible = false;
@@ -1894,17 +2231,24 @@ public partial class MainWindow : Window
         VoiceWaveform.Opacity = 1.0;
         VoiceWaveform.StartRendering();
 
-        // 3. Smoothly cross-fade buttons and voice panel
-        var fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(100));
-        fadeOut.Completed += (s, e) =>
+        heightAnim.Completed += (s, e) =>
         {
-            StandardQuickActionsPanel.Visibility = Visibility.Collapsed;
-            StandardQuickActionsPanel.IsHitTestVisible = false;
+            BeginAnimation(WidthProperty, null);
+            BeginAnimation(HeightProperty, null);
+            BeginAnimation(LeftProperty, null);
+            Width = VoiceModeWidth;
+            Height = VoiceModeHeight;
+            Left = targetLeft;
+            Top = topY;
+            QuickActionsBar.Width = VoiceModeWidth;
+            QuickActionsBar.Height = VoiceModeHeight;
+            UpdateUnifiedIslandGeometry(VoiceModeWidth, VoiceModeHeight);
+            _overlayService.ReapplyTopmost(_hwnd);
         };
-        StandardQuickActionsPanel.BeginAnimation(OpacityProperty, fadeOut);
 
-        var fadeIn = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(100));
-        VoiceModePanel.BeginAnimation(OpacityProperty, fadeIn);
+        BeginAnimation(WidthProperty, widthAnim);
+        BeginAnimation(HeightProperty, heightAnim);
+        BeginAnimation(LeftProperty, leftAnim);
     }
 
     /// <summary>
@@ -1949,16 +2293,11 @@ public partial class MainWindow : Window
             VoiceResultText.Text = string.Empty;
         }
 
-        // Always guarantee clean restoration of both panels
+        // Clean up VoiceModePanel immediately
         VoiceModePanel.BeginAnimation(OpacityProperty, null);
         VoiceModePanel.Visibility = Visibility.Collapsed;
         VoiceModePanel.Opacity = 0.0;
         VoiceModePanel.IsHitTestVisible = false;
-
-        StandardQuickActionsPanel.BeginAnimation(OpacityProperty, null);
-        StandardQuickActionsPanel.Visibility = Visibility.Visible;
-        StandardQuickActionsPanel.Opacity = 1.0;
-        StandardQuickActionsPanel.IsHitTestVisible = true;
 
         if (immediate)
         {
@@ -1978,6 +2317,14 @@ public partial class MainWindow : Window
             QuickActionsBar.Visibility = Visibility.Collapsed;
             QuickActionsBar.Opacity = 0.0;
             QuickActionsBar.IsHitTestVisible = false;
+            QuickActionsBar.Width = QuickActionsWidth;
+            QuickActionsBar.Height = QuickActionsHeight;
+
+            StandardQuickActionsPanel.BeginAnimation(OpacityProperty, null);
+            StandardQuickActionsPanel.Visibility = Visibility.Visible;
+            StandardQuickActionsPanel.Opacity = 1.0;
+            StandardQuickActionsPanel.IsHitTestVisible = true;
+            ArrangeSemicircularToolbar(QuickActionsWidth, QuickActionsHeight);
 
             _isHoverCollapsing = false;
             _isHovering = false;
@@ -1999,6 +2346,12 @@ public partial class MainWindow : Window
             // Transition directly from Voice Mode to the normal collapsed mascot pill
             _isHoverCollapsing = true;
             _isQuickActionsOpen = false;
+
+            // Keep StandardQuickActionsPanel collapsed while collapsing to mascot
+            StandardQuickActionsPanel.BeginAnimation(OpacityProperty, null);
+            StandardQuickActionsPanel.Visibility = Visibility.Collapsed;
+            StandardQuickActionsPanel.Opacity = 0.0;
+            StandardQuickActionsPanel.IsHitTestVisible = false;
 
             var primary = _monitorService.GetPrimaryMonitor();
             var (targetLeft, topY) = _monitorService.GetTopCenterPosition(primary, CollapsedWidth, TopMargin);
@@ -2046,10 +2399,17 @@ public partial class MainWindow : Window
 
                 QuickActionsBar.Visibility = Visibility.Collapsed;
                 QuickActionsBar.Opacity = 0.0;
+                QuickActionsBar.IsHitTestVisible = false;
+                QuickActionsBar.Width = QuickActionsWidth;
+                QuickActionsBar.Height = QuickActionsHeight;
+
                 VoiceModePanel.Visibility = Visibility.Collapsed;
                 VoiceModePanel.Opacity = 0.0;
+
                 StandardQuickActionsPanel.Visibility = Visibility.Visible;
                 StandardQuickActionsPanel.Opacity = 1.0;
+                StandardQuickActionsPanel.IsHitTestVisible = true;
+                ArrangeSemicircularToolbar(QuickActionsWidth, QuickActionsHeight);
 
                 MascotContainerGrid.IsHitTestVisible = true;
                 MascotContainerGrid.Opacity = 1.0;
@@ -2067,6 +2427,24 @@ public partial class MainWindow : Window
         }
         else
         {
+            var primary = _monitorService.GetPrimaryMonitor();
+            var (targetLeft, topY) = _monitorService.GetTopCenterPosition(primary, QuickActionsWidth, TopMargin);
+            var duration = TimeSpan.FromMilliseconds(200);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
+
+            QuickActionsBar.Width = QuickActionsWidth;
+            QuickActionsBar.Height = QuickActionsHeight;
+            ArrangeSemicircularToolbar(QuickActionsWidth, QuickActionsHeight);
+
+            var heightAnim = new DoubleAnimation(QuickActionsHeight, duration) { EasingFunction = ease };
+            heightAnim.Completed += (s, e) =>
+            {
+                Height = QuickActionsHeight;
+                QuickActionsBar.Height = QuickActionsHeight;
+                UpdateUnifiedIslandGeometry(QuickActionsWidth, QuickActionsHeight);
+            };
+            BeginAnimation(HeightProperty, heightAnim);
+
             // 2. Cross-fade from VoiceModePanel back to StandardQuickActionsPanel
             var fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(120));
             fadeOut.Completed += (s, e) =>
@@ -2191,6 +2569,7 @@ public partial class MainWindow : Window
     {
         Dispatcher.BeginInvoke(() =>
         {
+            if (IslandPanel != null && IslandPanel.IsInAiMonitorView) return;
             if (!_isVoiceModeActive) return;
 
             StopProcessingAnimation();
@@ -2380,8 +2759,22 @@ public partial class MainWindow : Window
 
     #region AI Assistant & Response Bubble Management
 
+    private bool _isChatGenerationActive = false;
+
     private void OnAiGenerationStarted()
     {
+        // When AI Chat mode is active, do NOT trigger voice assistant / response bubble features
+        if (IslandPanel != null && IslandPanel.IsInAiMonitorView)
+        {
+            _isChatGenerationActive = true;
+            return;
+        }
+
+        if (_isChatGenerationActive)
+        {
+            return;
+        }
+
         _isAiGenerating = true;
         _isAiResponseBubbleOpen = false;
         _typewriterCompleted = false;
@@ -2421,6 +2814,7 @@ public partial class MainWindow : Window
 
     private void EnsureAiResponseBubbleOpen()
     {
+        if (_isChatGenerationActive || (IslandPanel != null && IslandPanel.IsInAiMonitorView)) return;
         if (_isAiResponseBubbleOpen) return;
 
         _isAiResponseBubbleOpen = true;
@@ -2436,6 +2830,7 @@ public partial class MainWindow : Window
 
     private void OnAiTokenReceived(string chunk)
     {
+        if (_isChatGenerationActive || (IslandPanel != null && IslandPanel.IsInAiMonitorView)) return;
         if (!_isAiGenerating) return;
 
         EnsureAiResponseBubbleOpen();
@@ -2551,6 +2946,17 @@ public partial class MainWindow : Window
 
     private void OnAiGenerationCompleted(string fullResponse)
     {
+        if (_isChatGenerationActive)
+        {
+            _isChatGenerationActive = false;
+            return;
+        }
+
+        if (IslandPanel != null && IslandPanel.IsInAiMonitorView)
+        {
+            return;
+        }
+
         _isAiGenerating = false;
         StopBinaryStreamAnimation();
         SetBinaryStreamAiColor(false);
@@ -2620,6 +3026,17 @@ public partial class MainWindow : Window
 
     private void OnAiGenerationFailed(string error)
     {
+        if (_isChatGenerationActive)
+        {
+            _isChatGenerationActive = false;
+            return;
+        }
+
+        if (IslandPanel != null && IslandPanel.IsInAiMonitorView)
+        {
+            return;
+        }
+
         _isAiGenerating = false;
         _typewriterCompleted = true;
         _typewriterTimer.Stop();
@@ -2648,6 +3065,8 @@ public partial class MainWindow : Window
 
     private void OnAiClarificationRequested(CommandIntent intent)
     {
+        if (_isChatGenerationActive || (IslandPanel != null && IslandPanel.IsInAiMonitorView)) return;
+
         _isClarificationActive = true;
         _aiDismissTimer?.Stop();
 
@@ -2681,6 +3100,8 @@ public partial class MainWindow : Window
 
     private void OnAiClarificationDismissed()
     {
+        if (_isChatGenerationActive || (IslandPanel != null && IslandPanel.IsInAiMonitorView)) return;
+
         _isClarificationActive = false;
         StopDialogTimeoutTimer();
         if (ClarificationActionPanel != null) ClarificationActionPanel.Visibility = Visibility.Collapsed;
@@ -3045,6 +3466,7 @@ public partial class MainWindow : Window
             {
                 _annotationOverlayWindow = new Orbit.UI.DesktopAnnotationOverlayWindow(_hwnd);
                 _annotationOverlayWindow.IsOverToolbarOrPaletteFunc = IsPointOverOrbitUI;
+                _annotationOverlayWindow.DismissPopupsAction = DismissAnnotationPopups;
                 _annotationOverlayWindow.RequestCursorModeAction = () =>
                 {
                     Dispatcher.InvokeAsync(() =>
@@ -3059,6 +3481,7 @@ public partial class MainWindow : Window
                 _annotationOverlayWindow.Show();
                 _annotationOverlayWindow.SetTool(_currentAnnotationTool);
                 _annotationOverlayWindow.SetPenColor(_currentAnnotationColor);
+                _annotationOverlayWindow.SetStrokeWidth(_currentStrokeWidth);
 
                 EnsureOverlayZOrder();
             }
@@ -3096,31 +3519,43 @@ public partial class MainWindow : Window
         var primary = _monitorService.GetPrimaryMonitor();
         var (targetLeft, topY) = _monitorService.GetTopCenterPosition(primary, AnnotationToolbarWidth, TopMargin);
 
+        if (double.IsNaN(Left)) Left = targetLeft;
+        if (double.IsNaN(Width)) Width = CollapsedWidth;
+        if (double.IsNaN(Height)) Height = CollapsedHeight;
+
         var duration = TimeSpan.FromMilliseconds(240);
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
 
         var widthAnim = new DoubleAnimation(AnnotationToolbarWidth, duration) { EasingFunction = ease };
+        var heightAnim = new DoubleAnimation(AnnotationToolbarHeight, duration) { EasingFunction = ease };
         var leftAnim = new DoubleAnimation(targetLeft, duration) { EasingFunction = ease };
         var barWidthAnim = new DoubleAnimation(AnnotationToolbarWidth, duration) { EasingFunction = ease };
+        var barHeightAnim = new DoubleAnimation(AnnotationToolbarHeight, duration) { EasingFunction = ease };
 
         widthAnim.Completed += (s, e) =>
         {
             Width = AnnotationToolbarWidth;
+            Height = AnnotationToolbarHeight;
             Left = targetLeft;
             QuickActionsBar.Width = AnnotationToolbarWidth;
+            QuickActionsBar.Height = AnnotationToolbarHeight;
 
             BeginAnimation(WidthProperty, null);
+            BeginAnimation(HeightProperty, null);
             BeginAnimation(LeftProperty, null);
             QuickActionsBar.BeginAnimation(WidthProperty, null);
+            QuickActionsBar.BeginAnimation(HeightProperty, null);
 
-            UpdateUnifiedIslandGeometry(AnnotationToolbarWidth, QuickActionsHeight);
+            UpdateUnifiedIslandGeometry(AnnotationToolbarWidth, AnnotationToolbarHeight);
             EnsureOverlayZOrder();
             OrbitLogger.Info(LogCategory, "Annotation toolbar horizontally expanded successfully.");
         };
 
         BeginAnimation(WidthProperty, widthAnim);
+        BeginAnimation(HeightProperty, heightAnim);
         BeginAnimation(LeftProperty, leftAnim);
         QuickActionsBar.BeginAnimation(WidthProperty, barWidthAnim);
+        QuickActionsBar.BeginAnimation(HeightProperty, barHeightAnim);
     }
 
     /// <summary>
@@ -3151,6 +3586,11 @@ public partial class MainWindow : Window
         if (AnnotationColorPalettePopup != null)
         {
             AnnotationColorPalettePopup.IsOpen = false;
+        }
+
+        if (AnnotationStrokeWidthPopup != null)
+        {
+            AnnotationStrokeWidthPopup.IsOpen = false;
         }
 
         if (_annotationOverlayWindow != null)
@@ -3185,7 +3625,9 @@ public partial class MainWindow : Window
                 StandardQuickActionsPanel.IsHitTestVisible = true;
 
                 Width = QuickActionsWidth;
+                Height = QuickActionsHeight;
                 QuickActionsBar.Width = QuickActionsWidth;
+                QuickActionsBar.Height = QuickActionsHeight;
                 var primary = _monitorService.GetPrimaryMonitor();
                 var (targetLeft, topY) = _monitorService.GetTopCenterPosition(primary, QuickActionsWidth, TopMargin);
                 Left = targetLeft;
@@ -3196,6 +3638,7 @@ public partial class MainWindow : Window
                 Width = CollapsedWidth;
                 Height = CollapsedHeight;
                 QuickActionsBar.Width = QuickActionsWidth;
+                QuickActionsBar.Height = QuickActionsHeight;
                 QuickActionsBar.Visibility = Visibility.Collapsed;
                 QuickActionsBar.Opacity = 0.0;
                 QuickActionsBar.IsHitTestVisible = false;
@@ -3229,35 +3672,50 @@ public partial class MainWindow : Window
             };
             AnnotationToolbarPanel.BeginAnimation(OpacityProperty, fadeOut);
 
-            // Animate width from 385 back to QuickActionsWidth (310)
+            // Animate width to QuickActionsWidth (200) and height to QuickActionsHeight (96)
             var primary = _monitorService.GetPrimaryMonitor();
             var (targetLeft, topY) = _monitorService.GetTopCenterPosition(primary, QuickActionsWidth, TopMargin);
+
+            if (double.IsNaN(Left)) Left = targetLeft;
+            if (double.IsNaN(Width)) Width = AnnotationToolbarWidth;
+            if (double.IsNaN(Height)) Height = AnnotationToolbarHeight;
+
+            ArrangeSemicircularToolbar(QuickActionsWidth, QuickActionsHeight);
 
             var duration = TimeSpan.FromMilliseconds(220);
             var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
 
             var widthAnim = new DoubleAnimation(QuickActionsWidth, duration) { EasingFunction = ease };
+            var heightAnim = new DoubleAnimation(QuickActionsHeight, duration) { EasingFunction = ease };
             var leftAnim = new DoubleAnimation(targetLeft, duration) { EasingFunction = ease };
             var barWidthAnim = new DoubleAnimation(QuickActionsWidth, duration) { EasingFunction = ease };
+            var barHeightAnim = new DoubleAnimation(QuickActionsHeight, duration) { EasingFunction = ease };
 
             widthAnim.Completed += (s, e) =>
             {
                 Width = QuickActionsWidth;
+                Height = QuickActionsHeight;
                 Left = targetLeft;
                 QuickActionsBar.Width = QuickActionsWidth;
+                QuickActionsBar.Height = QuickActionsHeight;
 
                 BeginAnimation(WidthProperty, null);
+                BeginAnimation(HeightProperty, null);
                 BeginAnimation(LeftProperty, null);
                 QuickActionsBar.BeginAnimation(WidthProperty, null);
+                QuickActionsBar.BeginAnimation(HeightProperty, null);
 
+                ArrangeSemicircularToolbar(QuickActionsWidth, QuickActionsHeight);
                 UpdateUnifiedIslandGeometry(QuickActionsWidth, QuickActionsHeight);
                 EnsureOverlayZOrder();
                 OrbitLogger.Info(LogCategory, "Restored Standard Quick Actions bar from Annotation mode.");
             };
 
             BeginAnimation(WidthProperty, widthAnim);
+            BeginAnimation(HeightProperty, heightAnim);
             BeginAnimation(LeftProperty, leftAnim);
             QuickActionsBar.BeginAnimation(WidthProperty, barWidthAnim);
+            QuickActionsBar.BeginAnimation(HeightProperty, barHeightAnim);
         }
         else
         {
@@ -3332,32 +3790,38 @@ public partial class MainWindow : Window
 
     private void OnAnnotateBackClicked(object sender, RoutedEventArgs e)
     {
+        DismissAnnotationPopups();
         ExitAnnotationToolbarMode(returnToQuickActions: true);
     }
 
     private void OnAnnotateCursorClicked(object sender, RoutedEventArgs e)
     {
+        DismissAnnotationPopups();
         SelectAnnotationTool(AnnotationToolMode.Cursor);
     }
 
     private void OnAnnotatePenClicked(object sender, RoutedEventArgs e)
     {
+        DismissAnnotationPopups();
         SelectAnnotationTool(AnnotationToolMode.Pen);
     }
 
     private void OnAnnotateEraserClicked(object sender, RoutedEventArgs e)
     {
+        DismissAnnotationPopups();
         SelectAnnotationTool(AnnotationToolMode.Eraser);
     }
 
     private void OnAnnotateClearClicked(object sender, RoutedEventArgs e)
     {
+        DismissAnnotationPopups();
         _annotationOverlayWindow?.ClearAllStrokes();
         OrbitLogger.Info(LogCategory, "Annotation Clear All clicked.");
     }
 
     private async void OnAnnotateSaveClicked(object sender, RoutedEventArgs e)
     {
+        DismissAnnotationPopups();
         await CaptureAnnotationScreenshotAsync();
     }
 
@@ -3386,6 +3850,11 @@ public partial class MainWindow : Window
             AnnotationColorPalettePopup.IsOpen = false;
         }
 
+        if (AnnotationStrokeWidthPopup != null)
+        {
+            AnnotationStrokeWidthPopup.IsOpen = false;
+        }
+
         var primary = _monitorService.GetPrimaryMonitor();
         double targetWidth = tuck ? TuckedToolbarWidth : AnnotationToolbarWidth;
         var (targetLeft, topY) = _monitorService.GetTopCenterPosition(primary, targetWidth, TopMargin);
@@ -3407,22 +3876,24 @@ public partial class MainWindow : Window
             // Animate width to tucked width
             if (double.IsNaN(Left)) Left = targetLeft;
             if (double.IsNaN(Width)) Width = targetWidth;
-            if (double.IsNaN(Height)) Height = QuickActionsHeight;
+            if (double.IsNaN(Height)) Height = AnnotationToolbarHeight;
 
-        var widthAnim = new DoubleAnimation(targetWidth, duration) { EasingFunction = ease };
+            var widthAnim = new DoubleAnimation(targetWidth, duration) { EasingFunction = ease };
             var leftAnim = new DoubleAnimation(targetLeft, duration) { EasingFunction = ease };
             var barWidthAnim = new DoubleAnimation(targetWidth, duration) { EasingFunction = ease };
 
             widthAnim.Completed += (s, e) =>
             {
                 Width = targetWidth;
+                Height = AnnotationToolbarHeight;
                 Left = targetLeft;
                 QuickActionsBar.Width = targetWidth;
+                QuickActionsBar.Height = AnnotationToolbarHeight;
                 BeginAnimation(WidthProperty, null);
                 BeginAnimation(LeftProperty, null);
                 QuickActionsBar.BeginAnimation(WidthProperty, null);
 
-                UpdateUnifiedIslandGeometry(targetWidth, QuickActionsHeight);
+                UpdateUnifiedIslandGeometry(targetWidth, AnnotationToolbarHeight);
                 EnsureOverlayZOrder();
 
                 // Reveal tucked restore button
@@ -3452,22 +3923,24 @@ public partial class MainWindow : Window
             // Animate width back to full toolbar width
             if (double.IsNaN(Left)) Left = targetLeft;
             if (double.IsNaN(Width)) Width = targetWidth;
-            if (double.IsNaN(Height)) Height = QuickActionsHeight;
+            if (double.IsNaN(Height)) Height = AnnotationToolbarHeight;
 
-        var widthAnim = new DoubleAnimation(targetWidth, duration) { EasingFunction = ease };
+            var widthAnim = new DoubleAnimation(targetWidth, duration) { EasingFunction = ease };
             var leftAnim = new DoubleAnimation(targetLeft, duration) { EasingFunction = ease };
             var barWidthAnim = new DoubleAnimation(targetWidth, duration) { EasingFunction = ease };
 
             widthAnim.Completed += (s, e) =>
             {
                 Width = targetWidth;
+                Height = AnnotationToolbarHeight;
                 Left = targetLeft;
                 QuickActionsBar.Width = targetWidth;
+                QuickActionsBar.Height = AnnotationToolbarHeight;
                 BeginAnimation(WidthProperty, null);
                 BeginAnimation(LeftProperty, null);
                 QuickActionsBar.BeginAnimation(WidthProperty, null);
 
-                UpdateUnifiedIslandGeometry(targetWidth, QuickActionsHeight);
+                UpdateUnifiedIslandGeometry(targetWidth, AnnotationToolbarHeight);
                 EnsureOverlayZOrder();
 
                 // Reveal full toolbar panel
@@ -3526,15 +3999,22 @@ public partial class MainWindow : Window
                 }
             }
 
-            // Restore MainWindow visibility
-            Opacity = previousOpacity;
-            if (paletteWasOpen)
+            void RunOnUi(Action act)
             {
-                AnnotationColorPalettePopup.IsOpen = true;
+                if (Dispatcher.CheckAccess()) act();
+                else Dispatcher.Invoke(act);
             }
 
-            // Trigger visual shutter flash on the overlay
-            _annotationOverlayWindow?.TriggerShutterFlash();
+            // Restore MainWindow visibility on UI thread
+            RunOnUi(() =>
+            {
+                Opacity = previousOpacity;
+                if (paletteWasOpen && AnnotationColorPalettePopup != null)
+                {
+                    AnnotationColorPalettePopup.IsOpen = true;
+                }
+                _annotationOverlayWindow?.TriggerShutterFlash();
+            });
 
             // 2. Determine target save file path
             string picturesDir = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
@@ -3554,12 +4034,6 @@ public partial class MainWindow : Window
             // 3. Save composited bitmap as PNG
             bitmap.Save(filePath, System.Drawing.Imaging.ImageFormat.Png);
             OrbitLogger.Info(LogCategory, $"Annotation screenshot saved to: {filePath}");
-
-            void RunOnUi(Action act)
-            {
-                if (Dispatcher.CheckAccess()) act();
-                else Dispatcher.Invoke(act);
-            }
 
             // 4. Copy actual image data to Windows Clipboard on UI/STA thread
             try
@@ -3735,9 +4209,19 @@ public partial class MainWindow : Window
             int vkCode = Marshal.ReadInt32(lParam);
             if (vkCode == NativeMethods.VK_ESCAPE && _isAnnotationModeActive)
             {
-                OrbitLogger.Info(LogCategory, "Global Escape key pressed during annotation mode. Exiting annotation mode.");
+                OrbitLogger.Info(LogCategory, "Global Escape key pressed during annotation mode.");
                 Dispatcher.InvokeAsync(() =>
                 {
+                    if (AnnotationStrokeWidthPopup != null && AnnotationStrokeWidthPopup.IsOpen)
+                    {
+                        AnnotationStrokeWidthPopup.IsOpen = false;
+                        return;
+                    }
+                    if (AnnotationColorPalettePopup != null && AnnotationColorPalettePopup.IsOpen)
+                    {
+                        AnnotationColorPalettePopup.IsOpen = false;
+                        return;
+                    }
                     if (_isAnnotationModeActive)
                     {
                         ExitAnnotationToolbarMode(returnToQuickActions: false, immediate: false);
@@ -3787,12 +4271,14 @@ public partial class MainWindow : Window
     private void UpdateAnnotationToolVisuals()
     {
         // 1. Cursor / Select Tool
-        // Unselected: white border only, transparent fill.
-        // Selected: blue color fill & stroke + blue neon glow.
+        // Unselected: neutral circular tonal container (#2B2930), light icon.
+        // Selected: tonal container highlight (#4A4458) with lavender accent.
         bool isCursor = _currentAnnotationTool == AnnotationToolMode.Cursor;
         if (BorderAnnotateCursorBg != null)
         {
-            BorderAnnotateCursorBg.Background = Brushes.Transparent;
+            BorderAnnotateCursorBg.Background = isCursor
+                ? new SolidColorBrush(MediaColor.FromRgb(0x4A, 0x44, 0x58))
+                : new SolidColorBrush(MediaColor.FromRgb(0x2B, 0x29, 0x30));
             BorderAnnotateCursorBg.BorderBrush = Brushes.Transparent;
             BorderAnnotateCursorBg.BorderThickness = new Thickness(0);
             BorderAnnotateCursorBg.Effect = null;
@@ -3806,17 +4292,19 @@ public partial class MainWindow : Window
                 ? new SolidColorBrush(MediaColor.FromRgb(0x38, 0xBD, 0xF8))
                 : Brushes.White;
             IconAnnotateCursor.Effect = isCursor
-                ? new System.Windows.Media.Effects.DropShadowEffect { Color = MediaColor.FromRgb(0x38, 0xBD, 0xF8), BlurRadius = 10, ShadowDepth = 0, Opacity = 0.95 }
+                ? new System.Windows.Media.Effects.DropShadowEffect { Color = MediaColor.FromRgb(0x38, 0xBD, 0xF8), BlurRadius = 4, ShadowDepth = 0, Opacity = 0.5 }
                 : null;
         }
 
         // 2. Pen Tool
-        // Normally: white bordered, filled with color chosen from palette.
-        // When selected: neon border glow matching the chosen color!
+        // Unselected: neutral circular container (#2B2930) with light outline icon.
+        // Selected: filled Material 3 lavender container (#D0BCFF) with dark charcoal icon (#1D1B20).
         bool isPen = _currentAnnotationTool == AnnotationToolMode.Pen;
         if (BorderAnnotatePenBg != null)
         {
-            BorderAnnotatePenBg.Background = Brushes.Transparent;
+            BorderAnnotatePenBg.Background = isPen
+                ? new SolidColorBrush(MediaColor.FromRgb(0xD0, 0xBC, 0xFF))
+                : new SolidColorBrush(MediaColor.FromRgb(0x2B, 0x29, 0x30));
             BorderAnnotatePenBg.BorderBrush = Brushes.Transparent;
             BorderAnnotatePenBg.BorderThickness = new Thickness(0);
             BorderAnnotatePenBg.Effect = null;
@@ -3824,19 +4312,23 @@ public partial class MainWindow : Window
         if (IconAnnotatePen != null)
         {
             IconAnnotatePen.Stroke = Brushes.White;
-            IconAnnotatePen.Fill = new SolidColorBrush(_currentAnnotationColor);
+            IconAnnotatePen.Fill = isPen
+                ? new SolidColorBrush(_currentAnnotationColor)
+                : Brushes.Transparent;
             IconAnnotatePen.Effect = isPen
-                ? new System.Windows.Media.Effects.DropShadowEffect { Color = _currentAnnotationColor, BlurRadius = 12, ShadowDepth = 0, Opacity = 1.0 }
+                ? new System.Windows.Media.Effects.DropShadowEffect { Color = _currentAnnotationColor, BlurRadius = 4, ShadowDepth = 0, Opacity = 0.5 }
                 : null;
         }
 
         // 3. Eraser Tool
-        // Unselected: white border only, transparent fill.
-        // When selected: filled white with white neon glow!
+        // Unselected: neutral circular container (#2B2930) with light outline icon.
+        // Selected: filled tonal container (#4A4458) with white icon.
         bool isEraser = _currentAnnotationTool == AnnotationToolMode.Eraser;
         if (BorderAnnotateEraserBg != null)
         {
-            BorderAnnotateEraserBg.Background = Brushes.Transparent;
+            BorderAnnotateEraserBg.Background = isEraser
+                ? new SolidColorBrush(MediaColor.FromRgb(0x4A, 0x44, 0x58))
+                : new SolidColorBrush(MediaColor.FromRgb(0x2B, 0x29, 0x30));
             BorderAnnotateEraserBg.BorderBrush = Brushes.Transparent;
             BorderAnnotateEraserBg.BorderThickness = new Thickness(0);
             BorderAnnotateEraserBg.Effect = null;
@@ -3844,13 +4336,18 @@ public partial class MainWindow : Window
         if (IconAnnotateEraser != null)
         {
             IconAnnotateEraser.Fill = isEraser ? Brushes.White : Brushes.Transparent;
-            IconAnnotateEraser.Stroke = Brushes.White;
+            IconAnnotateEraser.Stroke = isEraser
+                ? new SolidColorBrush(MediaColor.FromRgb(0xD0, 0xBC, 0xFF))
+                : Brushes.White;
             IconAnnotateEraser.Effect = isEraser
-                ? new System.Windows.Media.Effects.DropShadowEffect { Color = MediaColor.FromRgb(0xFF, 0xFF, 0xFF), BlurRadius = 10, ShadowDepth = 0, Opacity = 0.95 }
+                ? new System.Windows.Media.Effects.DropShadowEffect { Color = MediaColor.FromRgb(0xFF, 0xFF, 0xFF), BlurRadius = 4, ShadowDepth = 0, Opacity = 0.5 }
                 : null;
         }
 
-        // 4. Update Current Color Swatch in toolbar
+        // 4. Stroke Width Selector Visuals
+        UpdateStrokeWidthVisuals();
+
+        // 5. Update Current Color Swatch in compatibility container
         if (BorderCurrentColorSwatch != null)
         {
             BorderCurrentColorSwatch.Background = new SolidColorBrush(_currentAnnotationColor);
@@ -3863,36 +4360,209 @@ public partial class MainWindow : Window
 
     private void OnAnnotateToolButtonMouseEnter(object sender, MouseEventArgs e)
     {
-        var hoverBrush = new SolidColorBrush(MediaColor.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
+        var hoverBrush = new SolidColorBrush(MediaColor.FromArgb(0x25, 0xFF, 0xFF, 0xFF));
         if (ReferenceEquals(sender, BtnAnnotateCursor) && _currentAnnotationTool != AnnotationToolMode.Cursor && BorderAnnotateCursorBg != null)
             BorderAnnotateCursorBg.Background = hoverBrush;
         else if (ReferenceEquals(sender, BtnAnnotatePen) && _currentAnnotationTool != AnnotationToolMode.Pen && BorderAnnotatePenBg != null)
             BorderAnnotatePenBg.Background = hoverBrush;
         else if (ReferenceEquals(sender, BtnAnnotateEraser) && _currentAnnotationTool != AnnotationToolMode.Eraser && BorderAnnotateEraserBg != null)
             BorderAnnotateEraserBg.Background = hoverBrush;
+        else if (ReferenceEquals(sender, BtnAnnotateStrokeWidth) && BorderAnnotateStrokeWidthBg != null)
+            BorderAnnotateStrokeWidthBg.Background = hoverBrush;
     }
 
     private void OnAnnotateToolButtonMouseLeave(object sender, MouseEventArgs e)
     {
         UpdateAnnotationToolVisuals();
+        if (BorderAnnotateStrokeWidthBg != null)
+            BorderAnnotateStrokeWidthBg.Background = new SolidColorBrush(MediaColor.FromRgb(0x2B, 0x29, 0x30));
+    }
+
+    private void OnAnnotateStrokeWidthPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (AnnotationStrokeWidthPopup == null) return;
+        if (AnnotationColorPalettePopup != null) AnnotationColorPalettePopup.IsOpen = false;
+        AnnotationStrokeWidthPopup.PlacementTarget = BtnAnnotateStrokeWidth;
+        AnnotationStrokeWidthPopup.IsOpen = !AnnotationStrokeWidthPopup.IsOpen;
+        e.Handled = true;
+    }
+
+    private void OnAnnotateStrokeWidthClicked(object sender, RoutedEventArgs e)
+    {
+        if (AnnotationStrokeWidthPopup == null) return;
+        if (AnnotationColorPalettePopup != null) AnnotationColorPalettePopup.IsOpen = false;
+        AnnotationStrokeWidthPopup.PlacementTarget = BtnAnnotateStrokeWidth;
+        AnnotationStrokeWidthPopup.IsOpen = !AnnotationStrokeWidthPopup.IsOpen;
+    }
+
+    private void OnStrokeWidthPresetPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement elem && elem.Tag is string tagStr &&
+            double.TryParse(tagStr, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double width))
+        {
+            SelectStrokeWidth(width);
+            if (AnnotationStrokeWidthPopup != null)
+            {
+                AnnotationStrokeWidthPopup.IsOpen = false;
+            }
+            e.Handled = true;
+        }
+    }
+
+    private void OnStrokeWidthPresetClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string tagStr && double.TryParse(tagStr, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double width))
+        {
+            SelectStrokeWidth(width);
+            if (AnnotationStrokeWidthPopup != null)
+            {
+                AnnotationStrokeWidthPopup.IsOpen = false;
+            }
+        }
+    }
+
+    public void SelectStrokeWidth(double width)
+    {
+        _currentStrokeWidth = Math.Max(1.0, width);
+        UpdateStrokeWidthVisuals();
+        _annotationOverlayWindow?.SetStrokeWidth(_currentStrokeWidth);
+        if (_currentAnnotationTool != AnnotationToolMode.Pen)
+        {
+            SelectAnnotationTool(AnnotationToolMode.Pen);
+        }
+        OrbitLogger.Info(LogCategory, $"Annotation stroke width selected: {_currentStrokeWidth}");
+    }
+
+    private void UpdateStrokeWidthVisuals()
+    {
+        var activeBg = new SolidColorBrush(MediaColor.FromRgb(0xD0, 0xBC, 0xFF));
+        var inactiveBg = new SolidColorBrush(MediaColor.FromRgb(0x2B, 0x29, 0x30));
+        var activeDot = new SolidColorBrush(MediaColor.FromRgb(0x1D, 0x1B, 0x20));
+        var inactiveDot = new SolidColorBrush(MediaColor.FromRgb(0xE6, 0xE0, 0xE9));
+
+        if (BorderStrokeWidth_1 != null && DotStrokeWidth_1 != null)
+        {
+            bool sel = Math.Abs(_currentStrokeWidth - 2.0) < 0.2;
+            BorderStrokeWidth_1.Background = sel ? activeBg : inactiveBg;
+            DotStrokeWidth_1.Fill = sel ? activeDot : inactiveDot;
+        }
+        if (BorderStrokeWidth_2 != null && DotStrokeWidth_2 != null)
+        {
+            bool sel = Math.Abs(_currentStrokeWidth - 3.5) < 0.2;
+            BorderStrokeWidth_2.Background = sel ? activeBg : inactiveBg;
+            DotStrokeWidth_2.Fill = sel ? activeDot : inactiveDot;
+        }
+        if (BorderStrokeWidth_3 != null && DotStrokeWidth_3 != null)
+        {
+            bool sel = Math.Abs(_currentStrokeWidth - 6.0) < 0.2;
+            BorderStrokeWidth_3.Background = sel ? activeBg : inactiveBg;
+            DotStrokeWidth_3.Fill = sel ? activeDot : inactiveDot;
+        }
+        if (BorderStrokeWidth_4 != null && DotStrokeWidth_4 != null)
+        {
+            bool sel = Math.Abs(_currentStrokeWidth - 10.0) < 0.2;
+            BorderStrokeWidth_4.Background = sel ? activeBg : inactiveBg;
+            DotStrokeWidth_4.Fill = sel ? activeDot : inactiveDot;
+        }
+    }
+
+    private static bool IsDescendantOf(DependencyObject? root, DependencyObject? node)
+    {
+        if (root == null || node == null) return false;
+        while (node != null)
+        {
+            if (ReferenceEquals(node, root)) return true;
+            DependencyObject? parent = null;
+            if (node is Visual || node is System.Windows.Media.Media3D.Visual3D)
+            {
+                parent = VisualTreeHelper.GetParent(node);
+            }
+            if (parent == null)
+            {
+                parent = LogicalTreeHelper.GetParent(node);
+            }
+            node = parent;
+        }
+        return false;
+    }
+
+    protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
+    {
+        base.OnPreviewMouseDown(e);
+
+        if (_isAnnotationModeActive)
+        {
+            bool strokePopupOpen = AnnotationStrokeWidthPopup != null && AnnotationStrokeWidthPopup.IsOpen;
+            bool colorPopupOpen = AnnotationColorPalettePopup != null && AnnotationColorPalettePopup.IsOpen;
+
+            if (strokePopupOpen || colorPopupOpen)
+            {
+                var dep = e.OriginalSource as DependencyObject;
+                if (dep != null)
+                {
+                    // 1. If click is on the trigger buttons, let their Click handlers handle toggling
+                    if (BtnAnnotateStrokeWidth != null && IsDescendantOf(BtnAnnotateStrokeWidth, dep))
+                        return;
+                    if (BtnAnnotateColorPicker != null && IsDescendantOf(BtnAnnotateColorPicker, dep))
+                        return;
+
+                    // 2. If click is inside the popups themselves, DO NOT DISMISS! Let the option button select
+                    if (AnnotationStrokeWidthPopup != null && AnnotationStrokeWidthPopup.Child != null &&
+                        IsDescendantOf(AnnotationStrokeWidthPopup.Child, dep))
+                        return;
+                    if (AnnotationColorPalettePopup != null && AnnotationColorPalettePopup.Child != null &&
+                        IsDescendantOf(AnnotationColorPalettePopup.Child, dep))
+                        return;
+                }
+
+                // 3. Click is outside popups and outside trigger buttons -> dismiss open dialogs
+                DismissAnnotationPopups();
+            }
+        }
+    }
+
+    public void DismissAnnotationPopups()
+    {
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (AnnotationStrokeWidthPopup != null && AnnotationStrokeWidthPopup.IsOpen)
+            {
+                AnnotationStrokeWidthPopup.IsOpen = false;
+            }
+            if (AnnotationColorPalettePopup != null && AnnotationColorPalettePopup.IsOpen)
+            {
+                AnnotationColorPalettePopup.IsOpen = false;
+            }
+        });
+    }
+
+    private void OnAnnotateColorPickerPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (AnnotationColorPalettePopup == null) return;
+        if (AnnotationStrokeWidthPopup != null) AnnotationStrokeWidthPopup.IsOpen = false;
+        AnnotationColorPalettePopup.PlacementTarget = BtnAnnotateColorPicker;
+        AnnotationColorPalettePopup.IsOpen = !AnnotationColorPalettePopup.IsOpen;
+        e.Handled = true;
     }
 
     private void OnAnnotateColorPickerClicked(object sender, RoutedEventArgs e)
     {
         if (AnnotationColorPalettePopup == null) return;
+        if (AnnotationStrokeWidthPopup != null) AnnotationStrokeWidthPopup.IsOpen = false;
+        AnnotationColorPalettePopup.PlacementTarget = BtnAnnotateColorPicker;
         AnnotationColorPalettePopup.IsOpen = !AnnotationColorPalettePopup.IsOpen;
     }
 
     private void OnAnnotateColorPickerMouseEnter(object sender, MouseEventArgs e)
     {
         if (BorderColorPickerContainer != null)
-            BorderColorPickerContainer.Background = new SolidColorBrush(MediaColor.FromArgb(0x25, 0xFF, 0xFF, 0xFF));
+            BorderColorPickerContainer.Background = new SolidColorBrush(MediaColor.FromRgb(0x38, 0x35, 0x40));
     }
 
     private void OnAnnotateColorPickerMouseLeave(object sender, MouseEventArgs e)
     {
         if (BorderColorPickerContainer != null)
-            BorderColorPickerContainer.Background = Brushes.Transparent;
+            BorderColorPickerContainer.Background = new SolidColorBrush(MediaColor.FromRgb(0x2B, 0x29, 0x30));
     }
 
     private void OnPaletteColorPreviewMouseDown(object sender, MouseButtonEventArgs e)
@@ -3976,6 +4646,41 @@ public partial class MainWindow : Window
             }
         }
 
+        // 3. Check AnnotationStrokeWidthPopup if open
+        if (AnnotationStrokeWidthPopup != null && AnnotationStrokeWidthPopup.IsOpen)
+        {
+            if (AnnotationStrokeWidthPopup.Child is UIElement child && child.IsVisible)
+            {
+                try
+                {
+                    if (PresentationSource.FromVisual(child) is HwndSource source &&
+                        source.Handle != IntPtr.Zero && NativeMethods.IsWindow(source.Handle))
+                    {
+                        if (NativeMethods.GetWindowRect(source.Handle, out var popupRect))
+                        {
+                            if (pt.X >= popupRect.Left - 6 && pt.X <= popupRect.Right + 6 &&
+                                pt.Y >= popupRect.Top - 6 && pt.Y <= popupRect.Bottom + 6)
+                            {
+                                return true;
+                            }
+                        }
+                    }
+
+                    var topLeft = child.PointToScreen(new Point(0, 0));
+                    var bottomRight = child.PointToScreen(new Point(child.RenderSize.Width, child.RenderSize.Height));
+                    if (pt.X >= topLeft.X - 6 && pt.X <= bottomRight.X + 6 &&
+                        pt.Y >= topLeft.Y - 6 && pt.Y <= bottomRight.Y + 6)
+                    {
+                        return true;
+                    }
+                }
+                catch
+                {
+                    // Visual tree might be detaching during close
+                }
+            }
+        }
+
         return false;
     }
 
@@ -3989,10 +4694,24 @@ public partial class MainWindow : Window
             _currentAnnotationColorHex = hex;
             _currentAnnotationColor = color;
 
+            if (BorderCurrentColorSwatch != null)
+            {
+                BorderCurrentColorSwatch.Background = new SolidColorBrush(_currentAnnotationColor);
+            }
+            if (GlowCurrentColorSwatch != null)
+            {
+                GlowCurrentColorSwatch.Color = _currentAnnotationColor;
+            }
+
             UpdatePaletteCheckmarks(hex);
             UpdateAnnotationToolVisuals();
 
             _annotationOverlayWindow?.SetPenColor(_currentAnnotationColor);
+
+            if (_currentAnnotationTool != AnnotationToolMode.Pen)
+            {
+                SelectAnnotationTool(AnnotationToolMode.Pen);
+            }
 
             OrbitLogger.Info(LogCategory, $"Annotation color selected: {hex}");
         }
@@ -4163,6 +4882,7 @@ public partial class MainWindow : Window
         var (bgGeom, outlineGeom, notchShelfGeom) = BuildContourGeometries(width, height);
         if (MascotNotchPermanentBg != null)
         {
+            MascotNotchPermanentBg.Visibility = Visibility.Visible;
             MascotNotchPermanentBg.Data = bgGeom;
         }
         if (CollapsedNotchBg != null)
@@ -4189,6 +4909,13 @@ public partial class MainWindow : Window
             || _isTransitioningToFullExpand
             || PillMascot.IsExpanded
             || (ExpandedView != null && ExpandedView.Visibility == Visibility.Visible);
+
+        bool isFileDock = _isFileDockOpen || _isFileDockTransitioning;
+        bool isVoiceMode = _isVoiceModeActive;
+        bool isQuickActionsOrToolbar = ((width > 165.0 && (_isQuickActionsOpen || _isHoverExpanding || _isHoverCollapsing || isFileDock || isVoiceMode || _isAnnotationModeActive)) || (isFileDock && !_isClosingToFileDockCollapsed) || isVoiceMode)
+            && !isExpandedDashboard
+            && !_isAiGenerating
+            && !_isAiResponseBubbleOpen;
 
         // Dedicated notch shelf line: faint indication of the mascot notch boundary
         var notchShelf = new StreamGeometry();
@@ -4220,10 +4947,9 @@ public partial class MainWindow : Window
                 ctx.BezierTo(new Point(startX + 114, shelfY), new Point(startX + 121, y2), new Point(startX + 124, y1), true, true);
                 ctx.BezierTo(new Point(startX + 127, y0), new Point(startX + 135, 0), new Point(startX + 142, 0), true, true);
             }
-            else
+            else if (!isQuickActionsOrToolbar && width <= 165.0)
             {
-                double shelfY = Math.Min(40.0, height - 8.0);
-                if (height <= 40.0) shelfY = 30.0;
+                double shelfY = 30.0;
                 double y0 = shelfY * (7.0 / 30.0);
                 double y1 = shelfY * (14.0 / 30.0);
                 double y2 = shelfY * (21.0 / 30.0);
@@ -4241,7 +4967,7 @@ public partial class MainWindow : Window
         // 1. Morphing / Expanded island card contour (STRICTLY only when fully expanding or expanded!)
         if (isExpandedDashboard)
         {
-            double r = Math.Min(18.0, Math.Min(width / 6.0, height / 3.0));
+            double r = Math.Min(22.0, Math.Min(width / 6.0, height / 3.0));
 
             var bg = new StreamGeometry();
             using (var ctx = bg.Open())
@@ -4329,11 +5055,102 @@ public partial class MainWindow : Window
             return (bg, outline, notchShelf);
         }
 
-        // 3. Collapsed State: Standard compact notch or horizontally expanded QuickActions notch
-        // NEVER draw the solid dashboard background when in Collapsed state, regardless of window Height!
+        // 3. Quick Actions Toolbar (or Annotation Toolbar)
+        if (isQuickActionsOrToolbar)
         {
-            double shelfY = Math.Min(40.0, height - 8.0);
-            if (height <= 40.0) shelfY = 30.0;
+            if (!_isAnnotationModeActive)
+            {
+                // Material 3 Expressive Semicircular Dome
+                double topShelf = 12.0;
+                double rx = Math.Max(30.0, (width - 32.0) / 2.0); // approx 84.0 for width 200
+                double ry = Math.Max(15.0, height - 4.0 - topShelf); // approx 80.0 for height 96
+                double bottomY = topShelf + ry;
+                double kappa = 0.55228475;
+
+                var bg = new StreamGeometry();
+                using (var ctx = bg.Open())
+                {
+                    ctx.BeginFigure(new Point(0, 0), isFilled: true, isClosed: true);
+                    ctx.LineTo(new Point(10, 0), true, true);
+                    ctx.BezierTo(new Point(16, 0), new Point(cx - rx - 5, 6), new Point(cx - rx, topShelf), true, true);
+                    // Left quadrant sweeping downward to bottom center
+                    ctx.BezierTo(new Point(cx - rx, topShelf + ry * kappa), new Point(cx - rx * kappa, bottomY), new Point(cx, bottomY), true, true);
+                    // Right quadrant sweeping upward to right shoulder
+                    ctx.BezierTo(new Point(cx + rx * kappa, bottomY), new Point(cx + rx, topShelf + ry * kappa), new Point(cx + rx, topShelf), true, true);
+                    ctx.BezierTo(new Point(cx + rx + 5, 6), new Point(width - 16, 0), new Point(width - 10, 0), true, true);
+                    ctx.LineTo(new Point(width, 0), true, true);
+                }
+                bg.Freeze();
+
+                var outline = new StreamGeometry();
+                using (var ctx = outline.Open())
+                {
+                    ctx.BeginFigure(new Point(0, 0), isFilled: false, isClosed: false);
+                    ctx.LineTo(new Point(10, 0), true, true);
+                    ctx.BezierTo(new Point(16, 0), new Point(cx - rx - 5, 6), new Point(cx - rx, topShelf), true, true);
+                    // Left quadrant sweeping downward to bottom center
+                    ctx.BezierTo(new Point(cx - rx, topShelf + ry * kappa), new Point(cx - rx * kappa, bottomY), new Point(cx, bottomY), true, true);
+                    // Right quadrant sweeping upward to right shoulder
+                    ctx.BezierTo(new Point(cx + rx * kappa, bottomY), new Point(cx + rx, topShelf + ry * kappa), new Point(cx + rx, topShelf), true, true);
+                    ctx.BezierTo(new Point(cx + rx + 5, 6), new Point(width - 16, 0), new Point(width - 10, 0), true, true);
+                    ctx.LineTo(new Point(width, 0), true, true);
+                }
+                outline.Freeze();
+
+                // Inner carved cradle under Close FAB (omitted during Voice Mode for smooth continuous dome)
+                var semicircularShelf = new StreamGeometry();
+                if (!_isVoiceModeActive)
+                {
+                    using (var ctx = semicircularShelf.Open())
+                    {
+                        ctx.BeginFigure(new Point(cx - 36, 0), isFilled: false, isClosed: false);
+                        ctx.BezierTo(new Point(cx - 30, 0), new Point(cx - 24, 10), new Point(cx - 20, 20), true, true);
+                        ctx.BezierTo(new Point(cx - 15, 33), new Point(cx - 9, 36), new Point(cx, 36), true, true);
+                        ctx.BezierTo(new Point(cx + 9, 36), new Point(cx + 15, 33), new Point(cx + 20, 20), true, true);
+                        ctx.BezierTo(new Point(cx + 24, 10), new Point(cx + 30, 0), new Point(cx + 36, 0), true, true);
+                    }
+                }
+                semicircularShelf.Freeze();
+
+                return (bg, outline, semicircularShelf);
+            }
+            else
+            {
+                // Annotation Toolbar: Clean Material 3 Expressive horizontal shelf contour
+                double shelfY = Math.Max(38.0, height - 4.0);
+                double curveW = Math.Min(24.0, width / 14.0);
+
+                var bg = new StreamGeometry();
+                using (var ctx = bg.Open())
+                {
+                    ctx.BeginFigure(new Point(0, 0), isFilled: true, isClosed: true);
+                    ctx.LineTo(new Point(10, 0), true, true);
+                    ctx.BezierTo(new Point(10 + curveW * 0.45, 0), new Point(10 + curveW * 0.55, shelfY), new Point(10 + curveW, shelfY), true, true);
+                    ctx.LineTo(new Point(width - 10 - curveW, shelfY), true, true);
+                    ctx.BezierTo(new Point(width - 10 - curveW * 0.55, shelfY), new Point(width - 10 - curveW * 0.45, 0), new Point(width - 10, 0), true, true);
+                    ctx.LineTo(new Point(width, 0), true, true);
+                }
+                bg.Freeze();
+
+                var outline = new StreamGeometry();
+                using (var ctx = outline.Open())
+                {
+                    ctx.BeginFigure(new Point(0, 0), isFilled: false, isClosed: false);
+                    ctx.LineTo(new Point(10, 0), true, true);
+                    ctx.BezierTo(new Point(10 + curveW * 0.45, 0), new Point(10 + curveW * 0.55, shelfY), new Point(10 + curveW, shelfY), true, true);
+                    ctx.LineTo(new Point(width - 10 - curveW, shelfY), true, true);
+                    ctx.BezierTo(new Point(width - 10 - curveW * 0.55, shelfY), new Point(width - 10 - curveW * 0.45, 0), new Point(width - 10, 0), true, true);
+                    ctx.LineTo(new Point(width, 0), true, true);
+                }
+                outline.Freeze();
+
+                return (bg, outline, notchShelf);
+            }
+        }
+
+        // 4. Standard Compact Mascot Notch (Width ~160, Height ~38)
+        {
+            double shelfY = 30.0;
             double y0 = shelfY * (7.0 / 30.0);
             double y1 = shelfY * (14.0 / 30.0);
             double y2 = shelfY * (21.0 / 30.0);

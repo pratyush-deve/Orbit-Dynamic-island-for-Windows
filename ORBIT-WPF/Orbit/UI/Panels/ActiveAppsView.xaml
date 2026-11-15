@@ -8,7 +8,7 @@
              d:DesignHeight="260" d:DesignWidth="400">
 
     <UserControl.Resources>
-        <!-- Sleek Custom ScrollBar Styles -->
+        <!-- Material 3 Subtle ScrollBar Styles -->
         <Style x:Key="OrbitScrollBarThumb" TargetType="{x:Type Thumb}">
             <Setter Property="SnapsToDevicePixels" Value="True"/>
             <Setter Property="OverridesDefaultStyle" Value="True"/>
@@ -17,16 +17,17 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="{x:Type Thumb}">
-                        <Border CornerRadius="3"
-                                Background="#4A2F74"
+                        <Border x:Name="ThumbBorder"
+                                CornerRadius="3"
+                                Background="#58544970"
                                 Width="5"
                                 Margin="1,0"/>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Background" Value="#A855F7"/>
+                                <Setter TargetName="ThumbBorder" Property="Background" Value="#888070AA"/>
                             </Trigger>
                             <Trigger Property="IsDragging" Value="True">
-                                <Setter Property="Background" Value="#C084FC"/>
+                                <Setter TargetName="ThumbBorder" Property="Background" Value="#AAA292CF"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -83,75 +84,75 @@
 
     <Grid HorizontalAlignment="Stretch" VerticalAlignment="Top" Background="Transparent" MouseLeftButtonDown="OnViewBackgroundMouseDown">
         <Grid.RowDefinitions>
-            <!-- Row 0: Header with Back Button, Title, and App Count Badge -->
+            <!-- Row 0: Material 3 Header with Back Button, Title, Count Badge, and Refresh -->
             <RowDefinition Height="Auto"/>
-            <!-- Row 1: Responsive Grid of Applications -->
+            <!-- Row 1: Responsive 3-Column Grid of Active Application Cards -->
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- 1. Header Toolbar -->
+        <!-- 1. Material 3 Header Toolbar -->
         <Grid Grid.Row="0" Margin="0,0,0,10">
             <Grid.ColumnDefinitions>
                 <!-- Back Button -->
                 <ColumnDefinition Width="Auto"/>
-                <!-- Title & Count Badge -->
+                <!-- Title & Running Windows Pill Badge -->
                 <ColumnDefinition Width="*"/>
-                <!-- Optional Refresh Button -->
+                <!-- Refresh Button -->
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <!-- Back to Home Button -->
+            <!-- Back to Dashboard Button (Material 3 Circular Tonal Button) -->
             <Button x:Name="BtnBack"
                     Grid.Column="0"
-                    Width="24"
-                    Height="24"
+                    Width="26"
+                    Height="26"
                     VerticalAlignment="Center"
                     Cursor="Hand"
+                    ToolTip="Back to ORBIT"
                     Click="OnBackClicked">
                 <Button.Template>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="BackBorder"
-                                Background="#221834"
-                                BorderBrush="#472C6F"
+                                Background="#CC2B263B"
+                                BorderBrush="#66584D75"
                                 BorderThickness="1"
-                                CornerRadius="6"
+                                CornerRadius="13"
                                 RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
                                 <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
                             </Border.RenderTransform>
 
-                            <!-- Left Arrow Glyph -->
+                            <!-- Material Symbols Rounded: arrow_back -->
                             <Path x:Name="ArrowGlyph"
-                                  Data="M9,4 L5,8 L9,12 M5,8 L13,8"
-                                  Stroke="{DynamicResource Brush.Text.Muted}"
-                                  StrokeThickness="1.4"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round"
-                                  StrokeLineJoin="Round"
+                                  Data="M7.8,12.8 L12.7,17.7 C13.1,18.1 13.1,18.7 12.7,19.1 C12.3,19.5 11.7,19.5 11.3,19.1 L4.7,12.5 C4.3,12.1 4.3,11.5 4.7,11.1 L11.3,4.5 C11.7,4.1 12.3,4.1 12.7,4.5 C13.1,4.9 13.1,5.5 12.7,5.9 L7.8,10.8 L19,10.8 C19.55,10.8 20,11.25 20,11.8 C20,12.35 19.55,12.8 19,12.8 Z"
+                                  Fill="#E6E1F0"
+                                  Width="13"
+                                  Height="13"
+                                  Stretch="Uniform"
                                   HorizontalAlignment="Center"
                                   VerticalAlignment="Center"/>
                         </Border>
 
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="BackBorder" Property="Background" Value="#352458"/>
-                                <Setter TargetName="BackBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
-                                <Setter TargetName="ArrowGlyph" Property="Stroke" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
+                                <Setter TargetName="BackBorder" Property="Background" Value="#E03B3352"/>
+                                <Setter TargetName="BackBorder" Property="BorderBrush" Value="#998A74B8"/>
+                                <Setter TargetName="ArrowGlyph" Property="Fill" Value="#FFFFFF"/>
                                 <Setter TargetName="BackBorder" Property="Effect">
                                     <Setter.Value>
-                                        <DropShadowEffect Color="{DynamicResource Color.Accent.PurpleLight}"
+                                        <DropShadowEffect Color="#7A6FA8"
                                                           BlurRadius="8"
                                                           ShadowDepth="0"
-                                                          Opacity="0.6"/>
+                                                          Opacity="0.25"/>
                                     </Setter.Value>
                                 </Setter>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="BackBorder" Property="Background" Value="#1C1032"/>
-                                <Setter TargetName="BackBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent.PurpleGlow}"/>
+                                <Setter TargetName="BackBorder" Property="Background" Value="#E6241E33"/>
+                                <Setter TargetName="BackBorder" Property="BorderBrush" Value="#B89E82D1"/>
                                 <Setter TargetName="BackBorder" Property="RenderTransform">
                                     <Setter.Value>
-                                        <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
+                                        <ScaleTransform ScaleX="0.93" ScaleY="0.93"/>
                                     </Setter.Value>
                                 </Setter>
                             </Trigger>
@@ -160,74 +161,84 @@
                 </Button.Template>
             </Button>
 
-            <!-- Title & Count Badge -->
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+            <!-- Title & Running Windows Tonal Pill Badge -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
                 <TextBlock Text="Active Apps"
-                           FontFamily="{DynamicResource Font.Main}"
-                           FontSize="13"
+                           FontFamily="Segoe UI Variable Display, Segoe UI"
+                           FontSize="13.5"
                            FontWeight="Bold"
-                           Foreground="{DynamicResource Brush.Text.Primary}"
+                           Foreground="#F6F4FC"
                            VerticalAlignment="Center"/>
 
                 <Border x:Name="BadgeCount"
-                        Background="#2B1A4A"
-                        BorderBrush="{DynamicResource Brush.Accent.Border}"
+                        Background="#CC483870"
+                        BorderBrush="#888E79BD"
                         BorderThickness="1"
-                        CornerRadius="6"
-                        Padding="6,1"
+                        CornerRadius="10"
+                        Padding="8,2"
                         Margin="8,0,0,0"
                         VerticalAlignment="Center">
                     <TextBlock x:Name="TxtAppCount"
                                Text="0 Windows"
-                               FontSize="9.5"
-                               FontWeight="Bold"
-                               Foreground="{DynamicResource Brush.Accent.PurpleLight}"/>
+                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                               FontSize="9.2"
+                               FontWeight="SemiBold"
+                               Foreground="#E4DAFF"/>
                 </Border>
             </StackPanel>
 
-            <!-- Refresh Button -->
+            <!-- Refresh Button (Material 3 Circular Tonal Button) -->
             <Button x:Name="BtnRefresh"
                     Grid.Column="2"
-                    Width="24"
-                    Height="24"
+                    Width="26"
+                    Height="26"
                     VerticalAlignment="Center"
                     Cursor="Hand"
+                    ToolTip="Refresh active windows"
                     Click="OnRefreshClicked">
                 <Button.Template>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="RefreshBorder"
-                                Background="#221834"
-                                BorderBrush="#472C6F"
+                                Background="#CC2B263B"
+                                BorderBrush="#66584D75"
                                 BorderThickness="1"
-                                CornerRadius="6"
+                                CornerRadius="13"
                                 RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
                                 <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
                             </Border.RenderTransform>
 
-                            <!-- Refresh Circular Arrow Glyph -->
+                            <!-- Material Symbols Rounded: refresh -->
                             <Path x:Name="RefreshGlyph"
-                                  Data="M11,4 A4.5,4.5 0 1,0 13.5,8.5 M11,1.5 L11,4 L13.5,4"
-                                  Stroke="{DynamicResource Brush.Text.Muted}"
-                                  StrokeThickness="1.3"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round"
-                                  StrokeLineJoin="Round"
+                                  Data="M12,20 C9.767,20 7.875,19.225 6.325,17.675 C4.775,16.125 4,14.233 4,12 C4,9.767 4.775,7.875 6.325,6.325 C7.875,4.775 9.767,4 12,4 C13.15,4 14.25,4.238 15.3,4.712 C16.35,5.188 17.25,5.867 18,6.75 L18,5 C18,4.45 18.45,4 19,4 C19.55,4 20,4.45 20,5 L20,9.5 C20,10.05 19.55,10.5 19,10.5 L14.5,10.5 C13.95,10.5 13.5,10.05 13.5,9.5 C13.5,8.95 13.95,8.5 14.5,8.5 L16.9,8.5 C16.267,7.7 15.529,7.083 14.688,6.65 C13.846,6.217 12.95,6 12,6 C10.333,6 8.917,6.583 7.75,7.75 C6.583,8.917 6,10.333 6,12 C6,13.667 6.583,15.083 7.75,16.25 C8.917,17.417 10.333,18 12,18 C13.283,18 14.442,17.633 15.475,16.9 C16.508,16.167 17.233,15.2 17.65,14 C17.817,13.517 18.258,13.292 18.775,13.425 C19.292,13.558 19.567,13.983 19.4,14.5 C18.85,16.15 17.892,17.488 16.525,18.512 C15.158,19.538 13.65,20 12,20 Z"
+                                  Fill="#E6E1F0"
+                                  Width="13"
+                                  Height="13"
+                                  Stretch="Uniform"
                                   HorizontalAlignment="Center"
                                   VerticalAlignment="Center"/>
                         </Border>
 
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="RefreshBorder" Property="Background" Value="#352458"/>
-                                <Setter TargetName="RefreshBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
-                                <Setter TargetName="RefreshGlyph" Property="Stroke" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
+                                <Setter TargetName="RefreshBorder" Property="Background" Value="#E03B3352"/>
+                                <Setter TargetName="RefreshBorder" Property="BorderBrush" Value="#998A74B8"/>
+                                <Setter TargetName="RefreshGlyph" Property="Fill" Value="#FFFFFF"/>
+                                <Setter TargetName="RefreshBorder" Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect Color="#7A6FA8"
+                                                          BlurRadius="8"
+                                                          ShadowDepth="0"
+                                                          Opacity="0.25"/>
+                                    </Setter.Value>
+                                </Setter>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="RefreshBorder" Property="Background" Value="#1C1032"/>
+                                <Setter TargetName="RefreshBorder" Property="Background" Value="#E6241E33"/>
+                                <Setter TargetName="RefreshBorder" Property="BorderBrush" Value="#B89E82D1"/>
                                 <Setter TargetName="RefreshBorder" Property="RenderTransform">
                                     <Setter.Value>
-                                        <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
+                                        <ScaleTransform ScaleX="0.93" ScaleY="0.93"/>
                                     </Setter.Value>
                                 </Setter>
                             </Trigger>
@@ -255,7 +266,7 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <components:ApplicationCard WindowInfo="{Binding}"
-                                                        Margin="3,3,3,3"
+                                                        Margin="3.5,3,3.5,3"
                                                         Activated="OnCardActivated"
                                                         CloseRequested="OnCardCloseRequested"/>
                         </DataTemplate>
@@ -265,20 +276,24 @@
                 <!-- Loading State Indicator -->
                 <Border x:Name="LoadingStateBorder"
                         Visibility="Collapsed"
-                        Padding="25"
+                        CornerRadius="16"
+                        Background="#B81B1826"
+                        BorderBrush="#36FFFFFF"
+                        BorderThickness="1"
+                        Padding="24,18"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center">
                     <StackPanel HorizontalAlignment="Center">
                         <ProgressBar IsIndeterminate="True"
-                                     Width="70"
+                                     Width="76"
                                      Height="3"
-                                     Foreground="{DynamicResource Brush.Accent.PurpleLight}"
-                                     Background="#251640"
+                                     Foreground="#B89FE8"
+                                     Background="#2A2438"
                                      BorderThickness="0"/>
                         <TextBlock Text="Loading applications..."
-                                   FontFamily="{DynamicResource Font.Main}"
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
                                    FontSize="10"
-                                   Foreground="{DynamicResource Brush.Text.Muted}"
+                                   Foreground="#C8C2DA"
                                    HorizontalAlignment="Center"
                                    Margin="0,8,0,0"/>
                     </StackPanel>
@@ -287,20 +302,24 @@
                 <!-- Empty State Message when 0 windows found -->
                 <Border x:Name="EmptyStateBorder"
                         Visibility="Collapsed"
-                        Padding="20"
+                        CornerRadius="16"
+                        Background="#B81B1826"
+                        BorderBrush="#36FFFFFF"
+                        BorderThickness="1"
+                        Padding="24,16"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center">
                     <StackPanel HorizontalAlignment="Center">
                         <TextBlock Text="No active application windows"
-                                   FontFamily="{DynamicResource Font.Main}"
+                                   FontFamily="Segoe UI Variable Display, Segoe UI"
                                    FontSize="11"
                                    FontWeight="SemiBold"
-                                   Foreground="{DynamicResource Brush.Text.Muted}"
+                                   Foreground="#EDEAF6"
                                    HorizontalAlignment="Center"/>
                         <TextBlock Text="Open an application to view it here"
-                                   FontFamily="{DynamicResource Font.Main}"
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
                                    FontSize="9.5"
-                                   Foreground="{DynamicResource Brush.Text.Secondary}"
+                                   Foreground="#B0AAC2"
                                    HorizontalAlignment="Center"
                                    Margin="0,3,0,0"/>
                     </StackPanel>
@@ -309,23 +328,27 @@
                 <!-- Error State Message if enumeration fails -->
                 <Border x:Name="ErrorStateBorder"
                         Visibility="Collapsed"
-                        Padding="20"
+                        CornerRadius="16"
+                        Background="#B8241822"
+                        BorderBrush="#44E07A8E"
+                        BorderThickness="1"
+                        Padding="24,16"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center">
                     <StackPanel HorizontalAlignment="Center">
                         <TextBlock Text="Unable to load active windows"
-                                   FontFamily="{DynamicResource Font.Main}"
+                                   FontFamily="Segoe UI Variable Display, Segoe UI"
                                    FontSize="11"
                                    FontWeight="SemiBold"
-                                   Foreground="#F87171"
+                                   Foreground="#F49AA8"
                                    HorizontalAlignment="Center"/>
                         <TextBlock x:Name="TxtErrorMessage"
                                    Text="An error occurred while inspecting desktop windows."
-                                   FontFamily="{DynamicResource Font.Main}"
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
                                    FontSize="9.5"
-                                   Foreground="{DynamicResource Brush.Text.Muted}"
+                                   Foreground="#C8B8C0"
                                    HorizontalAlignment="Center"
-                                   Margin="0,3,0,6"/>
+                                   Margin="0,3,0,2"/>
                     </StackPanel>
                 </Border>
             </Grid>

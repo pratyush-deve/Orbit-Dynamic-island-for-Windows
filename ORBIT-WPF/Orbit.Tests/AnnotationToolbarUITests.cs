@@ -568,5 +568,55 @@ public class AnnotationToolbarUITests
             window.ExitAnnotationToolbarMode(returnToQuickActions: false, immediate: true);
         });
     }
+
+    [Fact]
+    public void StrokeWidthControl_SetsWidthPresets_AndUpdatesOverlay()
+    {
+        RunOnSta(() =>
+        {
+            var app = new OrbitApplication();
+            var window = app.GetService<MainWindow>();
+            Assert.NotNull(window);
+
+            window.EnterAnnotationToolbarMode();
+            Assert.True(window.IsAnnotationModeActive);
+            Assert.NotNull(window.AnnotationOverlayWindow);
+
+            // Controls exist
+            Assert.NotNull(window.BtnAnnotateStrokeWidth);
+            Assert.NotNull(window.AnnotationStrokeWidthPopup);
+            Assert.NotNull(window.BtnStrokeWidth_1);
+            Assert.NotNull(window.BtnStrokeWidth_2);
+            Assert.NotNull(window.BtnStrokeWidth_3);
+            Assert.NotNull(window.BtnStrokeWidth_4);
+
+            // Default stroke width is 3.5
+            Assert.Equal(3.5, window.CurrentStrokeWidth);
+            Assert.Equal(3.5, window.AnnotationOverlayWindow.StrokeWidth);
+
+            // Set preset 1: 2.0
+            window.SelectStrokeWidth(2.0);
+            Assert.Equal(2.0, window.CurrentStrokeWidth);
+            Assert.Equal(2.0, window.AnnotationOverlayWindow.StrokeWidth);
+
+            // Set preset 3: 6.0
+            window.SelectStrokeWidth(6.0);
+            Assert.Equal(6.0, window.CurrentStrokeWidth);
+            Assert.Equal(6.0, window.AnnotationOverlayWindow.StrokeWidth);
+
+            // Set preset 4: 10.0
+            window.SelectStrokeWidth(10.0);
+            Assert.Equal(10.0, window.CurrentStrokeWidth);
+            Assert.Equal(10.0, window.AnnotationOverlayWindow.StrokeWidth);
+
+            // Tool switching preserves stroke width
+            window.SelectAnnotationTool(AnnotationToolMode.Eraser);
+            window.SelectAnnotationTool(AnnotationToolMode.Pen);
+            Assert.Equal(10.0, window.CurrentStrokeWidth);
+            Assert.Equal(10.0, window.AnnotationOverlayWindow.StrokeWidth);
+
+            window.ExitAnnotationToolbarMode(returnToQuickActions: false, immediate: true);
+        });
+    }
 }
 

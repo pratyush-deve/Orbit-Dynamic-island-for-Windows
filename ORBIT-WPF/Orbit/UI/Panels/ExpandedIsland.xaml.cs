@@ -45,6 +45,7 @@ public partial class ExpandedIsland : UserControl
     public bool IsInSystemMonitorView { get; private set; }
 
     public event Action<bool>? NotesModeChanged;
+    public event Action<bool>? AiModeChanged;
 
     private IAgentStateManager? _agentStateManager;
     private ISocialHubService? _socialHubService;
@@ -160,7 +161,8 @@ public partial class ExpandedIsland : UserControl
         IWorkHubService? workHubService = null,
         INotesService? notesService = null,
         ISystemMonitorService? systemMonitorService = null,
-        Orbit.Services.Ai.IOllamaServerManager? ollamaServerManager = null)
+        Orbit.Services.Ai.IOllamaServerManager? ollamaServerManager = null,
+        Orbit.Services.Ai.IAiAssistantService? aiAssistantService = null)
     {
         ActiveAppsPanel.Initialize(windowManager);
         if (controlsService != null)
@@ -175,7 +177,7 @@ public partial class ExpandedIsland : UserControl
         if (agentStateManager != null)
         {
             _agentStateManager = agentStateManager;
-            AiMonitorPanel.Initialize(agentStateManager, ollamaServerManager);
+            AiMonitorPanel.Initialize(agentStateManager, ollamaServerManager, aiAssistantService);
         }
         if (socialHubService != null)
         {
@@ -402,6 +404,7 @@ public partial class ExpandedIsland : UserControl
     public void ResetToHomeView()
     {
         bool wasInNotes = IsInNotesView;
+        bool wasInAi = IsInAiMonitorView;
         if (IsInNotesView)
         {
             NotesPanel.SaveCurrentNotesSynchronously();
@@ -485,6 +488,10 @@ public partial class ExpandedIsland : UserControl
         if (wasInNotes)
         {
             NotesModeChanged?.Invoke(false);
+        }
+        else if (wasInAi)
+        {
+            AiModeChanged?.Invoke(false);
         }
         else
         {
@@ -832,6 +839,7 @@ public partial class ExpandedIsland : UserControl
         IsInAiMonitorView = true;
         SetTopLeftShortcutsVisible(false);
         _agentStateManager?.Refresh();
+        AiModeChanged?.Invoke(true);
         DesiredHeightChanged?.Invoke(AiMonitorPanel.GetDesiredHeight());
 
         var fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(150))
@@ -865,6 +873,7 @@ public partial class ExpandedIsland : UserControl
 
         IsInAiMonitorView = false;
         SetTopLeftShortcutsVisible(true);
+        AiModeChanged?.Invoke(false);
         DesiredHeightChanged?.Invoke(CalculateHomeDesiredHeight());
 
         var fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(150))

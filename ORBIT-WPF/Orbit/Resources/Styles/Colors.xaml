@@ -54,12 +54,24 @@
         <GradientStop Color="#1A0F30" Offset="1"/>
     </LinearGradientBrush>
 
+    <LinearGradientBrush x:Key="Brush.Gradient.MascotNotchOpaque" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF0B0714" Offset="0"/>
+        <GradientStop Color="#FF140C24" Offset="1"/>
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="Brush.Gradient.QuickActionsSurface" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#FF201A33" Offset="0.0"/>
+        <GradientStop Color="#FF151421" Offset="0.38"/>
+        <GradientStop Color="#FF11111B" Offset="0.75"/>
+        <GradientStop Color="#FF161524" Offset="1.0"/>
+    </LinearGradientBrush>
+
     <LinearGradientBrush x:Key="Brush.Gradient.PillBorder" StartPoint="0,0" EndPoint="1,0">
-        <GradientStop Color="#7C3AED" Offset="0"/>
-        <GradientStop Color="#C084FC" Offset="0.3"/>
-        <GradientStop Color="#E9D5FF" Offset="0.5"/>
-        <GradientStop Color="#C084FC" Offset="0.7"/>
-        <GradientStop Color="#7C3AED" Offset="1"/>
+        <GradientStop Color="#6E5CA8" Offset="0"/>
+        <GradientStop Color="#9A89CC" Offset="0.3"/>
+        <GradientStop Color="#C4B8E8" Offset="0.5"/>
+        <GradientStop Color="#9A89CC" Offset="0.7"/>
+        <GradientStop Color="#6E5CA8" Offset="1"/>
     </LinearGradientBrush>
 
     <LinearGradientBrush x:Key="Brush.Gradient.ExpandedHeader" StartPoint="0,0" EndPoint="0,1">

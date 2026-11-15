@@ -76,10 +76,10 @@ public class HoverQuickActionsTests
 
             Assert.Equal(160.0, MainWindow.CollapsedWidth);
             Assert.Equal(38.0, MainWindow.CollapsedHeight);
-            Assert.Equal(310.0, MainWindow.QuickActionsWidth);
-            Assert.Equal(44.0, MainWindow.QuickActionsHeight);
+            Assert.Equal(200.0, MainWindow.QuickActionsWidth);
+            Assert.Equal(96.0, MainWindow.QuickActionsHeight);
             Assert.Equal(2.0, MainWindow.HoverActivationSeconds);
-            Assert.Equal(450.0, MainWindow.CollapseDelayMilliseconds);
+            Assert.Equal(4500.0, MainWindow.CollapseDelayMilliseconds);
 
             var quickBar = window.FindName("QuickActionsBar") as Grid;
             Assert.NotNull(quickBar);
@@ -89,16 +89,19 @@ public class HoverQuickActionsTests
             Assert.NotNull(mascotGrid);
             Assert.Equal(Visibility.Visible, mascotGrid.Visibility);
 
+            var btnClose = window.FindName("BtnQuickClose") as Button;
             var btnFileDock = window.FindName("BtnQuickFileDock") as Button;
             var btnVoice = window.FindName("BtnQuickVoiceAssistant") as Button;
             var btnAnnotation = window.FindName("BtnQuickAnnotation") as Button;
             var btnFullExpand = window.FindName("BtnQuickFullExpand") as Button;
 
+            Assert.NotNull(btnClose);
             Assert.NotNull(btnFileDock);
             Assert.NotNull(btnVoice);
             Assert.NotNull(btnAnnotation);
             Assert.NotNull(btnFullExpand);
 
+            Assert.Equal("Close", btnClose.ToolTip);
             Assert.Equal("File Dock", btnFileDock.ToolTip);
             Assert.Equal("Voice Assistant", btnVoice.ToolTip);
             Assert.Equal("Annotation", btnAnnotation.ToolTip);

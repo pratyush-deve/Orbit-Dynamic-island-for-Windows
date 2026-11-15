@@ -4,47 +4,47 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              mc:Ignorable="d" 
-             d:DesignHeight="82" d:DesignWidth="86"
+             d:DesignHeight="90" d:DesignWidth="88"
              Background="Transparent"
              Cursor="Hand"
              Focusable="True"
              MouseLeftButtonUp="OnCardMouseLeftButtonUp">
 
     <UserControl.Resources>
-        <!-- Gradients for Enabled / Disabled States -->
+        <!-- Default Material 3 Fallback Tonal Surfaces -->
         <LinearGradientBrush x:Key="CardBrush.Enabled" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#281A46" Offset="0"/>
-            <GradientStop Color="#1A122E" Offset="1"/>
+            <GradientStop Color="#D8453261" Offset="0"/>
+            <GradientStop Color="#E034254B" Offset="1"/>
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="CardBrush.EnabledHover" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#36225F" Offset="0"/>
-            <GradientStop Color="#23173F" Offset="1"/>
+            <GradientStop Color="#E6503A70" Offset="0"/>
+            <GradientStop Color="#ED3E2C59" Offset="1"/>
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="CardBrush.Disabled" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#181423" Offset="0"/>
-            <GradientStop Color="#12101A" Offset="1"/>
+            <GradientStop Color="#D82C2936" Offset="0"/>
+            <GradientStop Color="#E023202B" Offset="1"/>
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="CardBrush.DisabledHover" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#221C30" Offset="0"/>
-            <GradientStop Color="#171321" Offset="1"/>
+            <GradientStop Color="#E6353242" Offset="0"/>
+            <GradientStop Color="#ED2B2836" Offset="1"/>
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="CardBrush.Pressed" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#140E22" Offset="0"/>
-            <GradientStop Color="#0D0916" Offset="1"/>
+            <GradientStop Color="#CC241E30" Offset="0"/>
+            <GradientStop Color="#D61C1726" Offset="1"/>
         </LinearGradientBrush>
     </UserControl.Resources>
 
-    <!-- Outer Interactive Card Surface with Tactile Scale Transform -->
+    <!-- Outer Material 3 Squircle Card Surface -->
     <Border x:Name="CardBorder"
             Background="{StaticResource CardBrush.Disabled}"
-            BorderBrush="#2D2342"
-            BorderThickness="1.2"
-            CornerRadius="11"
-            Padding="4,6,4,5"
+            BorderBrush="#664B4759"
+            BorderThickness="1.0"
+            CornerRadius="16"
+            Padding="5,6,5,5"
             RenderTransformOrigin="0.5,0.5"
             SnapsToDevicePixels="True"
             MouseEnter="OnMouseEnter"
@@ -58,142 +58,180 @@
 
         <Border.Effect>
             <DropShadowEffect x:Name="CardGlow"
-                              Color="{DynamicResource Color.Accent.PurpleLight}"
-                              BlurRadius="10"
+                              Color="#8B5CF6"
+                              BlurRadius="12"
                               ShadowDepth="0"
                               Opacity="0.0"/>
         </Border.Effect>
 
-        <!-- Vertical Flow: Centered Icon -> Control Name -> Tiny Status Badge -->
+        <!-- Vertical Material 3 Quick Settings Card Flow: Expressive Blob + Material Symbol -> Control Name -> Switch/Pill/Device Label -->
         <Grid HorizontalAlignment="Stretch" VerticalAlignment="Center">
             <Grid.RowDefinitions>
-                <!-- Row 0: Centered Icon -->
-                <RowDefinition Height="22"/>
-                <!-- Row 1: Short Control Name -->
+                <!-- Row 0: Expressive Organic Tonal Container + Material Symbols Rounded Icon -->
+                <RowDefinition Height="34"/>
+                <!-- Row 1: Control Name -->
                 <RowDefinition Height="Auto"/>
-                <!-- Row 2: Tiny Status Indicator Badge -->
+                <!-- Row 2: Material 3 Switch / Volume Pill / Device Info Label -->
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- 1. Centered Vector Icon Container -->
-            <Grid Grid.Row="0" HorizontalAlignment="Center" VerticalAlignment="Center" Width="22" Height="20">
-                <!-- Icon Canvas A: Microphone -->
-                <Canvas x:Name="IconMicrophone" Width="20" Height="20" Visibility="Collapsed">
-                    <!-- Mic Capsule -->
-                    <Rectangle x:Name="MicCapsule" Canvas.Left="7.5" Canvas.Top="1.5" Width="5" Height="9.5" RadiusX="2.5" RadiusY="2.5"
-                               Fill="#2A1B46" Stroke="#A855F7" StrokeThickness="1.3"/>
-                    <!-- Mic Stand & Cup -->
-                    <Path x:Name="MicStand" Data="M5,7.5 A5,5 0 0,0 15,7.5 M10,12.5 L10,16.5 M7,16.5 L13,16.5"
-                          Stroke="#A855F7" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                    <!-- Mute Slash Line -->
-                    <Line x:Name="MicSlash" X1="3" Y1="2" X2="17" Y2="17"
-                          Stroke="#EF4444" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                          Visibility="Collapsed"/>
-                </Canvas>
+            <!-- 1. Material 3 Organic Pebble Blob & Material Symbols Rounded Icon -->
+            <Grid Grid.Row="0" HorizontalAlignment="Center" VerticalAlignment="Center" Width="35" Height="32">
+                <!-- Organic Expressive Tonal Blob -->
+                <Path x:Name="IconBlobPath"
+                      Data="M19,1.5 C28.5,1.5 35,9.5 35,19 C35,27.5 28,33 18.5,33 C9,33 2,27 2,18.5 C2,9.5 10,1.5 19,1.5 Z"
+                      Fill="#C48FFF"
+                      Width="35"
+                      Height="32"
+                      Stretch="Fill"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"/>
 
-                <!-- Icon Canvas B: Wi-Fi -->
-                <Canvas x:Name="IconWiFi" Width="20" Height="20" Visibility="Collapsed">
-                    <!-- Outer arc -->
-                    <Path x:Name="WiFiWave3" Data="M2,3.5 A11,11 0 0,1 18,3.5"
-                          Stroke="#C084FC" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                    <!-- Middle arc -->
-                    <Path x:Name="WiFiWave2" Data="M5,7 A7,7 0 0,1 15,7"
-                          Stroke="#A855F7" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                    <!-- Inner arc -->
-                    <Path x:Name="WiFiWave1" Data="M7.5,10.5 A3.5,3.5 0 0,1 12.5,10.5"
-                          Stroke="#8A2BE2" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                    <!-- Center Base Dot -->
-                    <Ellipse x:Name="WiFiDot" Canvas.Left="8.75" Canvas.Top="14" Width="2.5" Height="2.5" Fill="#F8FAFC"/>
-                    <!-- Diagonal Slash Line -->
-                    <Line x:Name="WiFiSlash" X1="2" Y1="2" X2="18" Y2="17"
-                          Stroke="#EF4444" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                          Visibility="Collapsed"/>
-                </Canvas>
+                <!-- Icon A: Material Symbols Rounded - Microphone -->
+                <Grid x:Name="IconMicrophone" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                    <Viewbox Width="17" Height="17" Stretch="Uniform">
+                        <Canvas Width="24" Height="24">
+                            <Path x:Name="MicGlyphPath"
+                                  Data="M12,14 C10.9,14 10,13.1 10,12 L10,6 C10,4.9 10.9,4 12,4 C13.1,4 14,4.9 14,6 L14,12 C14,13.1 13.1,14 12,14 Z M11,19.925 L11,17.9 C8.5,17.55 6.5,15.85 5.9,13.45 C5.783,12.95 6.083,12.5 6.6,12.5 C7.05,12.5 7.4,12.8 7.525,13.25 C8.05,15.1 9.8,16.4 12,16.4 C14.2,16.4 15.95,15.1 16.475,13.25 C16.6,12.8 16.95,12.5 17.4,12.5 C17.917,12.5 18.217,12.95 18.1,13.45 C17.5,15.85 15.5,17.55 13,17.9 L13,19.925 C13,20.5 12.55,20.95 12,20.95 C11.45,20.95 11,20.5 11,19.925 Z"
+                                  Fill="#230F3D"/>
+                            <Line x:Name="MicSlash" X1="4" Y1="4" X2="20" Y2="20"
+                                  Stroke="#D4CEE3" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Visibility="Collapsed"/>
+                        </Canvas>
+                    </Viewbox>
+                </Grid>
 
-                <!-- Icon Canvas C: Bluetooth -->
-                <Canvas x:Name="IconBluetooth" Width="20" Height="20" Visibility="Collapsed">
-                    <!-- Bluetooth Rune -->
-                    <Path x:Name="BluetoothRune"
-                          Data="M7,1 L13,5.5 L9,9 L13,12.5 L7,17 M7,1 L7,17 M7,5.5 L12,9 L7,12.5"
-                          Stroke="#C084FC" StrokeThickness="1.4"
-                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
-                    <!-- Diagonal Slash Line -->
-                    <Line x:Name="BluetoothSlash" X1="3" Y1="2" X2="17" Y2="16"
-                          Stroke="#EF4444" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                          Visibility="Collapsed"/>
-                </Canvas>
+                <!-- Icon B: Material Symbols Rounded - Wi-Fi -->
+                <Grid x:Name="IconWiFi" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                    <Viewbox Width="17" Height="17" Stretch="Uniform">
+                        <Canvas Width="24" Height="24">
+                            <Path x:Name="WiFiGlyphPath"
+                                  Data="M12,19 C11.3,19 10.7,18.75 10.225,18.275 C9.75,17.8 9.5,17.2 9.5,16.5 C9.5,15.8 9.75,15.2 10.225,14.725 C10.7,14.25 11.3,14 12,14 C12.7,14 13.3,14.25 13.775,14.725 C14.25,15.2 14.5,15.8 14.5,16.5 C14.5,17.2 14.25,17.8 13.775,18.275 C13.3,18.75 12.7,19 12,19 Z M6.9,13.9 C6.5,13.5 6.5,12.85 6.9,12.45 C8.3,11.05 10,10.35 12,10.35 C14,10.35 15.7,11.05 17.1,12.45 C17.5,12.85 17.5,13.5 17.1,13.9 C16.7,14.3 16.05,14.3 15.65,13.9 C14.65,12.9 13.433,12.4 12,12.4 C10.567,12.4 9.35,12.9 8.35,13.9 C7.95,14.3 7.3,14.3 6.9,13.9 Z M3.3,10.3 C2.9,9.9 2.9,9.25 3.3,8.85 C5.7,6.45 8.6,5.25 12,5.25 C15.4,5.25 18.3,6.45 20.7,8.85 C21.1,9.25 21.1,9.9 20.7,10.3 C20.3,10.7 19.65,10.7 19.25,10.3 C17.25,8.3 14.833,7.3 12,7.3 C9.167,7.3 6.75,8.3 4.75,10.3 C4.35,10.7 3.7,10.7 3.3,10.3 Z"
+                                  Fill="#072038"/>
+                            <Line x:Name="WiFiSlash" X1="4" Y1="4" X2="20" Y2="20"
+                                  Stroke="#D0D6E2" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Visibility="Collapsed"/>
+                        </Canvas>
+                    </Viewbox>
+                </Grid>
 
-                <!-- Icon Canvas D: System Volume -->
-                <Canvas x:Name="IconSystemVolume" Width="20" Height="20" Visibility="Collapsed">
-                    <!-- Speaker Cone -->
-                    <Path x:Name="VolumeCone"
-                          Data="M2,6 L5,6 L9,3 L9,15 L5,12 L2,12 Z"
-                          Fill="#2A1B46" Stroke="#A855F7" StrokeThickness="1.3" StrokeLineJoin="Round"/>
-                    <!-- Sound Wave Arcs -->
-                    <Path x:Name="VolumeWave1" Data="M12,6.5 A3.5,3.5 0 0,1 12,11.5"
-                          Stroke="#C084FC" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                    <Path x:Name="VolumeWave2" Data="M14.5,4 A6.5,6.5 0 0,1 14.5,14"
-                          Stroke="#A855F7" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                    <!-- Mute Cross X -->
-                    <Path x:Name="VolumeMuteCross" Data="M12,7 L16,11 M16,7 L12,11"
-                          Stroke="#EF4444" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                          Visibility="Collapsed"/>
-                </Canvas>
+                <!-- Icon C: Material Symbols Rounded - Bluetooth -->
+                <Grid x:Name="IconBluetooth" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                    <Viewbox Width="17" Height="17" Stretch="Uniform">
+                        <Canvas Width="24" Height="24">
+                            <Path x:Name="BluetoothRune"
+                                  Data="M6.5,7.5 L17,16.5 L12,21.5 L12,2.5 L17,7.5 L6.5,16.5"
+                                  Stroke="#E6E8F0"
+                                  StrokeThickness="1.9"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"/>
+                            <Line x:Name="BluetoothSlash" X1="4" Y1="4" X2="20" Y2="20"
+                                  Stroke="#E6E8F0" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Visibility="Collapsed"/>
+                        </Canvas>
+                    </Viewbox>
+                </Grid>
 
-                <!-- Icon Canvas E: Settings -->
-                <Canvas x:Name="IconSettings" Width="20" Height="20" Visibility="Collapsed">
-                    <Path x:Name="SettingsGearGlyph"
-                          Data="M9,1.5 L11,1.5 L11.3,3.3 C11.8,3.5 12.2,3.7 12.6,4 L14.3,3.1 L15.5,4.3 L14.6,6 C14.9,6.4 15.1,6.8 15.3,7.3 L17.1,7.6 L17.1,9.4 L15.3,9.7 C15.1,10.2 14.9,10.6 14.6,11 L15.5,12.7 L14.3,13.9 L12.6,13 C12.2,13.3 11.8,13.5 11.3,13.7 L11,15.5 L9,15.5 L8.7,13.7 C8.2,13.5 7.8,13.3 7.4,13 L5.7,13.9 L4.5,12.7 L5.4,11 C5.1,10.6 4.9,10.2 4.7,9.7 L2.9,9.4 L2.9,7.6 L4.7,7.3 C4.9,6.8 5.1,6.4 5.4,6 L4.5,4.3 L5.7,3.1 L7.4,4 C7.8,3.7 8.2,3.5 8.7,3.3 Z M10,6 A2.5,2.5 0 1,0 10,11 A2.5,2.5 0 1,0 10,6 Z"
-                          Fill="{DynamicResource Brush.Accent.PurpleLight}"
-                          HorizontalAlignment="Center"
-                          VerticalAlignment="Center"/>
-                </Canvas>
+                <!-- Icon D: Material Symbols Rounded - Volume -->
+                <Grid x:Name="IconSystemVolume" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                    <Viewbox Width="17" Height="17" Stretch="Uniform">
+                        <Canvas Width="24" Height="24">
+                            <Path x:Name="VolumeCone"
+                                  Data="M3,9.5 L6.2,9.5 L10.2,5.8 C10.8,5.2 11.8,5.65 11.8,6.5 L11.8,17.5 C11.8,18.35 10.8,18.8 10.2,18.2 L6.2,14.5 L3,14.5 C2.2,14.5 1.6,13.9 1.6,13.1 L1.6,10.9 C1.6,10.1 2.2,9.5 3,9.5 Z"
+                                  Stroke="#261A04"
+                                  Fill="#261A04"
+                                  StrokeThickness="1.2"
+                                  StrokeLineJoin="Round"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"/>
+                            <Path x:Name="VolumeWave1" Data="M14.5,9.2 A3.5,3.5 0 0,1 14.5,14.8"
+                                  Stroke="#261A04" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            <Path x:Name="VolumeWave2" Data="M17,6.8 A6.8,6.8 0 0,1 17,17.2"
+                                  Stroke="#261A04" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            <Path x:Name="VolumeMuteCross" Data="M14.5,9.5 L19.1,14.1 M19.1,9.5 L14.5,14.1"
+                                  Stroke="#261A04" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Visibility="Collapsed"/>
+                        </Canvas>
+                    </Viewbox>
+                </Grid>
+
+                <!-- Icon E: Material Symbols Rounded - Settings -->
+                <Grid x:Name="IconSettings" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                    <Viewbox Width="17" Height="17" Stretch="Uniform">
+                        <Canvas Width="24" Height="24">
+                            <Path x:Name="SettingsGearGlyph"
+                                  Data="M10.8,21 C10.35,21 9.975,20.675 9.9,20.225 L9.65,18.45 C9.15,18.25 8.688,17.988 8.262,17.662 L6.6,18.35 C6.175,18.525 5.675,18.375 5.45,17.975 L4.25,15.9 C4.025,15.5 4.125,15 4.475,14.7 L5.9,13.575 C5.833,13.058 5.833,12.533 5.9,12 L4.475,10.875 C4.125,10.575 4.025,10.075 4.25,9.675 L5.45,7.6 C5.675,7.2 6.175,7.05 6.6,7.225 L8.262,7.912 C8.688,7.588 9.15,7.325 9.65,7.125 L9.9,5.35 C9.975,4.9 10.35,4.575 10.8,4.575 L13.2,4.575 C13.65,4.575 14.025,4.9 14.1,5.35 L14.35,7.125 C14.85,7.325 15.312,7.588 15.738,7.912 L17.4,7.225 C17.825,7.05 18.325,7.2 18.55,7.6 L19.75,9.675 C19.975,10.075 19.875,10.575 19.525,10.875 L18.1,12 C18.167,12.517 18.167,13.042 18.1,13.575 L19.525,14.7 C19.875,15 19.975,15.5 19.75,15.9 L18.55,17.975 C18.325,18.375 17.825,18.525 17.4,18.35 L15.738,17.662 C15.312,17.988 14.85,18.25 14.35,18.45 L14.1,20.225 C14.025,20.675 13.65,21 13.2,21 Z M12,15.5 C13.5,15.5 14.7,14.3 14.7,12.8 C14.7,11.3 13.5,10.1 12,10.1 C10.5,10.1 9.3,11.3 9.3,12.8 C9.3,14.3 10.5,15.5 12,15.5 Z"
+                                  Fill="#2B0D18"/>
+                        </Canvas>
+                    </Viewbox>
+                </Grid>
             </Grid>
 
-            <!-- 2. Short Control Name Beneath Icon -->
+            <!-- 2. Short Control Name Beneath Expressive Blob -->
             <TextBlock x:Name="TxtControlName"
                        Grid.Row="1"
                        HorizontalAlignment="Center"
                        FontFamily="{DynamicResource Font.Main}"
-                       FontSize="10"
+                       FontSize="10.5"
                        FontWeight="SemiBold"
-                       Foreground="{DynamicResource Brush.Text.Primary}"
-                       Margin="0,3,0,2.5"
+                       Foreground="#F5F3F9"
+                       Margin="0,3.5,0,3.5"
                        TextTrimming="CharacterEllipsis"/>
 
-            <!-- 3. Status Area Beneath Name -->
-            <!-- 3A. Tiny Status Indicator Badge (Used for Microphone & Volume) -->
+            <!-- 3. Material 3 Switch / Volume Pill / Device Info Label -->
+            <!-- 3A. Pill Switch (Microphone ON/OFF) & Tonal Action Pill (Volume Muted/On) -->
             <Border x:Name="BadgeStatus"
                     Grid.Row="2"
                     HorizontalAlignment="Center"
-                    CornerRadius="4"
-                    Padding="5,1"
-                    Background="#1E172B"
-                    BorderBrush="#3D295F"
+                    CornerRadius="10"
+                    Height="20"
+                    MinWidth="56"
+                    Padding="5,2"
+                    Background="#363242"
+                    BorderBrush="#5C566E"
                     BorderThickness="1">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Ellipse x:Name="DotStatus" Width="3.5" Height="3.5" Fill="#64748B" Margin="0,0,3,0"/>
-                    <TextBlock x:Name="TxtStatus"
-                               Text="OFF"
-                               FontFamily="{DynamicResource Font.Main}"
-                               FontSize="8"
-                               FontWeight="Bold"
-                               Foreground="#64748B"
-                               VerticalAlignment="Center"/>
-                </StackPanel>
+                <Grid x:Name="BadgeContentGrid" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                    <StackPanel x:Name="VolumeBadgePanel"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center">
+                        <Path x:Name="VolumeBadgeIcon"
+                              Width="10.5"
+                              Height="10.5"
+                              Stretch="Uniform"
+                              Margin="0,0,4,0"
+                              VerticalAlignment="Center"
+                              Visibility="Collapsed"/>
+                        <TextBlock x:Name="TxtStatus"
+                                   Text="Off"
+                                   FontFamily="{DynamicResource Font.Main}"
+                                   FontSize="8.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="#B8B2C8"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <Ellipse x:Name="DotStatus"
+                             Width="12"
+                             Height="12"
+                             Fill="#9E97B0"
+                             HorizontalAlignment="Right"
+                             VerticalAlignment="Center"/>
+                </Grid>
             </Border>
 
-            <!-- 3B. Centered Device Info Label (Used for Wi-Fi SSID & Bluetooth Devices) -->
+            <!-- 3B. Centered Device Info Label (Used for Wi-Fi SSID & Bluetooth State) -->
             <TextBlock x:Name="TxtDeviceInfo"
                        Grid.Row="2"
                        HorizontalAlignment="Center"
                        TextAlignment="Center"
                        FontFamily="{DynamicResource Font.Main}"
-                       FontSize="8"
+                       FontSize="9"
                        FontWeight="Medium"
-                       Foreground="{DynamicResource Brush.Accent.PurpleLight}"
+                       Foreground="#8CC8FF"
                        TextTrimming="CharacterEllipsis"
-                       MaxWidth="66"
+                       MaxWidth="74"
+                       Margin="0,1,0,0"
                        Visibility="Collapsed"/>
         </Grid>
     </Border>

@@ -16,7 +16,7 @@
         </Grid.RowDefinitions>
 
         <!-- 1. Header Toolbar -->
-        <Grid Grid.Row="0" Margin="0,0,0,10">
+        <Grid Grid.Row="0" Margin="0,0,0,8">
             <Grid.ColumnDefinitions>
                 <!-- Back Button -->
                 <ColumnDefinition Width="Auto"/>
@@ -26,55 +26,47 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <!-- Back to Home Dashboard Button -->
+            <!-- Back to Home Dashboard Button (Material 3 Circular Tonal Button) -->
             <Button x:Name="BtnBack"
                     Grid.Column="0"
-                    Width="24"
-                    Height="24"
+                    Width="26"
+                    Height="26"
                     VerticalAlignment="Center"
                     Cursor="Hand"
+                    ToolTip="Back to ORBIT"
                     Click="OnBackClicked">
                 <Button.Template>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="BackBorder"
-                                Background="#221834"
-                                BorderBrush="#472C6F"
+                                Background="#CC2B263B"
+                                BorderBrush="#66584D75"
                                 BorderThickness="1"
-                                CornerRadius="6"
+                                CornerRadius="13"
                                 RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
                                 <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
                             </Border.RenderTransform>
 
-                            <!-- Left Arrow Glyph -->
+                            <!-- Material Symbols Rounded: arrow_back -->
                             <Path x:Name="ArrowGlyph"
-                                  Data="M9,4 L5,8 L9,12 M5,8 L13,8"
-                                  Stroke="{DynamicResource Brush.Text.Muted}"
-                                  StrokeThickness="1.4"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round"
-                                  StrokeLineJoin="Round"
+                                  Data="M7.8,12.8 L12.7,17.7 C13.1,18.1 13.1,18.7 12.7,19.1 C12.3,19.5 11.7,19.5 11.3,19.1 L4.7,12.5 C4.3,12.1 4.3,11.5 4.7,11.1 L11.3,4.5 C11.7,4.1 12.3,4.1 12.7,4.5 C13.1,4.9 13.1,5.5 12.7,5.9 L7.8,10.8 L19,10.8 C19.55,10.8 20,11.25 20,11.8 C20,12.35 19.55,12.8 19,12.8 Z"
+                                  Fill="#E6E1F0"
+                                  Width="13"
+                                  Height="13"
+                                  Stretch="Uniform"
                                   HorizontalAlignment="Center"
                                   VerticalAlignment="Center"/>
                         </Border>
 
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="BackBorder" Property="Background" Value="#352458"/>
-                                <Setter TargetName="BackBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
-                                <Setter TargetName="ArrowGlyph" Property="Stroke" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
-                                <Setter TargetName="BackBorder" Property="Effect">
-                                    <Setter.Value>
-                                        <DropShadowEffect Color="{DynamicResource Color.Accent.PurpleLight}"
-                                                          BlurRadius="8"
-                                                          ShadowDepth="0"
-                                                          Opacity="0.6"/>
-                                    </Setter.Value>
-                                </Setter>
+                                <Setter TargetName="BackBorder" Property="Background" Value="#E03B3352"/>
+                                <Setter TargetName="BackBorder" Property="BorderBrush" Value="#998A74B8"/>
+                                <Setter TargetName="ArrowGlyph" Property="Fill" Value="#FFFFFF"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="BackBorder" Property="Background" Value="#1C1032"/>
-                                <Setter TargetName="BackBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent.PurpleGlow}"/>
+                                <Setter TargetName="BackBorder" Property="Background" Value="#E6241E33"/>
+                                <Setter TargetName="BackBorder" Property="BorderBrush" Value="#B89E82D1"/>
                                 <Setter TargetName="BackBorder" Property="RenderTransform">
                                     <Setter.Value>
                                         <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
@@ -86,69 +78,71 @@
                 </Button.Template>
             </Button>
 
-            <!-- Title & Badge -->
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+            <!-- Title & CTRL Material 3 Tonal Pill Badge -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
                 <TextBlock Text="System Controls"
                            FontFamily="{DynamicResource Font.Main}"
-                           FontSize="13"
-                           FontWeight="Bold"
-                           Foreground="{DynamicResource Brush.Text.Primary}"
+                           FontSize="13.5"
+                           FontWeight="SemiBold"
+                           Foreground="#F5F3F9"
                            VerticalAlignment="Center"/>
 
-                <Border Background="#2B1A4A"
-                        BorderBrush="{DynamicResource Brush.Accent.Border}"
+                <Border Background="#46336B"
+                        BorderBrush="#7C5EB0"
                         BorderThickness="1"
-                        CornerRadius="6"
-                        Padding="6,1"
+                        CornerRadius="9"
+                        Padding="8,1.5"
                         Margin="8,0,0,0"
                         VerticalAlignment="Center">
                     <TextBlock Text="CTRL"
-                               FontSize="9.5"
-                               FontWeight="Bold"
-                               Foreground="{DynamicResource Brush.Accent.PurpleLight}"/>
+                               FontFamily="{DynamicResource Font.Main}"
+                               FontSize="9"
+                               FontWeight="SemiBold"
+                               Foreground="#DFCCFF"/>
                 </Border>
             </StackPanel>
 
-            <!-- Refresh Button -->
+            <!-- Refresh Button (Material 3 Circular Tonal Button) -->
             <Button x:Name="BtnRefresh"
                     Grid.Column="2"
-                    Width="24"
-                    Height="24"
+                    Width="26"
+                    Height="26"
                     VerticalAlignment="Center"
                     Cursor="Hand"
+                    ToolTip="Refresh system states"
                     Click="OnRefreshClicked">
                 <Button.Template>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="RefreshBorder"
-                                Background="#221834"
-                                BorderBrush="#472C6F"
+                                Background="#CC2B263B"
+                                BorderBrush="#66584D75"
                                 BorderThickness="1"
-                                CornerRadius="6"
+                                CornerRadius="13"
                                 RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
                                 <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
                             </Border.RenderTransform>
 
-                            <!-- Refresh Circular Arrow Glyph -->
+                            <!-- Material Symbols Rounded: refresh -->
                             <Path x:Name="RefreshGlyph"
-                                  Data="M11,4 A4.5,4.5 0 1,0 13.5,8.5 M11,1.5 L11,4 L13.5,4"
-                                  Stroke="{DynamicResource Brush.Text.Muted}"
-                                  StrokeThickness="1.3"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round"
-                                  StrokeLineJoin="Round"
+                                  Data="M12,20 C9.767,20 7.875,19.225 6.325,17.675 C4.775,16.125 4,14.233 4,12 C4,9.767 4.775,7.875 6.325,6.325 C7.875,4.775 9.767,4 12,4 C13.15,4 14.25,4.238 15.3,4.712 C16.35,5.188 17.25,5.867 18,6.75 L18,5 C18,4.45 18.45,4 19,4 C19.55,4 20,4.45 20,5 L20,9.5 C20,10.05 19.55,10.5 19,10.5 L14.5,10.5 C13.95,10.5 13.5,10.05 13.5,9.5 C13.5,8.95 13.95,8.5 14.5,8.5 L16.9,8.5 C16.267,7.7 15.529,7.083 14.688,6.65 C13.846,6.217 12.95,6 12,6 C10.333,6 8.917,6.583 7.75,7.75 C6.583,8.917 6,10.333 6,12 C6,13.667 6.583,15.083 7.75,16.25 C8.917,17.417 10.333,18 12,18 C13.283,18 14.442,17.633 15.475,16.9 C16.508,16.167 17.233,15.2 17.65,14 C17.817,13.517 18.258,13.292 18.775,13.425 C19.292,13.558 19.567,13.983 19.4,14.5 C18.85,16.15 17.892,17.488 16.525,18.512 C15.158,19.538 13.65,20 12,20 Z"
+                                  Fill="#E6E1F0"
+                                  Width="13"
+                                  Height="13"
+                                  Stretch="Uniform"
                                   HorizontalAlignment="Center"
                                   VerticalAlignment="Center"/>
                         </Border>
 
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="RefreshBorder" Property="Background" Value="#352458"/>
-                                <Setter TargetName="RefreshBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
-                                <Setter TargetName="RefreshGlyph" Property="Stroke" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
+                                <Setter TargetName="RefreshBorder" Property="Background" Value="#E03B3352"/>
+                                <Setter TargetName="RefreshBorder" Property="BorderBrush" Value="#998A74B8"/>
+                                <Setter TargetName="RefreshGlyph" Property="Fill" Value="#FFFFFF"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="RefreshBorder" Property="Background" Value="#1C1032"/>
+                                <Setter TargetName="RefreshBorder" Property="Background" Value="#E6241E33"/>
+                                <Setter TargetName="RefreshBorder" Property="BorderBrush" Value="#B89E82D1"/>
                                 <Setter TargetName="RefreshBorder" Property="RenderTransform">
                                     <Setter.Value>
                                         <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
@@ -161,8 +155,8 @@
             </Button>
         </Grid>
 
-        <!-- 2. Single Horizontal Row: 5 Proportionally Equal-Sized Responsive Cards -->
-        <Grid Grid.Row="1" HorizontalAlignment="Stretch" Margin="0,2,0,0">
+        <!-- 2. Single Horizontal Row: 5 Proportionally Equal-Sized Material 3 Quick Settings Cards -->
+        <Grid Grid.Row="1" HorizontalAlignment="Stretch" Margin="0">
             <Grid.ColumnDefinitions>
                 <!-- 1. Microphone Card -->
                 <ColumnDefinition Width="1*"/>
@@ -179,9 +173,9 @@
             <!-- Card 1: Microphone (Col 0) -->
             <components:SystemControlCard x:Name="CardMicrophone"
                                           Grid.Column="0"
-                                          Margin="0,0,2.5,0"
-                                          MinHeight="74"
-                                          MaxHeight="82"
+                                          Margin="0,0,3,0"
+                                          MinHeight="84"
+                                          MaxHeight="92"
                                           VerticalAlignment="Stretch"
                                           ControlType="Microphone"
                                           Click="OnCardMicrophoneClicked"/>
@@ -189,9 +183,9 @@
             <!-- Card 2: Wi-Fi (Col 1) -->
             <components:SystemControlCard x:Name="CardWiFi"
                                           Grid.Column="1"
-                                          Margin="2.5,0,2.5,0"
-                                          MinHeight="74"
-                                          MaxHeight="82"
+                                          Margin="3,0,3,0"
+                                          MinHeight="84"
+                                          MaxHeight="92"
                                           VerticalAlignment="Stretch"
                                           ControlType="WiFi"
                                           Click="OnCardWiFiClicked"/>
@@ -199,9 +193,9 @@
             <!-- Card 3: Bluetooth (Col 2) -->
             <components:SystemControlCard x:Name="CardBluetooth"
                                           Grid.Column="2"
-                                          Margin="2.5,0,2.5,0"
-                                          MinHeight="74"
-                                          MaxHeight="82"
+                                          Margin="3,0,3,0"
+                                          MinHeight="84"
+                                          MaxHeight="92"
                                           VerticalAlignment="Stretch"
                                           ControlType="Bluetooth"
                                           Click="OnCardBluetoothClicked"/>
@@ -209,9 +203,9 @@
             <!-- Card 4: Volume (Col 3) -->
             <components:SystemControlCard x:Name="CardSystemVolume"
                                           Grid.Column="3"
-                                          Margin="2.5,0,2.5,0"
-                                          MinHeight="74"
-                                          MaxHeight="82"
+                                          Margin="3,0,3,0"
+                                          MinHeight="84"
+                                          MaxHeight="92"
                                           VerticalAlignment="Stretch"
                                           ControlType="SystemVolume"
                                           Click="OnCardSystemVolumeClicked"/>
@@ -219,9 +213,9 @@
             <!-- Card 5: Windows Settings Card (Col 4) -->
             <components:SystemControlCard x:Name="CardSettings"
                                           Grid.Column="4"
-                                          Margin="2.5,0,0,0"
-                                          MinHeight="74"
-                                          MaxHeight="82"
+                                          Margin="3,0,0,0"
+                                          MinHeight="84"
+                                          MaxHeight="92"
                                           VerticalAlignment="Stretch"
                                           ControlType="Settings"
                                           Click="OnCardSettingsClicked"/>

@@ -11,30 +11,30 @@
              MouseLeftButtonUp="OnCardMouseLeftButtonUp">
 
     <UserControl.Resources>
-        <!-- Card Surface Gradients -->
+        <!-- Material 3 Tonal Card Surface Fallbacks -->
         <LinearGradientBrush x:Key="CardBrush.Normal" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#1D192C" Offset="0"/>
-            <GradientStop Color="#151221" Offset="1"/>
+            <GradientStop Color="#DC2D2542" Offset="0"/>
+            <GradientStop Color="#E4201A30" Offset="1"/>
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="CardBrush.Hover" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#2B2144" Offset="0"/>
-            <GradientStop Color="#1E1732" Offset="1"/>
+            <GradientStop Color="#E6392F54" Offset="0"/>
+            <GradientStop Color="#EE2B2240" Offset="1"/>
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="CardBrush.Pressed" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#181126" Offset="0"/>
-            <GradientStop Color="#100B1A" Offset="1"/>
+            <GradientStop Color="#D4241D36" Offset="0"/>
+            <GradientStop Color="#DC1A1428" Offset="1"/>
         </LinearGradientBrush>
     </UserControl.Resources>
 
-    <!-- Outer Interactive Card Surface with Tactile Scale Transform -->
+    <!-- Outer Interactive Material 3 Card Surface with Smooth Elevation & Scale Transform -->
     <Border x:Name="CardBorder"
             Background="{StaticResource CardBrush.Normal}"
-            BorderBrush="#3D295F"
-            BorderThickness="1.2"
-            CornerRadius="10"
-            Padding="3,5"
+            BorderBrush="#66856BB8"
+            BorderThickness="1.0"
+            CornerRadius="14"
+            Padding="3,5,3,4"
             RenderTransformOrigin="0.5,0.5"
             SnapsToDevicePixels="True"
             MouseEnter="OnMouseEnter"
@@ -49,16 +49,16 @@
         <Border.Effect>
             <DropShadowEffect x:Name="CardGlow"
                               Color="{DynamicResource Color.Accent.PurpleLight}"
-                              BlurRadius="10"
-                              ShadowDepth="0"
-                              Opacity="0.0"/>
+                              BlurRadius="12"
+                              ShadowDepth="1"
+                              Opacity="0.08"/>
         </Border.Effect>
 
-        <!-- Vertical Jetpack Compose Card Flow -->
+        <!-- Vertical Material 3 Card Flow -->
         <Grid VerticalAlignment="Center" HorizontalAlignment="Center">
             <Grid.RowDefinitions>
-                <!-- Visual Icon / Graphic -->
-                <RowDefinition Height="26"/>
+                <!-- Visual Icon / Graphic Container -->
+                <RowDefinition Height="34"/>
                 <!-- Badge / Title -->
                 <RowDefinition Height="Auto"/>
                 <!-- Subtitle / Label -->
@@ -75,20 +75,21 @@
             <TextBlock x:Name="TxtBadge"
                        Grid.Row="1"
                        HorizontalAlignment="Center"
-                       FontFamily="{DynamicResource Font.Main}"
+                       FontFamily="Segoe UI Variable Display, Segoe UI"
                        FontSize="10.5"
                        FontWeight="Bold"
-                       Foreground="{DynamicResource Brush.Text.Primary}"
-                       Margin="0,2,0,0"/>
+                       Foreground="#F7F5FC"
+                       Margin="0,3,0,0"/>
 
             <!-- 3. Card Subtitle / Label -->
             <TextBlock x:Name="TxtLabel"
                        Grid.Row="2"
                        HorizontalAlignment="Center"
-                       FontFamily="{DynamicResource Font.Main}"
+                       FontFamily="Segoe UI Variable Text, Segoe UI"
                        FontSize="8.5"
                        FontWeight="Medium"
-                       Foreground="{DynamicResource Brush.Text.Secondary}"
+                       Foreground="#CBC7D9"
+                       Margin="0,0.5,0,0"
                        TextTrimming="CharacterEllipsis"/>
         </Grid>
     </Border>

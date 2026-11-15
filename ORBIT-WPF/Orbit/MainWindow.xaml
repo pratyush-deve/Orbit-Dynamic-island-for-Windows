@@ -28,7 +28,8 @@
         PreviewDragEnter="OnWindowPreviewDragEnter"
         PreviewDragOver="OnWindowPreviewDragOver"
         PreviewDragLeave="OnWindowPreviewDragLeave"
-        Drop="OnWindowDrop">
+        Drop="OnWindowDrop"
+        PreviewKeyDown="OnMainWindowPreviewKeyDown">
 
     <Grid x:Name="RootLayout" Background="{x:Null}">
         
@@ -271,9 +272,30 @@
                 </Path.Effect>
             </Path>
 
-            <!-- 4. Quick Actions Bar (File Dock, Voice Assistant, Annotation, Full Expand) -->
+            <!-- 3.6 Qwen Background Task Status Indicator (Immediately below Mascot Notch) -->
+            <Border x:Name="QwenTaskStatusIndicator"
+                    Width="60"
+                    Height="3"
+                    CornerRadius="1.5"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Top"
+                    Margin="0,31,0,0"
+                    Background="#8A2BE2"
+                    Opacity="0.0"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False">
+                <Border.Effect>
+                    <DropShadowEffect x:Name="QwenTaskIndicatorGlow"
+                                      Color="#A855F7"
+                                      BlurRadius="6"
+                                      ShadowDepth="0"
+                                      Opacity="0.85"/>
+                </Border.Effect>
+            </Border>
+
+            <!-- 4. Quick Actions Bar (Material 3 Semicircular Expressive Toolbar) -->
             <Grid x:Name="QuickActionsBar"
-                  Width="310" Height="48"
+                  Width="200" Height="96"
                   HorizontalAlignment="Center"
                   VerticalAlignment="Top"
                   Panel.ZIndex="10"
@@ -284,416 +306,522 @@
                   MouseEnter="OnQuickActionsMouseEnter"
                   MouseLeave="OnQuickActionsMouseLeave">
                 
-                <!-- Standard Hover Quick Actions Bar -->
+                <!-- Standard Hover Quick Actions Bar (Material 3 Expressive Semicircular FAB Layout) -->
                 <StackPanel x:Name="StandardQuickActionsPanel"
-                            Orientation="Horizontal"
                             HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            Margin="0,0,0,6">
-                    <!-- 1. File Dock (Folder Icon) -->
-                    <Button x:Name="BtnQuickFileDock"
-                            Width="36" Height="26"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            Padding="0"
-                            Cursor="Hand"
-                            ToolTip="File Dock"
-                            Focusable="False"
-                            Click="OnFileDockButtonClicked">
-                        <Button.Template>
-                            <ControlTemplate TargetType="Button">
-                                <Border x:Name="Bg"
-                                        Background="Transparent"
-                                        CornerRadius="6"
-                                        HorizontalAlignment="Stretch"
-                                        VerticalAlignment="Stretch">
-                                    <Path x:Name="FolderGlyph"
-                                          Data="M 3,6 C 3,4.9 3.9,4 5,4 L 9,4 C 9.6,4 10.1,4.3 10.5,4.7 L 12,6.5 L 19,6.5 C 20.1,6.5 21,7.4 21,8.5 L 21,17 C 21,18.1 20.1,19 19,19 L 5,19 C 3.9,19 3,18.1 3,17 Z"
-                                          Stroke="#D8B4FE"
-                                          StrokeThickness="1.4"
-                                          StrokeLineJoin="Round"
-                                          StrokeStartLineCap="Round"
-                                          StrokeEndLineCap="Round"
-                                          HorizontalAlignment="Center"
-                                          VerticalAlignment="Center"
-                                          Width="17" Height="14"
-                                          Stretch="Uniform">
-                                        <Path.Effect>
-                                            <DropShadowEffect Color="#A855F7" BlurRadius="6" ShadowDepth="0" Opacity="0.4"/>
-                                        </Path.Effect>
-                                    </Path>
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="Bg" Property="Background" Value="#25A855F7"/>
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Button.Template>
-                    </Button>
+                            VerticalAlignment="Top"
+                            Width="200" Height="96">
+                    <Canvas x:Name="QuickActionsCanvas"
+                            Width="200" Height="96"
+                            ClipToBounds="False">
+                        <!-- Coral-Red Close FAB (Replaces Mascot Eyes at Center Top) -->
+                        <Button x:Name="BtnQuickClose"
+                                Width="30" Height="30"
+                                Canvas.Left="85" Canvas.Top="3"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Padding="0"
+                                Cursor="Hand"
+                                ToolTip="Close"
+                                Focusable="False"
+                                Click="OnQuickCloseClicked">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Bg"
+                                            Background="#FF5C5C"
+                                            CornerRadius="15"
+                                            Width="30" Height="30"
+                                            RenderTransformOrigin="0.5,0.5">
+                                        <Border.RenderTransform>
+                                            <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
+                                        </Border.RenderTransform>
+                                        <Border.Effect>
+                                            <DropShadowEffect Color="#000000" BlurRadius="6" ShadowDepth="1.5" Opacity="0.30"/>
+                                        </Border.Effect>
+                                        <Viewbox Width="13" Height="13" Stretch="Uniform"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Canvas Width="24" Height="24">
+                                                <!-- Material Symbols Rounded: close -->
+                                                <Path Data="M 18.3,5.71 C 17.91,5.32 17.28,5.32 16.89,5.71 L 12,10.59 L 7.11,5.7 C 6.72,5.31 6.09,5.31 5.7,5.7 C 5.31,6.09 5.31,6.72 5.7,7.11 L 10.59,12 L 5.7,16.89 C 5.31,17.28 5.31,17.91 5.7,18.3 C 6.09,18.69 6.72,18.69 7.11,18.3 L 12,13.41 L 16.89,18.3 C 17.28,18.69 17.91,18.69 18.3,18.3 C 18.69,17.91 18.69,17.28 18.3,16.89 L 13.41,12 L 18.3,7.11 C 18.68,6.73 18.68,6.09 18.3,5.71 Z"
+                                                      Fill="#FFFFFF"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Bg" Property="Background" Value="#FF7373"/>
+                                            <Setter TargetName="Bg" Property="Effect">
+                                                <Setter.Value>
+                                                    <DropShadowEffect Color="#FF5C5C" BlurRadius="10" ShadowDepth="1.5" Opacity="0.5"/>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Trigger>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter TargetName="Bg" Property="Background" Value="#E04646"/>
+                                            <Setter TargetName="Bg" Property="RenderTransform">
+                                                <Setter.Value>
+                                                    <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
 
-                    <!-- Subtle Separator -->
-                    <Rectangle Width="1" Height="14" Fill="#30A855F7" VerticalAlignment="Center" Margin="5,0,5,0"/>
+                        <!-- 1. File Dock (Material Symbols Rounded Folder in Soft Lavender FAB) -->
+                        <Button x:Name="BtnQuickFileDock"
+                                Width="30" Height="30"
+                                Canvas.Left="38.2" Canvas.Top="27.8"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Padding="0"
+                                Cursor="Hand"
+                                ToolTip="File Dock"
+                                Focusable="False"
+                                Click="OnFileDockButtonClicked">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Bg"
+                                            Background="#D0BCFF"
+                                            CornerRadius="15"
+                                            Width="30" Height="30"
+                                            RenderTransformOrigin="0.5,0.5">
+                                        <Border.RenderTransform>
+                                            <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
+                                        </Border.RenderTransform>
+                                        <Border.Effect>
+                                            <DropShadowEffect Color="#000000" BlurRadius="6" ShadowDepth="1.5" Opacity="0.25"/>
+                                        </Border.Effect>
+                                        <Viewbox Width="14" Height="14" Stretch="Uniform"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Canvas Width="24" Height="24">
+                                                <Path x:Name="FolderGlyph"
+                                                      Data="M 10.59,4.59 C 10.21,4.21 9.7,4 9.17,4 L 4,4 C 2.9,4 2,4.9 2,6 L 2,18 C 2,19.1 2.9,20 4,20 L 20,20 C 21.1,20 22,19.1 22,18 L 22,8 C 22,6.9 21.1,6 20,6 L 12,6 L 10.59,4.59 Z"
+                                                      Fill="#22173B"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Bg" Property="Background" Value="#E2D4FF"/>
+                                            <Setter TargetName="Bg" Property="Effect">
+                                                <Setter.Value>
+                                                    <DropShadowEffect Color="#D0BCFF" BlurRadius="10" ShadowDepth="1.5" Opacity="0.5"/>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Trigger>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter TargetName="Bg" Property="Background" Value="#BBA0F5"/>
+                                            <Setter TargetName="Bg" Property="RenderTransform">
+                                                <Setter.Value>
+                                                    <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
 
-                    <!-- 2. Voice Assistant (Mic Icon) -->
-                    <Button x:Name="BtnQuickVoiceAssistant"
-                            Width="36" Height="26"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            Padding="0"
-                            Cursor="Hand"
-                            ToolTip="Voice Assistant"
-                            Focusable="False"
-                            Click="OnVoiceAssistantButtonClicked">
-                        <Button.Template>
-                            <ControlTemplate TargetType="Button">
-                                <Border x:Name="Bg"
-                                        Background="Transparent"
-                                        CornerRadius="6"
-                                        HorizontalAlignment="Stretch"
-                                        VerticalAlignment="Stretch">
-                                    <Path Data="M 9,3 C 7.3,3 6,4.3 6,6 L 6,11 C 6,12.7 7.3,14 9,14 C 10.7,14 12,12.7 12,11 L 12,6 C 12,4.3 10.7,3 9,3 Z M 3,10 C 3,13.3 5.7,16 9,16 C 12.3,16 15,13.3 15,10 M 9,16 L 9,19 M 6,19 L 12,19"
-                                          Stroke="#D8B4FE"
-                                          StrokeThickness="1.4"
-                                          StrokeLineJoin="Round"
-                                          StrokeStartLineCap="Round"
-                                          StrokeEndLineCap="Round"
-                                          HorizontalAlignment="Center"
-                                          VerticalAlignment="Center"
-                                          Width="14" Height="17"
-                                          Stretch="Uniform">
-                                        <Path.Effect>
-                                            <DropShadowEffect Color="#A855F7" BlurRadius="6" ShadowDepth="0" Opacity="0.4"/>
-                                        </Path.Effect>
-                                    </Path>
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="Bg" Property="Background" Value="#25A855F7"/>
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Button.Template>
-                    </Button>
+                        <!-- 2. Voice Assistant (Material Symbols Rounded Mic in Soft Blue FAB) -->
+                        <Button x:Name="BtnQuickVoiceAssistant"
+                                Width="30" Height="30"
+                                Canvas.Left="66.5" Canvas.Top="53.7"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Padding="0"
+                                Cursor="Hand"
+                                ToolTip="Voice Assistant"
+                                Focusable="False"
+                                Click="OnVoiceAssistantButtonClicked">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Bg"
+                                            Background="#A8C7FA"
+                                            CornerRadius="15"
+                                            Width="30" Height="30"
+                                            RenderTransformOrigin="0.5,0.5">
+                                        <Border.RenderTransform>
+                                            <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
+                                        </Border.RenderTransform>
+                                        <Border.Effect>
+                                            <DropShadowEffect Color="#000000" BlurRadius="6" ShadowDepth="1.5" Opacity="0.25"/>
+                                        </Border.Effect>
+                                        <Viewbox Width="14" Height="14" Stretch="Uniform"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Canvas Width="24" Height="24">
+                                                <!-- Mic Capsule -->
+                                                <Path x:Name="MicCapsule"
+                                                      Data="M 12,14 C 13.66,14 15,12.66 15,11 L 15,5 C 15,3.34 13.66,2 12,2 C 10.34,2 9,3.34 9,5 L 9,11 C 9,12.66 10.34,14 12,14 Z"
+                                                      Fill="#082847"/>
+                                                <!-- Mic Stand Cradle & Base -->
+                                                <Path x:Name="MicStand"
+                                                      Data="M 18,11 C 18,14.3 15.3,17 12,17 C 8.7,17 6,14.3 6,11 M 12,17 L 12,21 M 8,21 L 16,21"
+                                                      Stroke="#082847"
+                                                      StrokeThickness="1.9"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Bg" Property="Background" Value="#C2DAFF"/>
+                                            <Setter TargetName="Bg" Property="Effect">
+                                                <Setter.Value>
+                                                    <DropShadowEffect Color="#A8C7FA" BlurRadius="10" ShadowDepth="1.5" Opacity="0.5"/>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Trigger>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter TargetName="Bg" Property="Background" Value="#8DB2EE"/>
+                                            <Setter TargetName="Bg" Property="RenderTransform">
+                                                <Setter.Value>
+                                                    <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
 
-                    <!-- Subtle Separator -->
-                    <Rectangle Width="1" Height="14" Fill="#30A855F7" VerticalAlignment="Center" Margin="5,0,5,0"/>
+                        <!-- 3. Annotation (Material Symbols Rounded Stylus / Edit in Soft Mint/Teal FAB) -->
+                        <Button x:Name="BtnQuickAnnotation"
+                                Width="30" Height="30"
+                                Canvas.Left="103.5" Canvas.Top="53.7"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Padding="0"
+                                Cursor="Hand"
+                                ToolTip="Annotation"
+                                Focusable="False"
+                                Click="OnQuickAnnotationClicked">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Bg"
+                                            Background="#A7F3D0"
+                                            CornerRadius="15"
+                                            Width="30" Height="30"
+                                            RenderTransformOrigin="0.5,0.5">
+                                        <Border.RenderTransform>
+                                            <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
+                                        </Border.RenderTransform>
+                                        <Border.Effect>
+                                            <DropShadowEffect Color="#000000" BlurRadius="6" ShadowDepth="1.5" Opacity="0.25"/>
+                                        </Border.Effect>
+                                        <Viewbox Width="14" Height="14" Stretch="Uniform"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Canvas Width="24" Height="24">
+                                                <Path x:Name="PenGlyph"
+                                                      Data="M 3,17.25 V 21 H 6.75 L 17.81,9.94 L 14.06,6.19 L 3,17.25 Z M 20.71,7.04 C 21.1,6.65 21.1,6.02 20.71,5.63 L 18.37,3.29 C 17.98,2.9 17.35,2.9 16.96,3.29 L 15.13,5.12 L 18.88,8.87 L 20.71,7.04 Z"
+                                                      Fill="#07362E"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Bg" Property="Background" Value="#C2F9DF"/>
+                                            <Setter TargetName="Bg" Property="Effect">
+                                                <Setter.Value>
+                                                    <DropShadowEffect Color="#A7F3D0" BlurRadius="10" ShadowDepth="1.5" Opacity="0.5"/>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Trigger>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter TargetName="Bg" Property="Background" Value="#8EE4BD"/>
+                                            <Setter TargetName="Bg" Property="RenderTransform">
+                                                <Setter.Value>
+                                                    <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
 
-                    <!-- 3. Annotation (Pencil Icon) -->
-                    <Button x:Name="BtnQuickAnnotation"
-                            Width="36" Height="26"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            Padding="0"
-                            Cursor="Hand"
-                            ToolTip="Annotation"
-                            Focusable="False"
-                            Click="OnQuickAnnotationClicked">
-                        <Button.Template>
-                            <ControlTemplate TargetType="Button">
-                                <Border x:Name="Bg"
-                                        Background="Transparent"
-                                        CornerRadius="6"
-                                        HorizontalAlignment="Stretch"
-                                        VerticalAlignment="Stretch">
-                                    <Path Data="M 14.5,2.5 C 15.1,1.9 16.1,1.9 16.7,2.5 L 18.5,4.3 C 19.1,4.9 19.1,5.9 18.5,6.5 L 7,18 L 2.5,19.5 L 4,15 Z M 13,4 L 17,8 M 9,19.5 L 19,19.5"
-                                          Stroke="#D8B4FE"
-                                          StrokeThickness="1.4"
-                                          StrokeLineJoin="Round"
-                                          StrokeStartLineCap="Round"
-                                          StrokeEndLineCap="Round"
-                                          HorizontalAlignment="Center"
-                                          VerticalAlignment="Center"
-                                          Width="16" Height="16"
-                                          Stretch="Uniform">
-                                        <Path.Effect>
-                                            <DropShadowEffect Color="#A855F7" BlurRadius="6" ShadowDepth="0" Opacity="0.4"/>
-                                        </Path.Effect>
-                                    </Path>
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="Bg" Property="Background" Value="#15A855F7"/>
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Button.Template>
-                    </Button>
-
-                    <!-- Subtle Separator -->
-                    <Rectangle Width="1" Height="14" Fill="#30A855F7" VerticalAlignment="Center" Margin="5,0,5,0"/>
-
-                    <!-- 4. Full Expand (Outward Arrows in Purple Glowing Border) -->
-                    <Button x:Name="BtnQuickFullExpand"
-                            Width="30" Height="24"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            Padding="0"
-                            Cursor="Hand"
-                            ToolTip="Full Expand"
-                            Click="OnFullExpandClicked">
-                        <Button.Template>
-                            <ControlTemplate TargetType="Button">
-                                <Border x:Name="Bg"
-                                        Background="#2A1B3D"
-                                        BorderBrush="#A855F7"
-                                        BorderThickness="1"
-                                        CornerRadius="6"
-                                        HorizontalAlignment="Stretch"
-                                        VerticalAlignment="Stretch">
-                                    <Border.Effect>
-                                        <DropShadowEffect x:Name="Glow" Color="#C084FC" BlurRadius="8" ShadowDepth="0" Opacity="0.55"/>
-                                    </Border.Effect>
-                                    <Path x:Name="Glyph"
-                                          Data="M 6.5,2.5 L 2.5,2.5 L 2.5,6.5 M 2.5,2.5 L 6,6 M 11.5,2.5 L 15.5,2.5 L 15.5,6.5 M 15.5,2.5 L 12,6 M 2.5,11.5 L 2.5,15.5 L 6.5,15.5 M 2.5,15.5 L 6,12 M 15.5,11.5 L 15.5,15.5 L 11.5,15.5 M 15.5,15.5 L 12,12"
-                                          Stroke="#FFFFFF"
-                                          StrokeThickness="1.4"
-                                          StrokeLineJoin="Round"
-                                          StrokeStartLineCap="Round"
-                                          StrokeEndLineCap="Round"
-                                          HorizontalAlignment="Center"
-                                          VerticalAlignment="Center"
-                                          Width="12" Height="12"
-                                          Stretch="Uniform"/>
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="Bg" Property="Background" Value="#3D255A"/>
-                                        <Setter TargetName="Bg" Property="BorderBrush" Value="#C084FC"/>
-                                        <Setter TargetName="Bg" Property="Effect">
-                                            <Setter.Value>
-                                                <DropShadowEffect Color="#C084FC" BlurRadius="12" ShadowDepth="0" Opacity="0.85"/>
-                                            </Setter.Value>
-                                        </Setter>
-                                    </Trigger>
-                                    <Trigger Property="IsPressed" Value="True">
-                                        <Setter TargetName="Bg" Property="Background" Value="#201330"/>
-                                        <Setter TargetName="Bg" Property="BorderBrush" Value="#E9D5FF"/>
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Button.Template>
-                    </Button>
+                        <!-- 4. Full Expand (Material Symbols Rounded Crop Free in Soft Warm Amber FAB) -->
+                        <Button x:Name="BtnQuickFullExpand"
+                                Width="30" Height="30"
+                                Canvas.Left="131.8" Canvas.Top="27.8"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Padding="0"
+                                Cursor="Hand"
+                                ToolTip="Full Expand"
+                                Focusable="False"
+                                Click="OnFullExpandClicked">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Bg"
+                                            Background="#FED18C"
+                                            CornerRadius="15"
+                                            Width="30" Height="30"
+                                            RenderTransformOrigin="0.5,0.5">
+                                        <Border.RenderTransform>
+                                            <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
+                                        </Border.RenderTransform>
+                                        <Border.Effect>
+                                            <DropShadowEffect Color="#000000" BlurRadius="6" ShadowDepth="1.5" Opacity="0.25"/>
+                                        </Border.Effect>
+                                        <Viewbox Width="14" Height="14" Stretch="Uniform"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Canvas Width="24" Height="24">
+                                                <Path x:Name="Glyph"
+                                                      Data="M 5,9 V 7 C 5,5.9 5.9,5 7,5 H 9 M 15,5 H 17 C 18.1,5 19,5.9 19,7 V 9 M 19,15 V 17 C 19,18.1 18.1,19 17,19 H 15 M 9,19 H 7 C 5.9,19 5,18.1 5,17 V 15"
+                                                      Stroke="#3D1E00"
+                                                      StrokeThickness="2.0"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"
+                                                      StrokeLineJoin="Round"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Bg" Property="Background" Value="#FFE0A8"/>
+                                            <Setter TargetName="Bg" Property="Effect">
+                                                <Setter.Value>
+                                                    <DropShadowEffect Color="#FED18C" BlurRadius="10" ShadowDepth="1.5" Opacity="0.5"/>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Trigger>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter TargetName="Bg" Property="Background" Value="#ECC178"/>
+                                            <Setter TargetName="Bg" Property="RenderTransform">
+                                                <Setter.Value>
+                                                    <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </Canvas>
                 </StackPanel>
 
-                <!-- In-Place Voice Mode Overlay (Centered inside 310 DIP notch, 54px from left/right margins) -->
+                <!-- In-Place Voice Mode Overlay (Compact Material 3 Expressive Microphone & Symmetrical Waveforms) -->
                 <Grid x:Name="VoiceModePanel"
-                      HorizontalAlignment="Stretch"
-                      VerticalAlignment="Center"
-                      Margin="56,0,56,6"
+                      Width="200" Height="72"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Top"
                       Visibility="Collapsed"
                       Opacity="0.0"
                       IsHitTestVisible="False">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
 
-                    <!-- Active Glowing Microphone Icon on the Left -->
-                    <Border Grid.Column="0"
-                            Width="30" Height="26"
-                            Background="#22A855F7"
-                            BorderBrush="#A855F7"
-                            BorderThickness="1"
-                            CornerRadius="6"
-                            VerticalAlignment="Center"
-                            HorizontalAlignment="Left"
-                            Cursor="Hand"
-                            ToolTip="Exit Voice Mode"
-                            PreviewMouseLeftButtonDown="OnVoiceMicIconPreviewMouseDown">
-                        <Border.Effect>
-                            <DropShadowEffect Color="#C084FC" BlurRadius="8" ShadowDepth="0" Opacity="0.7"/>
-                        </Border.Effect>
-                        <Path Data="M 9,3 C 7.3,3 6,4.3 6,6 L 6,11 C 6,12.7 7.3,14 9,14 C 10.7,14 12,12.7 12,11 L 12,6 C 12,4.3 10.7,3 9,3 Z M 3,10 C 3,13.3 5.7,16 9,16 C 12.3,16 15,13.3 15,10 M 9,16 L 9,19 M 6,19 L 12,19"
-                              Stroke="#F3E8FF"
-                              StrokeThickness="1.5"
-                              StrokeLineJoin="Round"
-                              StrokeStartLineCap="Round"
-                              StrokeEndLineCap="Round"
-                              HorizontalAlignment="Center"
-                              VerticalAlignment="Center"
-                              Width="13" Height="16"
-                              Stretch="Uniform"/>
-                    </Border>
-
-                    <!-- Real-Time Audio Reactive Waveform -->
+                    <!-- Symmetrical Real-Time Audio Reactive Waveforms (5 bars left, 5 bars right) -->
                     <components:VoiceWaveformControl x:Name="VoiceWaveform"
-                                                     Grid.Column="1"
-                                                     Height="26"
-                                                     Margin="12,0,0,0"
-                                                     HorizontalAlignment="Stretch"
-                                                     VerticalAlignment="Center"/>
+                                                     Width="200" Height="72"
+                                                     HorizontalAlignment="Center"
+                                                     VerticalAlignment="Top"/>
 
-                    <!-- Processing / Transcription Animation (Processing state) -->
-                    <Grid x:Name="VoiceProcessingPanel"
-                          Grid.Column="1"
-                          Height="26"
-                          Margin="12,0,0,0"
-                          HorizontalAlignment="Stretch"
-                          VerticalAlignment="Center"
-                          Visibility="Collapsed"
-                          Opacity="0.0">
-                        <StackPanel Orientation="Horizontal"
-                                    HorizontalAlignment="Center"
-                                    VerticalAlignment="Center">
-                            <Ellipse x:Name="ProcessingDot1" Width="6" Height="6" Fill="#C084FC" Margin="3,0,3,0">
-                                <Ellipse.Effect>
-                                    <DropShadowEffect Color="#C084FC" BlurRadius="6" ShadowDepth="0" Opacity="0.8"/>
-                                </Ellipse.Effect>
-                            </Ellipse>
-                            <Ellipse x:Name="ProcessingDot2" Width="6" Height="6" Fill="#A855F7" Margin="3,0,3,0">
-                                <Ellipse.Effect>
-                                    <DropShadowEffect Color="#A855F7" BlurRadius="6" ShadowDepth="0" Opacity="0.8"/>
-                                </Ellipse.Effect>
-                            </Ellipse>
-                            <Ellipse x:Name="ProcessingDot3" Width="6" Height="6" Fill="#C084FC" Margin="3,0,3,0">
-                                <Ellipse.Effect>
-                                    <DropShadowEffect Color="#C084FC" BlurRadius="6" ShadowDepth="0" Opacity="0.8"/>
-                                </Ellipse.Effect>
-                            </Ellipse>
-                        </StackPanel>
+                    <!-- Prominent Central Circular Material 3 Microphone FAB -->
+                    <Button x:Name="BtnVoiceMic"
+                            Width="44" Height="44"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Top"
+                            Margin="0,14,0,0"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Padding="0"
+                            Cursor="Hand"
+                            ToolTip="Stop Listening"
+                            Focusable="False"
+                            Click="OnVoiceMicIconClicked"
+                            PreviewMouseLeftButtonDown="OnVoiceMicIconPreviewMouseDown">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Grid Width="44" Height="44">
+                                    <!-- Outer subtle tonal circular container -->
+                                    <Border x:Name="OuterRing"
+                                            Width="44" Height="44"
+                                            CornerRadius="22"
+                                            Background="#251F33"
+                                            BorderBrush="#18FFFFFF"
+                                            BorderThickness="1"/>
+                                    <!-- Inner light lavender circular FAB -->
+                                    <Border x:Name="FabBg"
+                                            Width="34" Height="34"
+                                            CornerRadius="17"
+                                            Background="#D0BCFF"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            RenderTransformOrigin="0.5,0.5">
+                                        <Border.RenderTransform>
+                                            <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
+                                        </Border.RenderTransform>
+                                        <Border.Effect>
+                                            <DropShadowEffect Color="#000000" BlurRadius="6" ShadowDepth="1.5" Opacity="0.25"/>
+                                        </Border.Effect>
+                                        <Viewbox Width="17" Height="17" Stretch="Uniform"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Canvas Width="24" Height="24">
+                                                <!-- Material Symbols Rounded: mic -->
+                                                <Path Data="M 12,14 C 13.66,14 15,12.66 15,11 L 15,5 C 15,3.34 13.66,2 12,2 C 10.34,2 9,3.34 9,5 L 9,11 C 9,12.66 10.34,14 12,14 Z M 11,5 C 11,4.45 11.45,4 12,4 C 12.55,4 13,4.45 13,5 L 13,11 C 13,11.55 12.55,12 12,12 C 11.45,12 11,11.55 11,11 Z M 17.3,11 C 17.3,14 14.76,16.1 12,16.1 C 9.24,16.1 6.7,14 6.7,11 L 5,11 C 5,14.41 7.72,17.23 11,17.72 L 11,21 L 13,21 L 13,17.72 C 16.28,17.23 19,14.41 19,11 Z"
+                                                      Fill="#1D1B20"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                    </Border>
+                                </Grid>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="FabBg" Property="Background" Value="#E8DEF8"/>
+                                        <Setter TargetName="OuterRing" Property="Background" Value="#322942"/>
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="FabBg" Property="Background" Value="#C4B0F4"/>
+                                        <Setter TargetName="FabBg" Property="RenderTransform">
+                                            <Setter.Value>
+                                                <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+
+                    <!-- Processing / Transcription Animation (Hidden compatibility elements) -->
+                    <Grid x:Name="VoiceProcessingPanel" Width="0" Height="0" Visibility="Collapsed" Opacity="0.0">
+                        <Ellipse x:Name="ProcessingDot1" Width="0" Height="0"/>
+                        <Ellipse x:Name="ProcessingDot2" Width="0" Height="0"/>
+                        <Ellipse x:Name="ProcessingDot3" Width="0" Height="0"/>
                     </Grid>
 
-                    <!-- Recognized Speech Text Display (Result state) -->
-                    <TextBlock x:Name="VoiceResultText"
-                               Grid.Column="1"
-                               Height="26"
-                               Margin="12,0,0,0"
-                               HorizontalAlignment="Left"
-                               VerticalAlignment="Center"
-                               FontSize="11.5"
-                               FontWeight="SemiBold"
-                               Foreground="#E9D5FF"
-                               TextTrimming="CharacterEllipsis"
-                               ToolTip="{Binding RelativeSource={RelativeSource Self}, Path=Text}"
-                               Visibility="Collapsed"
-                               Opacity="0.0">
-                        <TextBlock.Effect>
-                            <DropShadowEffect Color="#A855F7" BlurRadius="4" ShadowDepth="0" Opacity="0.6"/>
-                        </TextBlock.Effect>
-                    </TextBlock>
+                    <!-- Recognized Speech Text Display (Hidden compatibility element) -->
+                    <TextBlock x:Name="VoiceResultText" Width="0" Height="0" Visibility="Collapsed" Opacity="0.0"/>
                 </Grid>
 
-                <!-- In-Place Desktop Annotation Toolbar Panel (Centered horizontally inside notch) -->
+                <!-- In-Place Desktop Annotation Toolbar Panel (Material 3 Expressive Tonal Layout) -->
                 <StackPanel x:Name="AnnotationToolbarPanel"
                             Orientation="Horizontal"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center"
-                            Margin="0,0,0,8"
+                            Margin="0,0,0,2"
                             Visibility="Collapsed"
                             Opacity="0.0"
                             IsHitTestVisible="False">
 
                     <!-- 1. Back Button -->
                     <Button x:Name="BtnAnnotateBack"
-                            Width="28" Height="26"
+                            Width="32" Height="32"
                             Background="Transparent"
                             BorderThickness="0"
                             Padding="0"
                             Cursor="Hand"
                             ToolTip="Exit Annotation"
                             Focusable="False"
+                            Margin="2,0"
                             Click="OnAnnotateBackClicked">
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
                                 <Border x:Name="Bg"
                                         Background="Transparent"
-                                        CornerRadius="6"
+                                        CornerRadius="16"
                                         HorizontalAlignment="Stretch"
                                         VerticalAlignment="Stretch">
-                                    <Path Data="M 13,6 L 7,12 L 13,18 M 8,12 L 19,12"
-                                          Stroke="#FFFFFF"
-                                          StrokeThickness="1.8"
-                                          StrokeLineJoin="Round"
+                                    <!-- Material Symbols Rounded: arrow_back -->
+                                    <Path Data="M 19,12 L 5,12 M 11,6 L 5,12 L 11,18"
+                                          Stroke="#E6E0E9"
+                                          StrokeThickness="2"
                                           StrokeStartLineCap="Round"
                                           StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round"
                                           HorizontalAlignment="Center"
                                           VerticalAlignment="Center"
-                                          Width="13" Height="13"
+                                          Width="14" Height="14"
                                           Stretch="Uniform"/>
                                 </Border>
                                 <ControlTemplate.Triggers>
                                     <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="Bg" Property="Background" Value="#20FFFFFF"/>
+                                        <Setter TargetName="Bg" Property="Background" Value="#25FFFFFF"/>
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="Bg" Property="Background" Value="#35FFFFFF"/>
                                     </Trigger>
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>
                         </Button.Template>
                     </Button>
 
-                    <!-- Subtle Neutral Separator -->
-                    <Rectangle Width="1" Height="14" Fill="#25FFFFFF" VerticalAlignment="Center" Margin="4,0,4,0"/>
+                    <!-- Left Subtle Vertical Divider -->
+                    <Rectangle Width="1" Height="16" Fill="#28FFFFFF" VerticalAlignment="Center" Margin="6,0"/>
 
                     <!-- 2. Cursor / Select Tool (Mode Button) -->
                     <Button x:Name="BtnAnnotateCursor"
-                            Width="30" Height="26"
+                            Width="32" Height="32"
                             Background="Transparent"
                             BorderThickness="0"
                             Padding="0"
                             Cursor="Hand"
                             ToolTip="Cursor / Select"
                             Focusable="False"
-                            Margin="2,0,2,0"
+                            Margin="3,0"
                             Click="OnAnnotateCursorClicked"
                             MouseEnter="OnAnnotateToolButtonMouseEnter"
                             MouseLeave="OnAnnotateToolButtonMouseLeave">
                         <Border x:Name="BorderAnnotateCursorBg"
-                                Background="Transparent"
+                                Background="#2B2930"
                                 BorderBrush="Transparent"
                                 BorderThickness="0"
-                                CornerRadius="6"
-                                HorizontalAlignment="Stretch"
-                                VerticalAlignment="Stretch"
+                                CornerRadius="16"
+                                Width="32" Height="32"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
                                 RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
                                 <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
                             </Border.RenderTransform>
+                            <!-- Material Symbols Rounded: near_me -->
                             <Path x:Name="IconAnnotateCursor"
-                                  Data="M 4,2 L 4,17.5 L 8.5,13.5 L 13.5,19.5 L 15.5,18 L 10.5,12 L 16.5,12 Z"
-                                  Fill="#38BDF8"
-                                  Stroke="#38BDF8"
-                                  StrokeThickness="1.4"
+                                  Data="M 6.5,6.5 L 9.8,16.8 C 10.1,17.7 11.3,17.8 11.7,16.9 L 13.6,12.8 L 17.7,10.9 C 18.6,10.5 18.5,9.3 17.6,9.0 L 7.3,5.7 C 6.5,5.4 5.9,6.0 6.5,6.5 Z"
+                                  Fill="Transparent"
+                                  Stroke="#E6E0E9"
+                                  StrokeThickness="1.8"
                                   StrokeLineJoin="Round"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
                                   HorizontalAlignment="Center"
                                   VerticalAlignment="Center"
-                                  Width="13" Height="15"
-                                  Stretch="Uniform">
-                                <Path.Effect>
-                                    <DropShadowEffect x:Name="GlowAnnotateCursor" Color="#38BDF8" BlurRadius="10" ShadowDepth="0" Opacity="0.95"/>
-                                </Path.Effect>
-                            </Path>
+                                  Width="14" Height="14"
+                                  Stretch="Uniform"/>
                         </Border>
                     </Button>
 
                     <!-- 3. Pen Tool (Mode Button) -->
                     <Button x:Name="BtnAnnotatePen"
-                            Width="30" Height="26"
+                            Width="32" Height="32"
                             Background="Transparent"
                             BorderThickness="0"
                             Padding="0"
                             Cursor="Hand"
                             ToolTip="Pen"
                             Focusable="False"
-                            Margin="2,0,2,0"
+                            Margin="3,0"
                             Click="OnAnnotatePenClicked"
                             MouseEnter="OnAnnotateToolButtonMouseEnter"
                             MouseLeave="OnAnnotateToolButtonMouseLeave">
                         <Border x:Name="BorderAnnotatePenBg"
-                                Background="Transparent"
+                                Background="#D0BCFF"
                                 BorderBrush="Transparent"
                                 BorderThickness="0"
-                                CornerRadius="6"
-                                HorizontalAlignment="Stretch"
-                                VerticalAlignment="Stretch"
+                                CornerRadius="16"
+                                Width="32" Height="32"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
                                 RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
                                 <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
                             </Border.RenderTransform>
+                            <!-- Material Symbols Rounded: edit / pencil -->
                             <Path x:Name="IconAnnotatePen"
-                                  Data="M 17.5,2.5 C 18.1,1.9 19.1,1.9 19.7,2.5 L 21.5,4.3 C 22.1,4.9 22.1,5.9 21.5,6.5 L 8.5,19.5 L 3,21 L 4.5,15.5 Z M 15,5 L 19,9 M 5,16 L 8,19"
-                                  Fill="#EF4444"
-                                  Stroke="#FFFFFF"
-                                  StrokeThickness="1.4"
+                                  Data="M 14.5,4.5 L 17.5,7.5 M 5,17 L 8,20 M 3.5,20.5 L 4.5,16.5 L 15.5,5.5 C 16.3,4.7 17.7,4.7 18.5,5.5 L 18.5,5.5 C 19.3,6.3 19.3,7.7 18.5,8.5 L 7.5,19.5 L 3.5,20.5 Z"
+                                  Fill="Transparent"
+                                  Stroke="#1D1B20"
+                                  StrokeThickness="1.8"
                                   StrokeLineJoin="Round"
                                   StrokeStartLineCap="Round"
                                   StrokeEndLineCap="Round"
@@ -706,33 +834,35 @@
 
                     <!-- 4. Eraser Tool (Mode Button) -->
                     <Button x:Name="BtnAnnotateEraser"
-                            Width="30" Height="26"
+                            Width="32" Height="32"
                             Background="Transparent"
                             BorderThickness="0"
                             Padding="0"
                             Cursor="Hand"
                             ToolTip="Eraser"
                             Focusable="False"
-                            Margin="2,0,2,0"
+                            Margin="3,0"
                             Click="OnAnnotateEraserClicked"
                             MouseEnter="OnAnnotateToolButtonMouseEnter"
                             MouseLeave="OnAnnotateToolButtonMouseLeave">
                         <Border x:Name="BorderAnnotateEraserBg"
-                                Background="Transparent"
+                                Background="#2B2930"
                                 BorderBrush="Transparent"
                                 BorderThickness="0"
-                                CornerRadius="6"
-                                HorizontalAlignment="Stretch"
-                                VerticalAlignment="Stretch"
+                                CornerRadius="16"
+                                Width="32" Height="32"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
                                 RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
                                 <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
                             </Border.RenderTransform>
+                            <!-- Material Symbols Rounded: ink_eraser -->
                             <Path x:Name="IconAnnotateEraser"
-                                  Data="M 7,18 L 2.5,13.5 C 1.8,12.8 1.8,11.7 2.5,11 L 11.5,2 C 12.2,1.3 13.3,1.3 14,2 L 21.5,9.5 C 22.2,10.2 22.2,11.3 21.5,12 L 13.5,20 L 7,20 Z M 6,13 L 14.5,4.5"
+                                  Data="M 7.5,17.5 L 3.5,13.5 C 2.8,12.8 2.8,11.7 3.5,11 L 11.5,3 C 12.2,2.3 13.3,2.3 14,3 L 19.5,8.5 C 20.2,9.2 20.2,10.3 19.5,11 L 13,17.5 L 7.5,17.5 Z M 6.5,13 L 14,5.5"
                                   Fill="Transparent"
-                                  Stroke="#FFFFFF"
-                                  StrokeThickness="1.4"
+                                  Stroke="#E6E0E9"
+                                  StrokeThickness="1.8"
                                   StrokeLineJoin="Round"
                                   StrokeStartLineCap="Round"
                                   StrokeEndLineCap="Round"
@@ -743,66 +873,110 @@
                         </Border>
                     </Button>
 
-                    <!-- 5. Trash / Clear All Button - Pink/Red Identity -->
+                    <!-- 5. Stroke Width Button (New Material 3 Feature) -->
+                    <Button x:Name="BtnAnnotateStrokeWidth"
+                            Width="32" Height="32"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Padding="0"
+                            Cursor="Hand"
+                            ToolTip="Stroke Width"
+                            Focusable="False"
+                            Margin="3,0"
+                            Click="OnAnnotateStrokeWidthClicked"
+                            MouseEnter="OnAnnotateToolButtonMouseEnter"
+                            MouseLeave="OnAnnotateToolButtonMouseLeave">
+                        <Border x:Name="BorderAnnotateStrokeWidthBg"
+                                Background="#2B2930"
+                                BorderBrush="Transparent"
+                                BorderThickness="0"
+                                CornerRadius="16"
+                                Width="32" Height="32"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center">
+                            <!-- Material Symbols Rounded / Reference: 3 wavy horizontal lines -->
+                            <Path x:Name="IconAnnotateStrokeWidth"
+                                  Data="M 5,7.5 C 7.5,5 10.5,10 13,7.5 C 15.5,5 17.5,9 19,7.5 M 5,12 C 7.5,9.5 10.5,14.5 13,12 C 15.5,9.5 17.5,13.5 19,12 M 5,16.5 C 7.5,14 10.5,19 13,16.5 C 15.5,14 17.5,18 19,16.5"
+                                  Fill="Transparent"
+                                  Stroke="#E6E0E9"
+                                  StrokeThickness="1.8"
+                                  StrokeLineJoin="Round"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  Width="14" Height="14"
+                                  Stretch="Uniform"/>
+                        </Border>
+                    </Button>
+
+                    <!-- 6. Color Swatch Selector (Material 3 Circular Indicator) -->
+                    <Button x:Name="BtnAnnotateColorPicker"
+                            Width="32" Height="32"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Padding="0"
+                            Cursor="Hand"
+                            ToolTip="Select Color"
+                            Focusable="False"
+                            Margin="3,0"
+                            Click="OnAnnotateColorPickerClicked"
+                            MouseEnter="OnAnnotateColorPickerMouseEnter"
+                            MouseLeave="OnAnnotateColorPickerMouseLeave">
+                        <Border x:Name="BorderColorPickerContainer"
+                                Background="#2B2930"
+                                BorderBrush="Transparent"
+                                BorderThickness="0"
+                                CornerRadius="16"
+                                Width="32" Height="32"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center">
+                            <Grid Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Border x:Name="BorderCurrentColorSwatch"
+                                        Width="16" Height="16"
+                                        CornerRadius="8"
+                                        Background="#EF4444"
+                                        BorderBrush="#40FFFFFF"
+                                        BorderThickness="1.5">
+                                    <Border.Effect>
+                                        <DropShadowEffect x:Name="GlowCurrentColorSwatch"
+                                                          Color="#EF4444"
+                                                          BlurRadius="4"
+                                                          ShadowDepth="0"
+                                                          Opacity="0.4"/>
+                                    </Border.Effect>
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </Button>
+
+                    <!-- 7. Clear All Button - Coral/Red Identity -->
                     <Button x:Name="BtnAnnotateClear"
-                            Width="30" Height="26"
+                            Width="32" Height="32"
                             Background="Transparent"
                             BorderThickness="0"
                             Padding="0"
                             Cursor="Hand"
                             ToolTip="Clear All"
                             Focusable="False"
-                            Margin="2,0,2,0"
+                            Margin="3,0"
                             Click="OnAnnotateClearClicked">
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
                                 <Border x:Name="Bg"
-                                        Background="Transparent"
-                                        CornerRadius="6"
-                                        HorizontalAlignment="Stretch"
-                                        VerticalAlignment="Stretch">
-                                    <Path Data="M 9,3 L 15,3 C 15.6,3 16,3.4 16,4 L 19,4 C 19.6,4 20,4.4 20,5 C 20,5.6 19.6,6 19,6 L 18,6 L 17.2,19.5 C 17.1,20.9 15.9,22 14.5,22 L 9.5,22 C 8.1,22 6.9,20.9 6.8,19.5 L 6,6 L 5,6 C 4.4,6 4,5.6 4,5 C 4,4.4 4.4,4 5,4 L 8,4 C 8,3.4 8.4,3 9,3 Z M 9,9 C 8.4,9 8,9.4 8,10 L 8,17 C 8,17.6 8.4,18 9,18 C 9.6,18 10,17.6 10,17 L 10,10 C 10,9.4 9.6,9 9,9 Z M 15,9 C 14.4,9 14,9.4 14,10 L 14,17 C 14,17.6 14.4,18 15,18 C 15.6,18 16,17.6 16,17 L 16,10 C 16,9.4 15.6,9 15,9 Z"
-                                          Fill="#FB7185"
-                                          Stroke="#F43F5E"
-                                          StrokeThickness="0.4"
+                                        Background="#2B2930"
+                                        CornerRadius="16"
+                                        Width="32" Height="32"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center">
+                                    <!-- Material Symbols Rounded: delete -->
+                                    <Path Data="M 4,7 L 20,7 M 9,7 L 9,4.5 C 9,4.2 9.2,4 9.5,4 L 14.5,4 C 14.8,4 15,4.2 15,4.5 L 15,7 M 6,7 L 7.2,18.8 C 7.3,19.5 7.9,20 8.6,20 L 15.4,20 C 16.1,20 16.7,19.5 16.8,18.8 L 18,7 M 10,10.5 L 10,16.5 M 14,10.5 L 14,16.5"
+                                          Fill="Transparent"
+                                          Stroke="#FF897D"
+                                          StrokeThickness="1.8"
                                           StrokeLineJoin="Round"
-                                          HorizontalAlignment="Center"
-                                          VerticalAlignment="Center"
-                                          Width="14" Height="15"
-                                          Stretch="Uniform"/>
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="Bg" Property="Background" Value="#25F43F5E"/>
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Button.Template>
-                    </Button>
-
-                    <!-- 6. Save Screenshot Button - Green Identity -->
-                    <Button x:Name="BtnAnnotateSave"
-                            Width="30" Height="26"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            Padding="0"
-                            Cursor="Hand"
-                            ToolTip="Save Screenshot"
-                            Focusable="False"
-                            Margin="2,0,2,0"
-                            Click="OnAnnotateSaveClicked">
-                        <Button.Template>
-                            <ControlTemplate TargetType="Button">
-                                <Border x:Name="Bg"
-                                        Background="Transparent"
-                                        CornerRadius="6"
-                                        HorizontalAlignment="Stretch"
-                                        VerticalAlignment="Stretch">
-                                    <Path Data="M 5,3 C 3.9,3 3,3.9 3,5 L 3,19 C 3,20.1 3.9,21 5,21 L 19,21 C 20.1,21 21,20.1 21,19 L 21,7.5 L 16.5,3 L 5,3 Z M 6,5 L 15,5 L 15,8 L 6,8 L 6,5 Z M 6,13 L 18,13 L 18,19 L 6,19 L 6,13 Z"
-                                          Fill="#4ADE80"
-                                          Stroke="#22C55E"
-                                          StrokeThickness="0.4"
-                                          StrokeLineJoin="Round"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
                                           HorizontalAlignment="Center"
                                           VerticalAlignment="Center"
                                           Width="14" Height="14"
@@ -810,84 +984,54 @@
                                 </Border>
                                 <ControlTemplate.Triggers>
                                     <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="Bg" Property="Background" Value="#2522C55E"/>
+                                        <Setter TargetName="Bg" Property="Background" Value="#35FF897D"/>
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="Bg" Property="Background" Value="#50FF897D"/>
                                     </Trigger>
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>
                         </Button.Template>
                     </Button>
 
-                    <!-- Subtle Neutral Separator -->
-                    <Rectangle Width="1" Height="14" Fill="#25FFFFFF" VerticalAlignment="Center" Margin="4,0,4,0"/>
-
-                    <!-- 7. Color Swatch Selector (Replaces "Annotate" text) -->
-                    <Button x:Name="BtnAnnotateColorPicker"
-                            Width="28" Height="26"
+                    <!-- 7. Save Screenshot Button - Mint/Green Identity (Consolidated Capture & Save) -->
+                    <Button x:Name="BtnAnnotateSave"
+                            Width="32" Height="32"
                             Background="Transparent"
                             BorderThickness="0"
                             Padding="0"
                             Cursor="Hand"
-                            ToolTip="Select Color"
+                            ToolTip="Save Screenshot"
                             Focusable="False"
-                            Margin="1,0,2,0"
-                            Click="OnAnnotateColorPickerClicked"
-                            MouseEnter="OnAnnotateColorPickerMouseEnter"
-                            MouseLeave="OnAnnotateColorPickerMouseLeave">
-                        <Border x:Name="BorderColorPickerContainer"
-                                Background="Transparent"
-                                CornerRadius="6"
-                                HorizontalAlignment="Stretch"
-                                VerticalAlignment="Stretch">
-                            <Border x:Name="BorderCurrentColorSwatch"
-                                    Width="16" Height="16"
-                                    CornerRadius="8"
-                                    Background="#EF4444"
-                                    BorderBrush="#FFFFFFFF"
-                                    BorderThickness="1.5"
-                                    HorizontalAlignment="Center"
-                                    VerticalAlignment="Center">
-                                <Border.Effect>
-                                    <DropShadowEffect x:Name="GlowCurrentColorSwatch" Color="#EF4444" BlurRadius="8" ShadowDepth="0" Opacity="0.85"/>
-                                </Border.Effect>
-                            </Border>
-                        </Border>
-                    </Button>
-
-                    <!-- Subtle Neutral Separator -->
-                    <Rectangle Width="1" Height="14" Fill="#25FFFFFF" VerticalAlignment="Center" Margin="3,0,3,0"/>
-
-                    <!-- 8. Minimize / Tuck Away Toolbar Button -->
-                    <Button x:Name="BtnAnnotateTuck"
-                            Width="26" Height="26"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            Padding="0"
-                            Cursor="Hand"
-                            ToolTip="Tuck Toolbar (Esc to exit)"
-                            Focusable="False"
-                            Margin="1,0,2,0"
-                            Click="OnAnnotateTuckClicked">
+                            Margin="3,0"
+                            Click="OnAnnotateSaveClicked">
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
                                 <Border x:Name="Bg"
-                                        Background="Transparent"
-                                        CornerRadius="6"
-                                        HorizontalAlignment="Stretch"
-                                        VerticalAlignment="Stretch">
-                                    <Path Data="M 6,14 L 12,8 L 18,14"
-                                          Stroke="#C084FC"
-                                          StrokeThickness="1.8"
+                                        Background="#2B2930"
+                                        CornerRadius="16"
+                                        Width="32" Height="32"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center">
+                                    <!-- Material Symbols Rounded: crop_free / viewfinder -->
+                                    <Path Data="M 5,9 L 5,6 C 5,5.4 5.4,5 6,5 L 9,5 M 15,5 L 18,5 C 18.6,5 19,5.4 19,6 L 19,9 M 19,15 L 19,18 C 19,18.6 18.6,19 18,19 L 15,19 M 9,19 L 6,19 C 5.4,19 5,18.6 5,18 L 5,15"
+                                          Fill="Transparent"
+                                          Stroke="#81C995"
+                                          StrokeThickness="2"
+                                          StrokeLineJoin="Round"
                                           StrokeStartLineCap="Round"
                                           StrokeEndLineCap="Round"
-                                          StrokeLineJoin="Round"
                                           HorizontalAlignment="Center"
                                           VerticalAlignment="Center"
-                                          Width="12" Height="12"
+                                          Width="14" Height="14"
                                           Stretch="Uniform"/>
                                 </Border>
                                 <ControlTemplate.Triggers>
                                     <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="Bg" Property="Background" Value="#25A855F7"/>
+                                        <Setter TargetName="Bg" Property="Background" Value="#3581C995"/>
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="Bg" Property="Background" Value="#5081C995"/>
                                     </Trigger>
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>
@@ -895,6 +1039,16 @@
                     </Button>
 
                 </StackPanel>
+
+                <!-- Hidden compatibility element for unit tests (tuck arrow removed from UI per user request) -->
+                <Button x:Name="BtnAnnotateTuck"
+                        Visibility="Collapsed"
+                        Width="0" Height="0"
+                        IsHitTestVisible="False"
+                        Focusable="False"
+                        ToolTip="Tuck Toolbar (Esc to exit)"/>
+
+
 
                 <!-- Tucked Annotation Bar (Small notch pill when toolbar is tucked away) -->
                 <Button x:Name="BtnTuckedAnnotationRestore"
@@ -965,12 +1119,128 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Color Palette Popup for Annotation Mode (Positioned directly below Dynamic Island) -->
-                <Popup x:Name="AnnotationColorPalettePopup"
-                       PlacementTarget="{Binding ElementName=QuickActionsBar}"
+                <!-- Stroke Width Preset Selector Popup (Anchored directly under Stroke Width button) -->
+                <Popup x:Name="AnnotationStrokeWidthPopup"
+                       PlacementTarget="{Binding ElementName=BtnAnnotateStrokeWidth}"
                        Placement="Custom"
                        AllowsTransparency="True"
-                       StaysOpen="False"
+                       StaysOpen="True"
+                       PopupAnimation="Fade">
+                    <Border Background="#211F26"
+                            BorderBrush="#25FFFFFF"
+                            BorderThickness="1"
+                            CornerRadius="18"
+                            Padding="8,6"
+                            SnapsToDevicePixels="True">
+                        <Border.Effect>
+                            <DropShadowEffect Color="#000000" BlurRadius="16" ShadowDepth="4" Opacity="0.5"/>
+                        </Border.Effect>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <!-- Preset 1: Fine (2.0 DIP) -->
+                            <Button x:Name="BtnStrokeWidth_1"
+                                    Tag="2.0"
+                                    ToolTip="Fine (2px)"
+                                    Width="32" Height="32"
+                                    Margin="3,0"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Padding="0"
+                                    Cursor="Hand"
+                                    Focusable="False"
+                                    PreviewMouseLeftButtonDown="OnStrokeWidthPresetPreviewMouseDown"
+                                    Click="OnStrokeWidthPresetClicked">
+                                <Border x:Name="BorderStrokeWidth_1"
+                                        Width="32" Height="32"
+                                        CornerRadius="16"
+                                        Background="#2B2930">
+                                    <Ellipse x:Name="DotStrokeWidth_1"
+                                             Width="4" Height="4"
+                                             Fill="#E6E0E9"
+                                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </Button>
+
+                            <!-- Preset 2: Medium (3.5 DIP - Default) -->
+                            <Button x:Name="BtnStrokeWidth_2"
+                                    Tag="3.5"
+                                    ToolTip="Medium (3.5px)"
+                                    Width="32" Height="32"
+                                    Margin="3,0"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Padding="0"
+                                    Cursor="Hand"
+                                    Focusable="False"
+                                    PreviewMouseLeftButtonDown="OnStrokeWidthPresetPreviewMouseDown"
+                                    Click="OnStrokeWidthPresetClicked">
+                                <Border x:Name="BorderStrokeWidth_2"
+                                        Width="32" Height="32"
+                                        CornerRadius="16"
+                                        Background="#D0BCFF">
+                                    <Ellipse x:Name="DotStrokeWidth_2"
+                                             Width="7" Height="7"
+                                             Fill="#1D1B20"
+                                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </Button>
+
+                            <!-- Preset 3: Bold (6.0 DIP) -->
+                            <Button x:Name="BtnStrokeWidth_3"
+                                    Tag="6.0"
+                                    ToolTip="Bold (6px)"
+                                    Width="32" Height="32"
+                                    Margin="3,0"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Padding="0"
+                                    Cursor="Hand"
+                                    Focusable="False"
+                                    PreviewMouseLeftButtonDown="OnStrokeWidthPresetPreviewMouseDown"
+                                    Click="OnStrokeWidthPresetClicked">
+                                <Border x:Name="BorderStrokeWidth_3"
+                                        Width="32" Height="32"
+                                        CornerRadius="16"
+                                        Background="#2B2930">
+                                    <Ellipse x:Name="DotStrokeWidth_3"
+                                             Width="11" Height="11"
+                                             Fill="#E6E0E9"
+                                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </Button>
+
+                            <!-- Preset 4: Heavy (10.0 DIP) -->
+                            <Button x:Name="BtnStrokeWidth_4"
+                                    Tag="10.0"
+                                    ToolTip="Heavy (10px)"
+                                    Width="32" Height="32"
+                                    Margin="3,0"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Padding="0"
+                                    Cursor="Hand"
+                                    Focusable="False"
+                                    PreviewMouseLeftButtonDown="OnStrokeWidthPresetPreviewMouseDown"
+                                    Click="OnStrokeWidthPresetClicked">
+                                <Border x:Name="BorderStrokeWidth_4"
+                                        Width="32" Height="32"
+                                        CornerRadius="16"
+                                        Background="#2B2930">
+                                    <Ellipse x:Name="DotStrokeWidth_4"
+                                             Width="16" Height="16"
+                                             Fill="#E6E0E9"
+                                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                </Popup>
+
+                <!-- Color Palette Popup for Annotation Mode (Positioned directly below Color button) -->
+                <Popup x:Name="AnnotationColorPalettePopup"
+                       PlacementTarget="{Binding ElementName=BtnAnnotateColorPicker}"
+                       Placement="Custom"
+                       AllowsTransparency="True"
+                       StaysOpen="True"
                        PopupAnimation="Fade">
                     <Border x:Name="AnnotationColorPaletteBorder"
                             Background="#181126"
@@ -1269,13 +1539,13 @@
                 </Popup>
             </Grid>
 
-            <!-- 4.5 Staged File Dock Panel (Expands vertically below QuickActionsBar) -->
+            <!-- 4.5 Staged File Dock Panel (Material 3 Expressive Semicircular Staging Interface) -->
             <panels:FileDockView x:Name="FileDockPanel"
-                                 Width="310" Height="106"
-                                 Margin="0,42,0,0"
+                                 Width="320" Height="175"
+                                 Margin="0"
                                  HorizontalAlignment="Center"
                                  VerticalAlignment="Top"
-                                 Panel.ZIndex="10"
+                                 Panel.ZIndex="30"
                                  Opacity="0.0"
                                  Visibility="Collapsed"
                                  CloseRequested="OnFileDockCloseRequested"

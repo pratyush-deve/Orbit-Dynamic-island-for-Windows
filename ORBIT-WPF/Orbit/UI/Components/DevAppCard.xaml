@@ -4,8 +4,8 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              mc:Ignorable="d" 
-             d:DesignHeight="76" d:DesignWidth="82"
-             Width="82" Height="76"
+             d:DesignHeight="76" d:DesignWidth="86"
+             Width="86" Height="76"
              Background="Transparent"
              Cursor="Hand"
              Focusable="True"
@@ -13,28 +13,28 @@
 
     <UserControl.Resources>
         <LinearGradientBrush x:Key="CardBrush.Default" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#261A42" Offset="0"/>
-            <GradientStop Color="#18112A" Offset="1"/>
+            <GradientStop Color="#DC3D2F5C" Offset="0"/>
+            <GradientStop Color="#E42C2144" Offset="1"/>
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="CardBrush.Hover" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#36225F" Offset="0"/>
-            <GradientStop Color="#23173F" Offset="1"/>
+            <GradientStop Color="#E84C3B70" Offset="0"/>
+            <GradientStop Color="#F0382B56" Offset="1"/>
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="CardBrush.Pressed" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#160E26" Offset="0"/>
-            <GradientStop Color="#0F091A" Offset="1"/>
+            <GradientStop Color="#D431254A" Offset="0"/>
+            <GradientStop Color="#DC231A36" Offset="1"/>
         </LinearGradientBrush>
     </UserControl.Resources>
 
-    <!-- Outer Interactive Card Surface with Tactile Scale Transform -->
+    <!-- Outer Material 3 Tonal Card Surface with Tactile Scale Transform -->
     <Border x:Name="CardBorder"
             Background="{StaticResource CardBrush.Default}"
-            BorderBrush="#432B6E"
-            BorderThickness="1.2"
-            CornerRadius="10"
-            Padding="4,6,4,5"
+            BorderBrush="#728C72BF"
+            BorderThickness="1.0"
+            CornerRadius="14"
+            Padding="5,7,5,5"
             RenderTransformOrigin="0.5,0.5"
             SnapsToDevicePixels="True"
             MouseEnter="OnMouseEnter"
@@ -48,22 +48,22 @@
 
         <Border.Effect>
             <DropShadowEffect x:Name="CardGlow"
-                              Color="#C084FC"
-                              BlurRadius="10"
-                              ShadowDepth="0"
-                              Opacity="0.2"/>
+                              Color="#8A70BE"
+                              BlurRadius="12"
+                              ShadowDepth="1"
+                              Opacity="0.12"/>
         </Border.Effect>
 
         <Grid HorizontalAlignment="Stretch" VerticalAlignment="Center">
             <Grid.RowDefinitions>
                 <!-- Row 0: Application Icon -->
-                <RowDefinition Height="32"/>
+                <RowDefinition Height="34"/>
                 <!-- Row 1: Application Name -->
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
             <!-- 1. Real Application Icon -->
-            <Grid Grid.Row="0" HorizontalAlignment="Center" VerticalAlignment="Center" Width="30" Height="30">
+            <Grid Grid.Row="0" HorizontalAlignment="Center" VerticalAlignment="Center" Width="32" Height="32">
                 <Image x:Name="ImgAppIcon"
                        Width="30"
                        Height="30"
@@ -74,12 +74,12 @@
 
                 <!-- Fallback Monogram Icon if Image is null -->
                 <Border x:Name="FallbackIcon"
-                        Width="28"
-                        Height="28"
-                        Background="#261742"
-                        BorderBrush="#5A2E9D"
+                        Width="30"
+                        Height="30"
+                        Background="#46386B"
+                        BorderBrush="#888C72BF"
                         BorderThickness="1"
-                        CornerRadius="7"
+                        CornerRadius="9"
                         Visibility="Collapsed"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center">
@@ -88,7 +88,7 @@
                                FontFamily="{DynamicResource Font.Mono}"
                                FontSize="11"
                                FontWeight="Bold"
-                               Foreground="#C084FC"
+                               Foreground="#EAE4FC"
                                HorizontalAlignment="Center"
                                VerticalAlignment="Center"/>
                 </Border>
@@ -99,13 +99,13 @@
                        Grid.Row="1"
                        HorizontalAlignment="Center"
                        TextAlignment="Center"
-                       FontFamily="{DynamicResource Font.Main}"
+                       FontFamily="Segoe UI Variable Text, Segoe UI"
                        FontSize="9.5"
                        FontWeight="SemiBold"
-                       Foreground="{DynamicResource Brush.Text.Primary}"
-                       Margin="0,3,0,0"
+                       Foreground="#F6F4FC"
+                       Margin="0,4,0,0"
                        TextTrimming="CharacterEllipsis"
-                       MaxWidth="74"/>
+                       MaxWidth="76"/>
         </Grid>
     </Border>
 </UserControl>

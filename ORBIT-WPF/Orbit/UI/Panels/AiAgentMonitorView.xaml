@@ -4,54 +4,17 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              mc:Ignorable="d" 
-             d:DesignWidth="400"
+             d:DesignWidth="700" d:DesignHeight="420"
              HorizontalAlignment="Stretch"
              VerticalAlignment="Stretch">
 
     <UserControl.Resources>
-        <!-- See Output Button Style -->
-        <Style x:Key="SeeOutputButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#25163C"/>
-            <Setter Property="Foreground" Value="#E9D5FF"/>
-            <Setter Property="BorderBrush" Value="#8A2BE2"/>
+        <!-- Material 3 Rounded Button Style for Circular Icon Buttons -->
+        <Style x:Key="M3CircularBtnStyle" TargetType="Button">
+            <Setter Property="Background" Value="#25212D"/>
+            <Setter Property="BorderBrush" Value="#383243"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="FontSize" Value="11"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="border"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="7"
-                                Padding="8,2">
-                            <Border.Effect>
-                                <DropShadowEffect Color="#8A2BE2" BlurRadius="5" ShadowDepth="0" Opacity="0.4"/>
-                            </Border.Effect>
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="border" Property="Background" Value="#3B1D5E"/>
-                                <Setter TargetName="border" Property="BorderBrush" Value="#C084FC"/>
-                                <Setter Property="Foreground" Value="#FFFFFF"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="border" Property="Background" Value="#1A0D2E"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- Back Button Style -->
-        <Style x:Key="AiBackBtnStyle" TargetType="Button">
-            <Setter Property="Background" Value="#1C142A"/>
-            <Setter Property="BorderBrush" Value="#3D295F"/>
-            <Setter Property="Foreground" Value="#C4B5FD"/>
+            <Setter Property="Foreground" Value="#D0BCFF"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -59,283 +22,601 @@
                         <Border x:Name="bdr"
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="10"
-                                Padding="8,3">
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="16"
+                                SnapsToDevicePixels="True">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bdr" Property="Background" Value="#2D1B48"/>
-                                <Setter TargetName="bdr" Property="BorderBrush" Value="#A855F7"/>
+                                <Setter TargetName="bdr" Property="Background" Value="#352F40"/>
+                                <Setter TargetName="bdr" Property="BorderBrush" Value="#4F465B"/>
                                 <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bdr" Property="Background" Value="#1C1824"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- Material 3 Dropdown Item Button Style -->
+        <Style x:Key="M3DropdownMenuItemStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="#E6E1EC"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="Margin" Value="2"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bdr"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="10"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bdr" Property="Background" Value="#3A3447"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bdr" Property="Background" Value="#262130"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Material 3 Message Action Icon Button Style (Copy) -->
+        <Style x:Key="MessageActionBtnStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="#9E98A8"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Width" Value="24"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bdr"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="12">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bdr" Property="Background" Value="#353040"/>
+                                <Setter Property="Foreground" Value="#D0BCFF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bdr" Property="Background" Value="#201C27"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Material 3 Sleek Scroll Indicator Styles (No bulky track, indicator only) -->
+        <Style x:Key="M3ScrollBarThumb" TargetType="{x:Type Thumb}">
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Thumb}">
+                        <Border x:Name="ThumbBorder"
+                                CornerRadius="2.5"
+                                Background="#38D0BCFF"
+                                Width="5"
+                                HorizontalAlignment="Right"
+                                Margin="0,2,1,2"/>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ThumbBorder" Property="Background" Value="#80D0BCFF"/>
+                                <Setter TargetName="ThumbBorder" Property="Width" Value="6"/>
+                            </Trigger>
+                            <Trigger Property="IsDragging" Value="True">
+                                <Setter TargetName="ThumbBorder" Property="Background" Value="#B0D0BCFF"/>
+                                <Setter TargetName="ThumbBorder" Property="Width" Value="6"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="M3IndicatorScrollBar" TargetType="{x:Type ScrollBar}">
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Width" Value="8"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ScrollBar}">
+                        <Grid Background="Transparent">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                <Track.Thumb>
+                                    <Thumb Style="{StaticResource M3ScrollBarThumb}"/>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="M3IndicatorScrollViewer" TargetType="{x:Type ScrollViewer}">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ScrollViewer}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
+                                                    Grid.Column="0"
+                                                    CanContentScroll="{TemplateBinding CanContentScroll}"
+                                                    Content="{TemplateBinding Content}"
+                                                    ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                    Margin="{TemplateBinding Padding}"/>
+                            <ScrollBar x:Name="PART_VerticalScrollBar"
+                                       Grid.Column="1"
+                                       Orientation="Vertical"
+                                       Style="{StaticResource M3IndicatorScrollBar}"
+                                       Value="{TemplateBinding VerticalOffset}"
+                                       Maximum="{TemplateBinding ScrollableHeight}"
+                                       Minimum="0"
+                                       ViewportSize="{TemplateBinding ViewportHeight}"
+                                       Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="{x:Type ScrollViewer}" BasedOn="{StaticResource M3IndicatorScrollViewer}"/>
     </UserControl.Resources>
 
-    <Grid Margin="2,0,2,2" Background="Transparent" MouseLeftButtonDown="OnViewBackgroundMouseDown">
+    <Grid Background="Transparent" MouseLeftButtonDown="OnViewBackgroundMouseDown">
         <Grid.RowDefinitions>
-            <!-- Row 0: Top Header -->
+            <!-- Row 0: Top Header (Back, Title, Antigravity Dropdown) -->
             <RowDefinition Height="Auto"/>
-            <!-- Row 1: Content Area -->
-            <RowDefinition Height="Auto"/>
-            <!-- Row 2: Ollama Local Server Status -->
-            <RowDefinition Height="Auto"/>
+            <!-- Row 1: Main Content Workspace (Sidebar + Chat Area) -->
+            <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- Top Header Navigation -->
-        <Grid Grid.Row="0" Margin="0,0,0,6">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Button Style="{StaticResource AiBackBtnStyle}"
+        <!-- ========================================== -->
+        <!-- ROW 0: TOP HEADER BAR                      -->
+        <!-- ========================================== -->
+        <Grid Grid.Row="0" Margin="4,2,4,10">
+            <!-- Left Header: Back Button, Sparkle Badge, Title & Subtitle -->
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
+                <!-- Back Button -->
+                <Button x:Name="BtnBack"
+                        Width="32" Height="32"
+                        Style="{StaticResource M3CircularBtnStyle}"
+                        ToolTip="Back to Dashboard"
                         Click="OnBackClicked">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="←" FontWeight="Bold" Margin="0,0,4,0" Foreground="#C084FC"/>
-                        <TextBlock Text="Back" FontSize="10.5" FontWeight="SemiBold"/>
-                    </StackPanel>
+                    <Path Data="M20,11 H7.83 L13.42,5.41 L12,4 L4,12 L12,20 L13.41,18.59 L7.83,13 H20 V11 Z"
+                          Fill="#D0BCFF"
+                          Width="14" Height="14"
+                          Stretch="Uniform"/>
                 </Button>
-                <TextBlock Text="AI Activity Monitor"
-                           FontSize="12.5"
-                           FontWeight="Bold"
-                           Foreground="#FFFFFF"
-                           VerticalAlignment="Center"
-                           Margin="10,0,0,0"/>
+
+                <!-- Sparkle Badge -->
+                <Border Width="32" Height="32"
+                        CornerRadius="16"
+                        Background="#D0BCFF"
+                        Margin="8,0,0,0">
+                    <Path Data="M12,2 L14.5,9.5 L22,12 L14.5,14.5 L12,22 L9.5,14.5 L2,12 L9.5,9.5 Z"
+                          Fill="#381E72"
+                          Width="16" Height="16"
+                          Stretch="Uniform"/>
+                </Border>
+
+                <!-- Title & Subtitle -->
+                <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="AI Assistant (Qwen)"
+                               FontSize="13.5"
+                               FontWeight="Bold"
+                               Foreground="#FFFFFF"
+                               FontFamily="Segoe UI Variable Display, Segoe UI"/>
+                    <TextBlock Text="Your local AI companion"
+                               FontSize="10"
+                               Foreground="#9E9AA7"
+                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                               Margin="0,1,0,0"/>
+                </StackPanel>
             </StackPanel>
 
-            <!-- Active / Running summary indicator -->
-            <Border x:Name="BadgeSummaryStatus"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Center"
-                    CornerRadius="9"
-                    Padding="7,2"
-                    Background="#1E1430"
-                    BorderBrush="#3D295F"
-                    BorderThickness="1">
-                <TextBlock x:Name="TxtSummaryStatus"
-                           Text="MONITORING"
-                           FontSize="9"
-                           FontWeight="Bold"
-                           Foreground="#A855F7"/>
-            </Border>
+            <!-- Right Header: Antigravity Header Dropdown -->
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+                <!-- Antigravity Dropdown Button -->
+                <Button x:Name="BtnAntigravityDropdown"
+                        Height="32"
+                        Cursor="Hand"
+                        Click="OnAntigravityDropdownClicked">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="bdr"
+                                    Background="#262130"
+                                    BorderBrush="#3D364A"
+                                    BorderThickness="1"
+                                    CornerRadius="16"
+                                    Padding="10,4">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <!-- Code Icon </> -->
+                                    <Path Data="M9.4,16.6 L4.8,12 L9.4,7.4 L8,6 L2,12 L8,18 L9.4,16.6 Z M14.6,16.6 L19.2,12 L14.6,7.4 L16,6 L22,12 L16,18 L14.6,16.6 Z"
+                                          Fill="#D0BCFF"
+                                          Width="13" Height="13"
+                                          Stretch="Uniform"
+                                          VerticalAlignment="Center"/>
+
+                                    <!-- Application Label -->
+                                    <TextBlock x:Name="TxtAntigravityAppLabel"
+                                               Text="Antigravity IDE Open"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="#EDE8F5"
+                                               Margin="6,0,6,0"
+                                               VerticalAlignment="Center"/>
+
+                                    <!-- Action Icon (External Link or Dropdown Chevron) -->
+                                    <Path x:Name="IconAntigravityAction"
+                                          Data="M19,19 H5 V5 H12 V3 H5 C3.89,3 3,3.9 3,5 V19 C3,20.1 3.89,21 5,21 H19 C20.1,21 21,20.1 21,19 V12 H19 V19 Z M14,3 V5 H17.59 L7.76,14.83 L9.17,16.24 L19,6.41 V10 H21 V3 H14 Z"
+                                          Fill="#C4BDCF"
+                                          Width="11" Height="11"
+                                          Stretch="Uniform"
+                                          VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="bdr" Property="Background" Value="#352F42"/>
+                                    <Setter TargetName="bdr" Property="BorderBrush" Value="#524863"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="bdr" Property="Background" Value="#1C1824"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+
+                <!-- Antigravity Selection Popup Menu -->
+                <Popup x:Name="PopupAntigravityMenu"
+                       PlacementTarget="{Binding ElementName=BtnAntigravityDropdown}"
+                       Placement="Bottom"
+                       StaysOpen="False"
+                       AllowsTransparency="True"
+                       PopupAnimation="Fade"
+                       VerticalOffset="6"
+                       HorizontalOffset="-40">
+                    <Border Background="#25202E"
+                            BorderBrush="#433B52"
+                            BorderThickness="1"
+                            CornerRadius="14"
+                            Padding="6"
+                            Width="210">
+                        <Border.Effect>
+                            <DropShadowEffect Color="#000000" BlurRadius="12" ShadowDepth="4" Opacity="0.45"/>
+                        </Border.Effect>
+                        <StackPanel>
+                            <TextBlock Text="SELECT APPLICATION"
+                                       FontSize="9"
+                                       FontWeight="Bold"
+                                       Foreground="#9E98A8"
+                                       Margin="8,4,8,6"/>
+
+                            <!-- Option 1: Antigravity -->
+                            <Button x:Name="BtnMenuAg"
+                                    Style="{StaticResource M3DropdownMenuItemStyle}"
+                                    Click="OnSelectAntigravityClicked">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Path Grid.Column="0"
+                                          Data="M9.4,16.6 L4.8,12 L9.4,7.4 L8,6 L2,12 L8,18 L9.4,16.6 Z M14.6,16.6 L19.2,12 L14.6,7.4 L16,6 L22,12 L16,18 L14.6,16.6 Z"
+                                          Fill="#D0BCFF" Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center"/>
+                                    <StackPanel Grid.Column="1" Margin="8,0,4,0">
+                                        <TextBlock Text="Antigravity" FontSize="11" FontWeight="SemiBold" Foreground="#FFFFFF"/>
+                                        <TextBlock x:Name="TxtMenuAgStatus" Text="Running" FontSize="9" Foreground="#34D399"/>
+                                    </StackPanel>
+                                    <Path x:Name="IconMenuAgCheck"
+                                          Grid.Column="2"
+                                          Data="M9,16.17 L4.83,12 L3.41,13.41 L9,19 L21,7 L19.59,5.59 Z"
+                                          Fill="#D0BCFF" Width="12" Height="12" Stretch="Uniform"
+                                          VerticalAlignment="Center" Visibility="Visible"/>
+                                </Grid>
+                            </Button>
+
+                            <!-- Option 2: Antigravity IDE -->
+                            <Button x:Name="BtnMenuAgIde"
+                                    Style="{StaticResource M3DropdownMenuItemStyle}"
+                                    Click="OnSelectAntigravityIdeClicked">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Path Grid.Column="0"
+                                          Data="M9.4,16.6 L4.8,12 L9.4,7.4 L8,6 L2,12 L8,18 L9.4,16.6 Z M14.6,16.6 L19.2,12 L14.6,7.4 L16,6 L22,12 L16,18 L14.6,16.6 Z"
+                                          Fill="#D0BCFF" Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center"/>
+                                    <StackPanel Grid.Column="1" Margin="8,0,4,0">
+                                        <TextBlock Text="Antigravity IDE" FontSize="11" FontWeight="SemiBold" Foreground="#FFFFFF"/>
+                                        <TextBlock x:Name="TxtMenuAgIdeStatus" Text="Running" FontSize="9" Foreground="#34D399"/>
+                                    </StackPanel>
+                                    <Path x:Name="IconMenuAgIdeCheck"
+                                          Grid.Column="2"
+                                          Data="M9,16.17 L4.83,12 L3.41,13.41 L9,19 L21,7 L19.59,5.59 Z"
+                                          Fill="#D0BCFF" Width="12" Height="12" Stretch="Uniform"
+                                          VerticalAlignment="Center" Visibility="Visible"/>
+                                </Grid>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                </Popup>
+            </StackPanel>
         </Grid>
 
-        <!-- Content Area -->
+        <!-- ========================================== -->
+        <!-- ROW 1: TWO-COLUMN WORKSPACE               -->
+        <!-- ========================================== -->
         <Grid Grid.Row="1">
-            <!-- Empty State: Neither Application Running -->
-            <Border x:Name="PanelEmptyState"
-                    Visibility="Collapsed"
-                    Background="#140E20"
-                    BorderBrush="#2A1B3D"
-                    BorderThickness="1"
-                    CornerRadius="12"
-                    Padding="14,12"
-                    HorizontalAlignment="Stretch"
-                    VerticalAlignment="Center">
-                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <TextBlock Text="✦"
-                               FontSize="16"
-                               Foreground="#8B7A9F"
-                               HorizontalAlignment="Center"
-                               Margin="0,0,0,3"/>
-                    <TextBlock Text="No Antigravity applications running."
-                               FontSize="11.5"
-                               FontWeight="SemiBold"
-                               Foreground="#D8B4FE"
-                               HorizontalAlignment="Center"/>
-                    <TextBlock Text="Launch Antigravity or Antigravity IDE to monitor agent activities."
-                               FontSize="9.5"
-                               Foreground="#7C6D91"
-                               HorizontalAlignment="Center"
-                               Margin="0,2,0,0"/>
-                </StackPanel>
-            </Border>
+            <Grid.ColumnDefinitions>
+                <!-- Column 0: Left Sidebar -->
+                <ColumnDefinition Width="185"/>
+                <!-- Column 1: Right Chat Pane -->
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
 
-            <!-- Cards Container: 1 or 2 running apps -->
-            <Grid x:Name="GridCardsContainer" Visibility="Visible">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition x:Name="ColCard1" Width="*"/>
-                    <ColumnDefinition x:Name="ColSpacer" Width="10"/>
-                    <ColumnDefinition x:Name="ColCard2" Width="*"/>
-                </Grid.ColumnDefinitions>
+            <!-- LEFT SIDEBAR -->
+            <Grid Grid.Column="0" Margin="2,0,8,4">
+                <Grid.RowDefinitions>
+                    <!-- Row 0: New Chat Button -->
+                    <RowDefinition Height="Auto"/>
+                    <!-- Row 1: Real Session History List -->
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
 
-                <!-- Card: Regular Antigravity -->
-                <Border x:Name="CardAntigravity"
-                        Grid.Column="0"
-                        Background="#171026"
-                        BorderBrush="#3D295F"
-                        BorderThickness="1"
-                        CornerRadius="12"
-                        Padding="12,7"
-                        Visibility="Visible">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-
-                        <!-- Header: Icon, Name, State Badge -->
-                        <Grid Grid.Row="0">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Image x:Name="ImgAgIcon" Width="18" Height="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Antigravity"
-                                           FontSize="11.5"
-                                           FontWeight="Bold"
-                                           Foreground="#FFFFFF"
-                                           VerticalAlignment="Center"
-                                           Margin="7,0,0,0"/>
-                            </StackPanel>
-
-                            <!-- State Badge -->
-                            <Border x:Name="BadgeAgState"
-                                    HorizontalAlignment="Right"
-                                    VerticalAlignment="Center"
-                                    CornerRadius="7"
-                                    Padding="6,2"
-                                    Background="#201633">
-                                <TextBlock x:Name="TxtAgState"
-                                           Text="IDLE"
-                                           FontSize="8.5"
-                                           FontWeight="Bold"
-                                           Foreground="#8B7A9F"/>
+                <!-- + New chat Button -->
+                <Button x:Name="BtnNewChat"
+                        Grid.Row="0"
+                        Height="36"
+                        Margin="0,0,6,8"
+                        Cursor="Hand"
+                        Click="OnNewChatClicked">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="bdr"
+                                    Background="#D0BCFF"
+                                    CornerRadius="18"
+                                    Padding="14,0">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Path Data="M19,13 H13 V19 H11 V13 H5 V11 H11 V5 H13 V11 H19 V13 Z"
+                                          Fill="#1D192B"
+                                          Width="12" Height="12"
+                                          Stretch="Uniform"
+                                          VerticalAlignment="Center"/>
+                                    <TextBlock Text="New chat"
+                                               FontSize="11.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="#1D192B"
+                                               Margin="8,0,0,0"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
                             </Border>
-                        </Grid>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="bdr" Property="Background" Value="#E8DEF8"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="bdr" Property="Background" Value="#C2AFF2"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
 
-                        <!-- Middle: Task Title -->
-                        <Grid Grid.Row="1" MinHeight="26" Margin="0,4,0,6" VerticalAlignment="Center">
-                            <TextBlock x:Name="TxtAgTaskTitle"
-                                       Text="Standing by"
-                                       FontSize="10.5"
-                                       Foreground="#E2E8F0"
-                                       FontWeight="Medium"
-                                       TextWrapping="Wrap"
-                                       MaxHeight="26"
-                                       TextTrimming="CharacterEllipsis"/>
-                        </Grid>
+                <!-- Real Session History ScrollViewer -->
+                <ScrollViewer Grid.Row="1"
+                              Style="{StaticResource M3IndicatorScrollViewer}"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <Grid>
+                        <!-- Dynamic Session List (Real Data Only) -->
+                        <StackPanel x:Name="SessionHistoryContainer" Margin="0,0,6,0"/>
 
-                        <!-- Bottom: See Output Action Button -->
-                        <Button Grid.Row="2"
-                                Height="24"
-                                Style="{StaticResource SeeOutputButtonStyle}"
-                                Content="See Output"
-                                HorizontalAlignment="Stretch"
-                                Click="OnAgSeeOutputClicked"/>
+                        <!-- Empty State: Displayed when no conversations exist -->
+                        <StackPanel x:Name="PanelEmptySessions"
+                                    Visibility="Collapsed"
+                                    VerticalAlignment="Center"
+                                    HorizontalAlignment="Center"
+                                    Margin="0,40,6,0">
+                            <Path Data="M20,2 H4 C2.9,2 2,2.9 2,4 V22 L6,18 H20 C21.1,18 22,17.1 22,16 V4 C22,2.9 21.1,2 20,2 Z"
+                                  Fill="#4A4456"
+                                  Width="22" Height="22"
+                                  Stretch="Uniform"
+                                  HorizontalAlignment="Center"/>
+                            <TextBlock Text="No chats yet"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="#8A8494"
+                                       HorizontalAlignment="Center"
+                                       Margin="0,8,0,2"/>
+                            <TextBlock Text="Start a conversation"
+                                       FontSize="9.5"
+                                       Foreground="#6B6575"
+                                       HorizontalAlignment="Center"/>
+                        </StackPanel>
                     </Grid>
-                </Border>
+                </ScrollViewer>
+            </Grid>
 
-                <!-- Card: Antigravity IDE -->
-                <Border x:Name="CardAntigravityIde"
-                        Grid.Column="2"
-                        Background="#171026"
-                        BorderBrush="#3D295F"
+            <!-- RIGHT CHAT WORKSPACE -->
+            <Grid Grid.Column="1" Margin="2,0,2,2">
+                <Grid.RowDefinitions>
+                    <!-- Row 0: Model Pill -->
+                    <RowDefinition Height="Auto"/>
+                    <!-- Row 1: Chat Messages Scroll Area -->
+                    <RowDefinition Height="*"/>
+                    <!-- Row 2: Streamlined Message Input Capsule -->
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Top Chat Header (Model Pill Only) -->
+                <Grid Grid.Row="0" Margin="4,0,4,6">
+                    <!-- Left: Model Pill -->
+                    <Border Background="#25212D"
+                            BorderBrush="#3B3547"
+                            BorderThickness="1"
+                            CornerRadius="14"
+                            Padding="8,3"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path Data="M12,2 L14.5,9.5 L22,12 L14.5,14.5 L12,22 L9.5,14.5 L2,12 L9.5,9.5 Z"
+                                  Fill="#D0BCFF"
+                                  Width="12" Height="12"
+                                  Stretch="Uniform"/>
+                            <TextBlock x:Name="TxtModelName"
+                                       Text="Qwen 2.5"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="#E6E1EC"
+                                       Margin="6,0,4,0"
+                                       VerticalAlignment="Center"/>
+                            <Path Data="M7,10 L12,15 L17,10 Z"
+                                  Fill="#9E98A8"
+                                  Width="9" Height="9"
+                                  Stretch="Uniform"
+                                  VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- Chat Messages ScrollViewer -->
+                <ScrollViewer x:Name="ChatScrollViewer"
+                              Grid.Row="1"
+                              Style="{StaticResource M3IndicatorScrollViewer}"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              ScrollChanged="OnChatScrollViewerScrollChanged"
+                              Padding="6,2,14,2">
+                    <StackPanel x:Name="MessagesContainer" VerticalAlignment="Top">
+                        <!-- Real conversation messages rendered dynamically -->
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Streamlined Message Input Capsule (Text input + Send FAB only) -->
+                <Border Grid.Row="2"
+                        Background="#25212D"
+                        BorderBrush="#3D374A"
                         BorderThickness="1"
-                        CornerRadius="12"
-                        Padding="12,7"
-                        Visibility="Visible">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
+                        CornerRadius="20"
+                        MinHeight="44"
+                        MaxHeight="120"
+                        Margin="2,6,4,2"
+                        Padding="14,4,6,4">
+                    <Grid VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <!-- Col 0: Text Input -->
+                            <ColumnDefinition Width="*"/>
+                            <!-- Col 1: Send FAB -->
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
 
-                        <!-- Header: Icon, Name, State Badge -->
-                        <Grid Grid.Row="0">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Image x:Name="ImgIdeIcon" Width="18" Height="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Antigravity IDE"
-                                           FontSize="11.5"
-                                           FontWeight="Bold"
-                                           Foreground="#FFFFFF"
-                                           VerticalAlignment="Center"
-                                           Margin="7,0,0,0"/>
-                            </StackPanel>
+                        <!-- Input Box & Placeholder -->
+                        <Grid Grid.Column="0" Margin="0,0,8,0" VerticalAlignment="Center">
+                            <!-- Placeholder -->
+                            <TextBlock x:Name="TxtInputPlaceholder"
+                                       Text="Message Qwen..."
+                                       FontSize="11.5"
+                                       Foreground="#8A8494"
+                                       IsHitTestVisible="False"
+                                       VerticalAlignment="Top"
+                                       Margin="0,3,0,0"/>
 
-                            <!-- State Badge -->
-                            <Border x:Name="BadgeIdeState"
-                                    HorizontalAlignment="Right"
-                                    VerticalAlignment="Center"
-                                    CornerRadius="7"
-                                    Padding="6,2"
-                                    Background="#201633">
-                                <TextBlock x:Name="TxtIdeState"
-                                           Text="IDLE"
-                                           FontSize="8.5"
-                                           FontWeight="Bold"
-                                           Foreground="#8B7A9F"/>
-                            </Border>
+                            <!-- Real TextBox -->
+                            <TextBox x:Name="TxtChatInput"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     Foreground="#FFFFFF"
+                                     CaretBrush="#D0BCFF"
+                                     FontSize="11.5"
+                                     VerticalAlignment="Center"
+                                     TextWrapping="Wrap"
+                                     AcceptsReturn="False"
+                                     VerticalScrollBarVisibility="Auto"
+                                     HorizontalScrollBarVisibility="Disabled"
+                                     MaxHeight="96"
+                                     Padding="0,2,2,2"
+                                     FontFamily="Segoe UI Variable Text, Segoe UI"
+                                     TextChanged="OnChatInputTextChanged"
+                                     PreviewKeyDown="OnChatInputPreviewKeyDown"
+                                     KeyDown="OnChatInputKeyDown">
+                                <TextBox.Resources>
+                                    <Style TargetType="{x:Type ScrollViewer}" BasedOn="{StaticResource M3IndicatorScrollViewer}"/>
+                                </TextBox.Resources>
+                            </TextBox>
                         </Grid>
 
-                        <!-- Middle: Task Title -->
-                        <Grid Grid.Row="1" MinHeight="26" Margin="0,4,0,6" VerticalAlignment="Center">
-                            <TextBlock x:Name="TxtIdeTaskTitle"
-                                       Text="Standing by"
-                                       FontSize="10.5"
-                                       Foreground="#E2E8F0"
-                                       FontWeight="Medium"
-                                       TextWrapping="Wrap"
-                                       MaxHeight="26"
-                                       TextTrimming="CharacterEllipsis"/>
-                        </Grid>
-
-                        <!-- Bottom: See Output Action Button -->
-                        <Button Grid.Row="2"
-                                Height="24"
-                                Style="{StaticResource SeeOutputButtonStyle}"
-                                Content="See Output"
-                                HorizontalAlignment="Stretch"
-                                Click="OnIdeSeeOutputClicked"/>
+                        <!-- Send FAB -->
+                        <Button x:Name="BtnSendMessage"
+                                Grid.Column="1"
+                                Width="32" Height="32"
+                                VerticalAlignment="Bottom"
+                                Margin="0,0,0,2"
+                                Cursor="Hand"
+                                ToolTip="Send message"
+                                Click="OnSendMessageClicked">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="bdr"
+                                            Background="#D0BCFF"
+                                            CornerRadius="16">
+                                        <!-- Near me / Paper plane send icon -->
+                                        <Path x:Name="IconSend"
+                                              Data="M2.01,21 L23,12 L2.01,3 L2,10 L17,12 L2,14 Z"
+                                              Fill="#1D192B"
+                                              Width="14" Height="14"
+                                              Stretch="Uniform"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="bdr" Property="Background" Value="#E8DEF8"/>
+                                        </Trigger>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter TargetName="bdr" Property="Background" Value="#C2AFF2"/>
+                                        </Trigger>
+                                        <Trigger Property="IsEnabled" Value="False">
+                                            <Setter TargetName="bdr" Property="Background" Value="#383244"/>
+                                            <Setter TargetName="IconSend" Property="Fill" Value="#787184"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
                     </Grid>
                 </Border>
             </Grid>
         </Grid>
-
-        <!-- Row 2: Local Ollama AI Server Status -->
-        <Border x:Name="BorderOllamaStatus"
-                Grid.Row="2"
-                Margin="0,5,0,0"
-                Background="#160F25"
-                BorderBrush="#2D1D4A"
-                BorderThickness="1"
-                CornerRadius="8"
-                Padding="8,3.5">
-            <Grid>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Ellipse x:Name="DotOllamaStatus" Width="6" Height="6" Fill="#A855F7" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="Local Ollama AI:"
-                               FontSize="9.5"
-                               FontWeight="SemiBold"
-                               Foreground="#C4B5FD"
-                               VerticalAlignment="Center"/>
-                    <TextBlock x:Name="TxtOllamaModelInfo"
-                               Text="qwen2.5:3b"
-                               FontSize="9"
-                               Foreground="#8B7A9F"
-                               VerticalAlignment="Center"
-                               Margin="5,0,0,0"
-                               TextTrimming="CharacterEllipsis"
-                               MaxWidth="210"/>
-                </StackPanel>
-
-                <!-- Status Badge -->
-                <Border x:Name="BadgeOllamaStatus"
-                        HorizontalAlignment="Right"
-                        VerticalAlignment="Center"
-                        CornerRadius="6"
-                        Padding="6,1.5"
-                        Background="#201633"
-                        BorderBrush="#3D295F"
-                        BorderThickness="1">
-                    <TextBlock x:Name="TxtOllamaStatus"
-                               Text="UNAVAILABLE"
-                               FontSize="8"
-                               FontWeight="Bold"
-                               Foreground="#8B7A9F"/>
-                </Border>
-            </Grid>
-        </Border>
     </Grid>
 </UserControl>

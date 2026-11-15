@@ -17,65 +17,68 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- 1. Header Toolbar -->
+        <!-- 1. Header Toolbar (Material 3) -->
         <Grid Grid.Row="0" Margin="0,0,0,8">
             <Grid.ColumnDefinitions>
                 <!-- Back Button -->
                 <ColumnDefinition Width="Auto"/>
                 <!-- Title & Badge -->
                 <ColumnDefinition Width="*"/>
-                <!-- Refresh Discovery Button -->
+                <!-- Search Toggle & Refresh Discovery Buttons -->
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <!-- Back to DEV Mode Button -->
+            <!-- Back to DEV Mode Button (Material 3 Tonal) -->
             <Button x:Name="BtnBack"
                     Grid.Column="0"
-                    Width="24"
-                    Height="24"
+                    Width="26"
+                    Height="26"
                     VerticalAlignment="Center"
                     Cursor="Hand"
                     Click="OnBackClicked">
                 <Button.Template>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="BackBorder"
-                                Background="#221834"
-                                BorderBrush="#472C6F"
+                                Background="#D4312A48"
+                                BorderBrush="#667D71A8"
                                 BorderThickness="1"
-                                CornerRadius="6"
+                                CornerRadius="10"
                                 RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
                                 <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
                             </Border.RenderTransform>
 
-                            <!-- Left Arrow Glyph -->
-                            <Path x:Name="ArrowGlyph"
-                                  Data="M9,4 L5,8 L9,12 M5,8 L13,8"
-                                  Stroke="{DynamicResource Brush.Text.Muted}"
-                                  StrokeThickness="1.4"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round"
-                                  StrokeLineJoin="Round"
-                                  HorizontalAlignment="Center"
-                                  VerticalAlignment="Center"/>
+                            <!-- Material Symbols Rounded arrow_back -->
+                            <Viewbox Width="13" Height="13" Stretch="Uniform"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Canvas Width="24" Height="24">
+                                    <Path x:Name="ArrowGlyph"
+                                          Data="M19,12 H5 M11.5,5.5 L5,12 L11.5,18.5"
+                                          Stroke="#EDEAF6"
+                                          StrokeThickness="2.2"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round"/>
+                                </Canvas>
+                            </Viewbox>
                         </Border>
 
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="BackBorder" Property="Background" Value="#352458"/>
-                                <Setter TargetName="BackBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
-                                <Setter TargetName="ArrowGlyph" Property="Stroke" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
+                                <Setter TargetName="BackBorder" Property="Background" Value="#E4413860"/>
+                                <Setter TargetName="BackBorder" Property="BorderBrush" Value="#96A396CF"/>
+                                <Setter TargetName="ArrowGlyph" Property="Stroke" Value="#FFFFFF"/>
                                 <Setter TargetName="BackBorder" Property="Effect">
                                     <Setter.Value>
-                                        <DropShadowEffect Color="#C084FC"
+                                        <DropShadowEffect Color="#7A6FA8"
                                                           BlurRadius="8"
                                                           ShadowDepth="0"
-                                                          Opacity="0.6"/>
+                                                          Opacity="0.26"/>
                                     </Setter.Value>
                                 </Setter>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="BackBorder" Property="Background" Value="#1C1032"/>
+                                <Setter TargetName="BackBorder" Property="Background" Value="#B8262038"/>
                                 <Setter TargetName="BackBorder" Property="RenderTransform">
                                     <Setter.Value>
                                         <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
@@ -87,35 +90,36 @@
                 </Button.Template>
             </Button>
 
-            <!-- Title & Badge -->
+            <!-- Title & DEV CONFIGURATION Tonal Badge -->
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
                 <TextBlock Text="Manage Apps"
-                           FontFamily="{DynamicResource Font.Main}"
-                           FontSize="13"
+                           FontFamily="Segoe UI Variable Display, Segoe UI"
+                           FontSize="13.5"
                            FontWeight="Bold"
-                           Foreground="{DynamicResource Brush.Text.Primary}"
+                           Foreground="#F6F4FC"
                            VerticalAlignment="Center"/>
 
-                <Border Background="#2B1A4A"
-                        BorderBrush="{DynamicResource Brush.Accent.Border}"
+                <Border Background="#CC483870"
+                        BorderBrush="#888E79BD"
                         BorderThickness="1"
-                        CornerRadius="6"
-                        Padding="6,1"
+                        CornerRadius="9.5"
+                        Padding="8,2"
                         Margin="8,0,0,0"
                         VerticalAlignment="Center">
                     <TextBlock Text="DEV CONFIGURATION"
+                               FontFamily="Segoe UI Variable Text, Segoe UI"
                                FontSize="8.5"
                                FontWeight="Bold"
-                               Foreground="{DynamicResource Brush.Accent.PurpleLight}"/>
+                               Foreground="#DDD3FA"/>
                 </Border>
             </StackPanel>
 
             <!-- Actions (Search Toggle + Refresh Discovery) -->
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                <!-- Toggle Search Field Button -->
+                <!-- Toggle Search Field Button (Material 3 Tonal) -->
                 <Button x:Name="BtnToggleSearch"
-                        Width="24"
-                        Height="24"
+                        Width="26"
+                        Height="26"
                         Margin="0,0,6,0"
                         VerticalAlignment="Center"
                         Cursor="Hand"
@@ -123,34 +127,45 @@
                     <Button.Template>
                         <ControlTemplate TargetType="Button">
                             <Border x:Name="SearchBtnBorder"
-                                    Background="#221834"
-                                    BorderBrush="#472C6F"
+                                    Background="#D4312A48"
+                                    BorderBrush="#667D71A8"
                                     BorderThickness="1"
-                                    CornerRadius="6"
+                                    CornerRadius="10"
                                     RenderTransformOrigin="0.5,0.5">
                                 <Border.RenderTransform>
                                     <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
                                 </Border.RenderTransform>
 
-                                <!-- Magnifying Glass Glyph -->
-                                <Path x:Name="SearchGlyph"
-                                      Data="M8.5,8.5 L12,12 M9.5,5.5 A4,4 0 1,1 1.5,5.5 A4,4 0 1,1 9.5,5.5 Z"
-                                      Stroke="{DynamicResource Brush.Text.Muted}"
-                                      StrokeThickness="1.3"
-                                      StrokeStartLineCap="Round"
-                                      StrokeEndLineCap="Round"
-                                      HorizontalAlignment="Center"
-                                      VerticalAlignment="Center"/>
+                                <!-- Material Symbols Rounded search -->
+                                <Viewbox Width="13" Height="13" Stretch="Uniform"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Canvas Width="24" Height="24">
+                                        <Path x:Name="SearchGlyph"
+                                              Data="M15.5,15.5 L20,20 M17,10.5 A6.5,6.5 0 1,1 4,10.5 A6.5,6.5 0 1,1 17,10.5 Z"
+                                              Stroke="#EDEAF6"
+                                              StrokeThickness="2.1"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round"/>
+                                    </Canvas>
+                                </Viewbox>
                             </Border>
 
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="SearchBtnBorder" Property="Background" Value="#352458"/>
-                                    <Setter TargetName="SearchBtnBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
-                                    <Setter TargetName="SearchGlyph" Property="Stroke" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
+                                    <Setter TargetName="SearchBtnBorder" Property="Background" Value="#E4413860"/>
+                                    <Setter TargetName="SearchBtnBorder" Property="BorderBrush" Value="#96A396CF"/>
+                                    <Setter TargetName="SearchGlyph" Property="Stroke" Value="#FFFFFF"/>
+                                    <Setter TargetName="SearchBtnBorder" Property="Effect">
+                                        <Setter.Value>
+                                            <DropShadowEffect Color="#7A6FA8"
+                                                              BlurRadius="8"
+                                                              ShadowDepth="0"
+                                                              Opacity="0.26"/>
+                                        </Setter.Value>
+                                    </Setter>
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="SearchBtnBorder" Property="Background" Value="#1C1032"/>
+                                    <Setter TargetName="SearchBtnBorder" Property="Background" Value="#B8262038"/>
                                     <Setter TargetName="SearchBtnBorder" Property="RenderTransform">
                                         <Setter.Value>
                                             <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
@@ -162,45 +177,56 @@
                     </Button.Template>
                 </Button>
 
-                <!-- Refresh Discovery Button -->
+                <!-- Refresh Discovery Button (Material 3 Tonal) -->
                 <Button x:Name="BtnRefresh"
-                        Width="24"
-                        Height="24"
+                        Width="26"
+                        Height="26"
                         VerticalAlignment="Center"
                         Cursor="Hand"
                         Click="OnRefreshClicked">
                     <Button.Template>
                         <ControlTemplate TargetType="Button">
                             <Border x:Name="RefreshBorder"
-                                    Background="#221834"
-                                    BorderBrush="#472C6F"
+                                    Background="#D4312A48"
+                                    BorderBrush="#667D71A8"
                                     BorderThickness="1"
-                                    CornerRadius="6"
+                                    CornerRadius="10"
                                     RenderTransformOrigin="0.5,0.5">
                                 <Border.RenderTransform>
                                     <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
                                 </Border.RenderTransform>
 
-                                <!-- Refresh Circular Arrow Glyph -->
-                                <Path x:Name="RefreshGlyph"
-                                      Data="M11,4 A4.5,4.5 0 1,0 13.5,8.5 M11,1.5 L11,4 L13.5,4"
-                                      Stroke="{DynamicResource Brush.Text.Muted}"
-                                      StrokeThickness="1.3"
-                                      StrokeStartLineCap="Round"
-                                      StrokeEndLineCap="Round"
-                                      StrokeLineJoin="Round"
-                                      HorizontalAlignment="Center"
-                                      VerticalAlignment="Center"/>
+                                <!-- Material Symbols Rounded refresh -->
+                                <Viewbox Width="13" Height="13" Stretch="Uniform"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Canvas Width="24" Height="24">
+                                        <Path x:Name="RefreshGlyph"
+                                              Data="M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4.01,7.58 4.01,12 C4.01,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 M17.65,6.35 H13.5 M17.65,6.35 V2.2"
+                                              Stroke="#EDEAF6"
+                                              StrokeThickness="2.1"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round"
+                                              StrokeLineJoin="Round"/>
+                                    </Canvas>
+                                </Viewbox>
                             </Border>
 
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="RefreshBorder" Property="Background" Value="#352458"/>
-                                    <Setter TargetName="RefreshBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
-                                    <Setter TargetName="RefreshGlyph" Property="Stroke" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
+                                    <Setter TargetName="RefreshBorder" Property="Background" Value="#E4413860"/>
+                                    <Setter TargetName="RefreshBorder" Property="BorderBrush" Value="#96A396CF"/>
+                                    <Setter TargetName="RefreshGlyph" Property="Stroke" Value="#FFFFFF"/>
+                                    <Setter TargetName="RefreshBorder" Property="Effect">
+                                        <Setter.Value>
+                                            <DropShadowEffect Color="#7A6FA8"
+                                                              BlurRadius="8"
+                                                              ShadowDepth="0"
+                                                              Opacity="0.26"/>
+                                        </Setter.Value>
+                                    </Setter>
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="RefreshBorder" Property="Background" Value="#1C1032"/>
+                                    <Setter TargetName="RefreshBorder" Property="Background" Value="#B8262038"/>
                                     <Setter TargetName="RefreshBorder" Property="RenderTransform">
                                         <Setter.Value>
                                             <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
@@ -214,16 +240,16 @@
             </StackPanel>
         </Grid>
 
-        <!-- 2. Collapsible Search Field (Hidden by default to save vertical space) -->
+        <!-- 2. Material 3 Search Pill (Hidden by default to save vertical space) -->
         <Border x:Name="SearchPanel"
                 Grid.Row="1"
-                Background="#181126"
-                BorderBrush="#3D295F"
+                Background="#CC28223B"
+                BorderBrush="#667D71A8"
                 BorderThickness="1"
-                CornerRadius="6"
-                Height="28"
+                CornerRadius="14"
+                Height="30"
                 Margin="0,0,0,8"
-                Padding="6,0,6,0"
+                Padding="10,0,8,0"
                 Visibility="Collapsed">
             <Grid VerticalAlignment="Center">
                 <Grid.ColumnDefinitions>
@@ -233,25 +259,25 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Search Magnifier Glyph -->
-                <Path Grid.Column="0"
-                      Data="M8.5,8.5 L12,12 M9.5,5.5 A4,4 0 1,1 1.5,5.5 A4,4 0 1,1 9.5,5.5 Z"
-                      Stroke="#7E6C99"
-                      StrokeThickness="1.2"
-                      StrokeStartLineCap="Round"
-                      StrokeEndLineCap="Round"
-                      Width="12"
-                      Height="12"
-                      Margin="0,0,6,0"
-                      VerticalAlignment="Center"/>
+                <Viewbox Grid.Column="0" Width="13" Height="13" Stretch="Uniform"
+                         Margin="0,0,7,0" VerticalAlignment="Center">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M15.5,15.5 L20,20 M17,10.5 A6.5,6.5 0 1,1 4,10.5 A6.5,6.5 0 1,1 17,10.5 Z"
+                              Stroke="#8E84AD"
+                              StrokeThickness="2.0"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"/>
+                    </Canvas>
+                </Viewbox>
 
                 <!-- Search TextBox -->
                 <TextBox x:Name="TxtSearch"
                          Grid.Column="1"
                          Background="Transparent"
                          BorderThickness="0"
-                         Foreground="{DynamicResource Brush.Text.Primary}"
-                         CaretBrush="{DynamicResource Brush.Accent.PurpleLight}"
-                         FontFamily="{DynamicResource Font.Main}"
+                         Foreground="#F6F4FC"
+                         CaretBrush="#B8A3F8"
+                         FontFamily="Segoe UI Variable Text, Segoe UI"
                          FontSize="11"
                          VerticalAlignment="Center"
                          TextChanged="OnSearchTextChanged"/>
@@ -260,27 +286,31 @@
                 <TextBlock x:Name="TxtPlaceholder"
                            Grid.Column="1"
                            Text="Filter installed developer tools..."
-                           FontFamily="{DynamicResource Font.Main}"
+                           FontFamily="Segoe UI Variable Text, Segoe UI"
                            FontSize="11"
-                           Foreground="#6C5B85"
+                           Foreground="#8E84AD"
                            IsHitTestVisible="False"
                            VerticalAlignment="Center"/>
 
                 <!-- Clear Search Button -->
                 <Button x:Name="BtnClearSearch"
                         Grid.Column="2"
-                        Width="16"
-                        Height="16"
+                        Width="18"
+                        Height="18"
                         Background="Transparent"
                         BorderThickness="0"
                         Cursor="Hand"
                         Visibility="Collapsed"
                         Click="OnClearSearchClicked">
-                    <Path Data="M4,4 L12,12 M12,4 L4,12"
-                          Stroke="#7E6C99"
-                          StrokeThickness="1.2"
-                          StrokeStartLineCap="Round"
-                          StrokeEndLineCap="Round"/>
+                    <Viewbox Width="10" Height="10" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Canvas Width="16" Height="16">
+                            <Path Data="M4,4 L12,12 M12,4 L4,12"
+                                  Stroke="#8E84AD"
+                                  StrokeThickness="1.8"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"/>
+                        </Canvas>
+                    </Viewbox>
                 </Button>
             </Grid>
         </Border>
@@ -303,9 +333,9 @@
         <TextBlock x:Name="TxtNoResults"
                    Grid.Row="2"
                    Text="No developer tools match your search."
-                   FontFamily="{DynamicResource Font.Main}"
+                   FontFamily="Segoe UI Variable Text, Segoe UI"
                    FontSize="11"
-                   Foreground="{DynamicResource Brush.Text.Muted}"
+                   Foreground="#9C93B8"
                    HorizontalAlignment="Center"
                    VerticalAlignment="Center"
                    Margin="0,20,0,0"

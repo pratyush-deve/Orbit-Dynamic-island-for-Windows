@@ -4,265 +4,517 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              mc:Ignorable="d" 
-             d:DesignHeight="140" d:DesignWidth="440"
+             d:DesignHeight="124" d:DesignWidth="440"
              HorizontalAlignment="Stretch"
-             VerticalAlignment="Stretch">
+             VerticalAlignment="Top">
 
-    <UserControl.Resources>
-        <!-- Back Button Style matching ORBIT panel standard -->
-        <Style x:Key="MonitorBackBtnStyle" TargetType="Button">
-            <Setter Property="Background" Value="#1C142A"/>
-            <Setter Property="BorderBrush" Value="#3D295F"/>
-            <Setter Property="Foreground" Value="#C4B5FD"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
+    <Grid HorizontalAlignment="Stretch" VerticalAlignment="Top" Background="Transparent" MouseLeftButtonDown="OnViewBackgroundMouseDown">
+        <Grid.RowDefinitions>
+            <!-- Row 0: Material 3 Header Toolbar with Back Button, Title, and LIVE Badge -->
+            <RowDefinition Height="Auto"/>
+            <!-- Row 1: Four Equal Material 3 Metric Cards in a Single Row -->
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- 1. Header Toolbar (Material 3) -->
+        <Grid Grid.Row="0" Margin="0,0,0,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Back to Dashboard Button (Material 3 Tonal Button) -->
+            <Button x:Name="BtnBack"
+                    Grid.Column="0"
+                    Width="26"
+                    Height="26"
+                    VerticalAlignment="Center"
+                    Cursor="Hand"
+                    Click="OnBackClicked">
+                <Button.Template>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="bdr"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
+                        <Border x:Name="BackBorder"
+                                Background="#D4312A48"
+                                BorderBrush="#667D71A8"
                                 BorderThickness="1"
-                                CornerRadius="8"
-                                Padding="8,3">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                CornerRadius="10"
+                                RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
+                            </Border.RenderTransform>
+
+                            <!-- Material Symbols Rounded: arrow_back -->
+                            <Viewbox Width="12.5" Height="12.5" Stretch="Uniform"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Canvas Width="24" Height="24">
+                                    <Path x:Name="BackGlyph"
+                                          Data="M20,11 H7.83 L13.42,5.41 L12,4 L4,12 L12,20 L13.41,18.59 L7.83,13 H20 Z"
+                                          Fill="#EDEAF6"/>
+                                </Canvas>
+                            </Viewbox>
                         </Border>
+
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bdr" Property="Background" Value="#2D1B48"/>
-                                <Setter TargetName="bdr" Property="BorderBrush" Value="#A855F7"/>
-                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                                <Setter TargetName="BackBorder" Property="Background" Value="#E4413860"/>
+                                <Setter TargetName="BackBorder" Property="BorderBrush" Value="#96A396CF"/>
+                                <Setter TargetName="BackGlyph" Property="Fill" Value="#FFFFFF"/>
+                                <Setter TargetName="BackBorder" Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect Color="#7A6FA8"
+                                                          BlurRadius="8"
+                                                          ShadowDepth="0"
+                                                          Opacity="0.25"/>
+                                    </Setter.Value>
+                                </Setter>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="bdr" Property="Background" Value="#180F26"/>
+                                <Setter TargetName="BackBorder" Property="Background" Value="#B8262038"/>
+                                <Setter TargetName="BackBorder" Property="BorderBrush" Value="#B2C2B5F0"/>
+                                <Setter TargetName="BackBorder" Property="RenderTransform">
+                                    <Setter.Value>
+                                        <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
+                                    </Setter.Value>
+                                </Setter>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+                </Button.Template>
+            </Button>
 
-        <!-- Metric Card Outer Border Style -->
-        <Style x:Key="MetricCardBorderStyle" TargetType="Border">
-            <Setter Property="Background">
-                <Setter.Value>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Color="#23173D" Offset="0.0"/>
-                        <GradientStop Color="#160D27" Offset="1.0"/>
-                    </LinearGradientBrush>
-                </Setter.Value>
-            </Setter>
-            <Setter Property="BorderBrush" Value="#3D2660"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="10"/>
-            <Setter Property="Padding" Value="6,8"/>
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="BorderBrush" Value="#8A2BE2"/>
-                    <Setter Property="Effect">
-                        <Setter.Value>
-                            <DropShadowEffect Color="#A855F7" BlurRadius="8" ShadowDepth="0" Opacity="0.35"/>
-                        </Setter.Value>
-                    </Setter>
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-    </UserControl.Resources>
+            <!-- Title -->
+            <TextBlock Grid.Column="1"
+                       Text="System Monitor"
+                       FontFamily="Segoe UI Variable Display, Segoe UI"
+                       FontSize="13.5"
+                       FontWeight="Bold"
+                       Foreground="#F6F4FC"
+                       VerticalAlignment="Center"
+                       Margin="8,0,0,0"/>
 
-    <Grid Margin="2,0,2,2" Background="Transparent" MouseLeftButtonDown="OnViewBackgroundMouseDown">
-        <Grid.RowDefinitions>
-            <!-- Row 0: Top Header -->
-            <RowDefinition Height="Auto"/>
-            <!-- Row 1: Four Equal Metric Cards in a Single Row -->
-            <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-
-        <!-- Top Header Navigation -->
-        <Grid Grid.Row="0" Margin="0,0,0,8">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Button Style="{StaticResource MonitorBackBtnStyle}"
-                        Click="OnBackClicked">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="←" FontWeight="Bold" Margin="0,0,4,0" Foreground="#C084FC"/>
-                        <TextBlock Text="Back" FontSize="10.5" FontWeight="SemiBold"/>
-                    </StackPanel>
-                </Button>
-                <TextBlock Text="System Monitor"
-                           FontSize="13"
-                           FontWeight="Bold"
-                           Foreground="#FFFFFF"
-                           VerticalAlignment="Center"
-                           Margin="10,0,0,0"/>
-            </StackPanel>
-
-            <!-- Live Status Pill Badge -->
-            <Border HorizontalAlignment="Right"
+            <!-- Material 3 Live Status Pill Badge -->
+            <Border Grid.Column="2"
+                    HorizontalAlignment="Right"
                     VerticalAlignment="Center"
-                    CornerRadius="8"
-                    Padding="7,2"
-                    Background="#1E1430"
-                    BorderBrush="#3D295F"
+                    CornerRadius="10"
+                    Padding="8,2"
+                    Background="#24103828"
+                    BorderBrush="#551F7A4D"
                     BorderThickness="1">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Ellipse Width="6" Height="6" Fill="#10B981" Margin="0,0,5,0"/>
-                    <TextBlock Text="LIVE"
-                               FontSize="9"
-                               FontWeight="Bold"
-                               Foreground="#10B981"/>
+                    <Ellipse Width="6" Height="6" Fill="#34D399" Margin="0,0,5,0"/>
+                    <TextBlock Text="Live"
+                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                               FontSize="9.5"
+                               FontWeight="SemiBold"
+                               Foreground="#34D399"/>
                 </StackPanel>
             </Border>
         </Grid>
 
-        <!-- 4 Individual Cards in a Single Horizontal Row -->
+        <!-- 2. Four Individual Metric Cards in a Single Horizontal Row -->
         <Grid Grid.Row="1" Margin="0,0,0,2">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="8"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="8"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="8"/>
-                <ColumnDefinition Width="*"/>
+                <!-- Card 1: CPU -->
+                <ColumnDefinition Width="1*"/>
+                <!-- Card 2: RAM -->
+                <ColumnDefinition Width="1*"/>
+                <!-- Card 3: Wi-Fi -->
+                <ColumnDefinition Width="1*"/>
+                <!-- Card 4: GPU -->
+                <ColumnDefinition Width="1*"/>
             </Grid.ColumnDefinitions>
 
-            <!-- Card 1: CPU -->
-            <Border Grid.Column="0" Style="{StaticResource MetricCardBorderStyle}">
+            <!-- Card 1: CPU (Soft Lavender Tonal Surface) -->
+            <Border Grid.Column="0"
+                    Margin="0,0,3.5,0"
+                    Height="84"
+                    VerticalAlignment="Top"
+                    CornerRadius="16"
+                    BorderBrush="#688A70BC"
+                    BorderThickness="1"
+                    SnapsToDevicePixels="True">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#DC3B2D5A" Offset="0"/>
+                        <GradientStop Color="#E4291E3F" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+
                 <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
+                    <!-- Bottom Expressive Organic Wave (Liquid Lavender Ripple) -->
+                    <Viewbox Height="28" VerticalAlignment="Bottom" Stretch="Fill" IsHitTestVisible="False">
+                        <Canvas Width="100" Height="28">
+                            <!-- Translucent Gradient Wave Body -->
+                            <Path Data="M 0,16 C 12,18 20,21 32,21 C 48,21 62,11 76,8 C 86,6 94,9 100,12 L 100,16 C 100,25 93,28 84,28 L 16,28 C 7,28 0,25 0,16 Z">
+                                <Path.Fill>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Color="#559B76D9" Offset="0.0"/>
+                                        <GradientStop Color="#189B76D9" Offset="1.0"/>
+                                    </LinearGradientBrush>
+                                </Path.Fill>
+                            </Path>
 
-                    <!-- Icon & Header -->
-                    <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Center">
-                        <Path Width="13" Height="13" Margin="0,0,5,0"
-                              Data="M2,2 H14 V14 H2 Z M5,5 H11 V11 H5 Z M0,5 H2 M0,8 H2 M0,11 H2 M14,5 H16 M14,8 H16 M14,11 H16 M5,0 V2 M8,0 V2 M11,0 V2 M5,14 V16 M8,14 V16 M11,14 V16"
-                              Stroke="#C084FC" StrokeThickness="1.2" Stretch="Uniform"
-                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        <TextBlock Text="CPU" FontSize="11" FontWeight="Bold" Foreground="#E9D5FF"/>
-                    </StackPanel>
+                            <!-- Glowing Wave Crest Surface Line -->
+                            <Path Data="M 0,16 C 12,18 20,21 32,21 C 48,21 62,11 76,8 C 86,6 94,9 100,12"
+                                  Stroke="#C49B76D9"
+                                  StrokeThickness="1.5"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"/>
+                        </Canvas>
+                    </Viewbox>
 
-                    <!-- Primary Metric -->
-                    <TextBlock Grid.Row="1" x:Name="TxtCpuUsage"
-                               Text="0%"
-                               FontSize="20"
-                               FontWeight="Bold"
-                               Foreground="#FFFFFF"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"/>
+                    <!-- Card Body -->
+                    <Grid Margin="9,7,8,7">
+                        <Grid.RowDefinitions>
+                            <!-- Top: Icon + Label -->
+                            <RowDefinition Height="Auto"/>
+                            <!-- Primary Metric -->
+                            <RowDefinition Height="Auto"/>
+                            <!-- Subtext -->
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
 
-                    <!-- Detail / Subtext -->
-                    <TextBlock Grid.Row="2"
-                               Text="Utilization"
-                               FontSize="9.5"
-                               Foreground="#94A3B8"
-                               HorizontalAlignment="Center"/>
-                </Grid>
-            </Border>
-
-            <!-- Card 2: RAM -->
-            <Border Grid.Column="2" Style="{StaticResource MetricCardBorderStyle}">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-
-                    <!-- Icon & Header -->
-                    <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Center">
-                        <Path Width="13" Height="13" Margin="0,0,5,0"
-                              Data="M1,4 H15 V12 H1 Z M4,12 V14 M7,12 V14 M10,12 V14 M13,12 V14 M4,7 H6 V9 H4 Z M8,7 H10 V9 H8 Z M12,7 H14 V9 H12 Z"
-                              Stroke="#C084FC" StrokeThickness="1.2" Stretch="Uniform"
-                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        <TextBlock Text="RAM" FontSize="11" FontWeight="Bold" Foreground="#E9D5FF"/>
-                    </StackPanel>
-
-                    <!-- Primary Metric -->
-                    <TextBlock Grid.Row="1" x:Name="TxtRamPercent"
-                               Text="0%"
-                               FontSize="20"
-                               FontWeight="Bold"
-                               Foreground="#FFFFFF"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"/>
-
-                    <!-- Detail: Used / Total GB -->
-                    <TextBlock Grid.Row="2" x:Name="TxtRamDetails"
-                               Text="0.0 / 0.0 GB"
-                               FontSize="9"
-                               Foreground="#94A3B8"
-                               HorizontalAlignment="Center"/>
-                </Grid>
-            </Border>
-
-            <!-- Card 3: Wi-Fi -->
-            <Border Grid.Column="4" Style="{StaticResource MetricCardBorderStyle}">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-
-                    <!-- Icon & Header -->
-                    <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Center">
-                        <Path Width="13" Height="13" Margin="0,0,5,0"
-                              Data="M1,3 C6,0 10,0 15,3 M3.5,6 C7,3.5 9,3.5 12.5,6 M6,9 C7.5,7.8 8.5,7.8 10,9 M8,12 A0.8,0.8 0 1,1 8,12.01"
-                              Stroke="#C084FC" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform"
-                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        <TextBlock Text="Wi-Fi" FontSize="11" FontWeight="Bold" Foreground="#E9D5FF"/>
-                    </StackPanel>
-
-                    <!-- Speed Metrics: Download & Upload -->
-                    <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,2">
-                            <TextBlock Text="↓ " FontSize="10.5" FontWeight="Bold" Foreground="#34D399"/>
-                            <TextBlock x:Name="TxtWifiDownload" Text="0 B/s" FontSize="11.5" FontWeight="Bold" Foreground="#FFFFFF"/>
+                        <!-- Icon Badge + Title -->
+                        <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Width="22" Height="22" CornerRadius="11"
+                                    Background="#428A70BE"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <!-- Material Symbols Rounded: memory / CPU chip -->
+                                <Viewbox Width="12.5" Height="12.5" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Canvas Width="24" Height="24">
+                                        <Path Data="M15,9 H9 V15 H15 Z M21,11 V9 H19 V5 C19,3.9 18.1,3 17,3 H13 V1 H11 V3 H7 C5.9,3 5,3.9 5,5 V9 H3 V11 H5 V13 H3 V15 H5 V19 C5,20.1 5.9,21 7,21 H11 V23 H13 V21 H17 C18.1,21 19,20.1 19,19 V15 H21 V13 H19 V11 Z M17,19 H7 V5 H17 Z"
+                                              Fill="#E6DEFF"/>
+                                    </Canvas>
+                                </Viewbox>
+                            </Border>
+                            <TextBlock Text="CPU"
+                                       FontFamily="Segoe UI Variable Display, Segoe UI"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="#F5F3F9"
+                                       Margin="6,0,0,0"
+                                       VerticalAlignment="Center"/>
                         </StackPanel>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                            <TextBlock Text="↑ " FontSize="10.5" FontWeight="Bold" Foreground="#60A5FA"/>
-                            <TextBlock x:Name="TxtWifiUpload" Text="0 B/s" FontSize="10" FontWeight="SemiBold" Foreground="#CBD5E1"/>
-                        </StackPanel>
-                    </StackPanel>
+
+                        <!-- Primary Metric Percentage -->
+                        <TextBlock Grid.Row="1"
+                                   x:Name="TxtCpuUsage"
+                                   Text="0%"
+                                   FontFamily="Segoe UI Variable Display, Segoe UI"
+                                   FontSize="18"
+                                   FontWeight="Bold"
+                                   Foreground="#FFFFFF"
+                                   VerticalAlignment="Center"
+                                   Margin="0,3,0,1"/>
+
+                        <!-- Subtitle -->
+                        <TextBlock Grid.Row="2"
+                                   Text="Utilization"
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                   FontSize="9"
+                                   Foreground="#C8C3D8"/>
+                    </Grid>
                 </Grid>
             </Border>
 
-            <!-- Card 4: GPU -->
-            <Border Grid.Column="6" Style="{StaticResource MetricCardBorderStyle}">
+            <!-- Card 2: RAM (Muted Pixel Blue Tonal Surface) -->
+            <Border Grid.Column="1"
+                    Margin="3.5,0,3.5,0"
+                    Height="84"
+                    VerticalAlignment="Top"
+                    CornerRadius="16"
+                    BorderBrush="#685A78A3"
+                    BorderThickness="1"
+                    SnapsToDevicePixels="True">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#DC26344E" Offset="0"/>
+                        <GradientStop Color="#E41A2438" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+
                 <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
+                    <!-- Bottom Expressive Organic Wave (S-Wave Blue Ripple) -->
+                    <Viewbox Height="28" VerticalAlignment="Bottom" Stretch="Fill" IsHitTestVisible="False">
+                        <Canvas Width="100" Height="28">
+                            <!-- Translucent Gradient Wave Body -->
+                            <Path Data="M 0,18 C 10,13 18,9 30,9 C 44,9 54,20 68,20 C 78,20 88,14 100,11 L 100,16 C 100,25 93,28 84,28 L 16,28 C 7,28 0,25 0,16 Z">
+                                <Path.Fill>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Color="#555DA9EC" Offset="0.0"/>
+                                        <GradientStop Color="#185DA9EC" Offset="1.0"/>
+                                    </LinearGradientBrush>
+                                </Path.Fill>
+                            </Path>
 
-                    <!-- Icon & Header -->
-                    <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Center">
-                        <Path Width="13" Height="13" Margin="0,0,5,0"
-                              Data="M1,3 H15 V12 H1 Z M3,12 V14 M6,12 V14 M9,12 V14 M12,12 V14 M5,6.5 A1.5,1.5 0 1,1 5,6.51 M11,6.5 A1.5,1.5 0 1,1 11,6.51"
-                              Stroke="#C084FC" StrokeThickness="1.2" Stretch="Uniform"
-                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        <TextBlock Text="GPU" FontSize="11" FontWeight="Bold" Foreground="#E9D5FF"/>
-                    </StackPanel>
+                            <!-- Glowing Wave Crest Surface Line -->
+                            <Path Data="M 0,18 C 10,13 18,9 30,9 C 44,9 54,20 68,20 C 78,20 88,14 100,11"
+                                  Stroke="#C05DA9EC"
+                                  StrokeThickness="1.5"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"/>
+                        </Canvas>
+                    </Viewbox>
 
-                    <!-- Primary Metric -->
-                    <TextBlock Grid.Row="1" x:Name="TxtGpuUsage"
-                               Text="0%"
-                               FontSize="20"
-                               FontWeight="Bold"
-                               Foreground="#FFFFFF"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"/>
+                    <!-- Card Body -->
+                    <Grid Margin="9,7,8,7">
+                        <Grid.RowDefinitions>
+                            <!-- Top: Icon + Label -->
+                            <RowDefinition Height="Auto"/>
+                            <!-- Primary Metric -->
+                            <RowDefinition Height="Auto"/>
+                            <!-- Subtext -->
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
 
-                    <!-- Detail / Subtext -->
-                    <TextBlock Grid.Row="2"
-                               Text="Utilization"
-                               FontSize="9.5"
-                               Foreground="#94A3B8"
-                               HorizontalAlignment="Center"/>
+                        <!-- Icon Badge + Title -->
+                        <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Width="22" Height="22" CornerRadius="11"
+                                    Background="#424D7CAE"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <!-- Material Symbols Rounded: memory stick / RAM module -->
+                                <Viewbox Width="12.5" Height="12.5" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Canvas Width="24" Height="24">
+                                        <Path Data="M2,7 C2,5.9 2.9,5 4,5 H20 C21.1,5 22,5.9 22,7 V17 C22,18.1 21.1,19 20,19 H4 C2.9,19 2,18.1 2,17 V7 Z M4,7 V9 H6 V7 H4 Z M8,7 V9 H10 V7 H8 Z M12,7 V9 H14 V7 H12 Z M16,7 V9 H18 V7 H16 Z M4,11 V13 H20 V11 H4 Z M5,15 V17 H7 V15 H5 Z M9,15 V17 H11 V15 H9 Z M13,15 V17 H15 V15 H13 Z M17,15 V17 H19 V15 H17 Z"
+                                              Fill="#DCEBFF"/>
+                                    </Canvas>
+                                </Viewbox>
+                            </Border>
+                            <TextBlock Text="RAM"
+                                       FontFamily="Segoe UI Variable Display, Segoe UI"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="#F5F3F9"
+                                       Margin="6,0,0,0"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+
+                        <!-- Primary Metric Percentage -->
+                        <TextBlock Grid.Row="1"
+                                   x:Name="TxtRamPercent"
+                                   Text="0%"
+                                   FontFamily="Segoe UI Variable Display, Segoe UI"
+                                   FontSize="18"
+                                   FontWeight="Bold"
+                                   Foreground="#FFFFFF"
+                                   VerticalAlignment="Center"
+                                   Margin="0,3,0,1"/>
+
+                        <!-- Subtitle (Used / Total RAM) -->
+                        <TextBlock Grid.Row="2"
+                                   x:Name="TxtRamDetails"
+                                   Text="0.0 / 0.0 GB"
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                   FontSize="9"
+                                   Foreground="#BACBD8"/>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- Card 3: Wi-Fi (Sage Green Tonal Surface) -->
+            <Border Grid.Column="2"
+                    Margin="3.5,0,3.5,0"
+                    Height="84"
+                    VerticalAlignment="Top"
+                    CornerRadius="16"
+                    BorderBrush="#684A7E64"
+                    BorderThickness="1"
+                    SnapsToDevicePixels="True">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#DC213B30" Offset="0"/>
+                        <GradientStop Color="#E4162921" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+
+                <Grid>
+                    <!-- Bottom Expressive Organic Wave (Rolling Sage Green Surge) -->
+                    <Viewbox Height="28" VerticalAlignment="Bottom" Stretch="Fill" IsHitTestVisible="False">
+                        <Canvas Width="100" Height="28">
+                            <!-- Translucent Gradient Wave Body -->
+                            <Path Data="M 0,20 C 18,20 34,9 52,8 C 68,7 76,18 86,18 C 92,18 96,16 100,15 L 100,16 C 100,25 93,28 84,28 L 16,28 C 7,28 0,25 0,16 Z">
+                                <Path.Fill>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Color="#5544B57A" Offset="0.0"/>
+                                        <GradientStop Color="#1844B57A" Offset="1.0"/>
+                                    </LinearGradientBrush>
+                                </Path.Fill>
+                            </Path>
+
+                            <!-- Glowing Wave Crest Surface Line -->
+                            <Path Data="M 0,20 C 18,20 34,9 52,8 C 68,7 76,18 86,18 C 92,18 96,16 100,15"
+                                  Stroke="#C044B57A"
+                                  StrokeThickness="1.5"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"/>
+                        </Canvas>
+                    </Viewbox>
+
+                    <!-- Card Body -->
+                    <Grid Margin="9,7,8,7">
+                        <Grid.RowDefinitions>
+                            <!-- Top: Icon + Label -->
+                            <RowDefinition Height="Auto"/>
+                            <!-- Speeds Container (Download + Upload) -->
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Icon Badge + Title -->
+                        <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Width="22" Height="22" CornerRadius="11"
+                                    Background="#423E8E64"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <!-- Material Symbols Rounded: wifi -->
+                                <Viewbox Width="12.5" Height="12.5" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Canvas Width="24" Height="24">
+                                        <Path Data="M12,3 C7.3,3 3,4.9 0,8 L12,22.5 L24,8 C21,4.9 16.7,3 12,3 Z M12,6 C15.5,6 18.7,7.3 21.1,9.6 L12,20.6 L2.9,9.6 C5.3,7.3 8.5,6 12,6 Z"
+                                              Fill="#D8F6E4"/>
+                                    </Canvas>
+                                </Viewbox>
+                            </Border>
+                            <TextBlock Text="Wi-Fi"
+                                       FontFamily="Segoe UI Variable Display, Segoe UI"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="#F5F3F9"
+                                       Margin="6,0,0,0"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+
+                        <!-- Network Speeds (Stacked Download & Upload) -->
+                        <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="0,3,0,0">
+                            <!-- Download Speed Row -->
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,2">
+                                <TextBlock Text="↓"
+                                           FontFamily="Segoe UI Variable Display, Segoe UI"
+                                           FontSize="11"
+                                           FontWeight="Bold"
+                                           Foreground="#34D399"
+                                           Margin="0,0,4,0"/>
+                                <TextBlock x:Name="TxtWifiDownload"
+                                           Text="0 B/s"
+                                           FontFamily="Segoe UI Variable Display, Segoe UI"
+                                           FontSize="10.5"
+                                           FontWeight="Bold"
+                                           Foreground="#FFFFFF"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+
+                            <!-- Upload Speed Row -->
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="↑"
+                                           FontFamily="Segoe UI Variable Display, Segoe UI"
+                                           FontSize="11"
+                                           FontWeight="Bold"
+                                           Foreground="#60A5FA"
+                                           Margin="0,0,4,0"/>
+                                <TextBlock x:Name="TxtWifiUpload"
+                                           Text="0 B/s"
+                                           FontFamily="Segoe UI Variable Display, Segoe UI"
+                                           FontSize="10.5"
+                                           FontWeight="Bold"
+                                           Foreground="#FFFFFF"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- Card 4: GPU (Warm Amber Tonal Surface) -->
+            <Border Grid.Column="3"
+                    Margin="3.5,0,0,0"
+                    Height="84"
+                    VerticalAlignment="Top"
+                    CornerRadius="16"
+                    BorderBrush="#688A6E3B"
+                    BorderThickness="1"
+                    SnapsToDevicePixels="True">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#DC3E3120" Offset="0"/>
+                        <GradientStop Color="#E42A2114" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+
+                <Grid>
+                    <!-- Bottom Expressive Organic Wave (Warm Amber Ripple) -->
+                    <Viewbox Height="28" VerticalAlignment="Bottom" Stretch="Fill" IsHitTestVisible="False">
+                        <Canvas Width="100" Height="28">
+                            <!-- Translucent Gradient Wave Body -->
+                            <Path Data="M 0,19 C 12,21 20,22 30,22 C 48,22 64,10 78,8 C 88,6 95,9 100,11 L 100,16 C 100,25 93,28 84,28 L 16,28 C 7,28 0,25 0,16 Z">
+                                <Path.Fill>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Color="#55D99745" Offset="0.0"/>
+                                        <GradientStop Color="#18D99745" Offset="1.0"/>
+                                    </LinearGradientBrush>
+                                </Path.Fill>
+                            </Path>
+
+                            <!-- Glowing Wave Crest Surface Line -->
+                            <Path Data="M 0,19 C 12,21 20,22 30,22 C 48,22 64,10 78,8 C 88,6 95,9 100,11"
+                                  Stroke="#C0D99745"
+                                  StrokeThickness="1.5"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"/>
+                        </Canvas>
+                    </Viewbox>
+
+                    <!-- Card Body -->
+                    <Grid Margin="9,7,8,7">
+                        <Grid.RowDefinitions>
+                            <!-- Top: Icon + Label -->
+                            <RowDefinition Height="Auto"/>
+                            <!-- Primary Metric -->
+                            <RowDefinition Height="Auto"/>
+                            <!-- Subtext -->
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Icon Badge + Title -->
+                        <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Width="22" Height="22" CornerRadius="11"
+                                    Background="#428E6F30"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <!-- Material Symbols Rounded: desktop_windows / GPU display -->
+                                <Viewbox Width="12.5" Height="12.5" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Canvas Width="24" Height="24">
+                                        <Path Data="M21,2 H3 C1.9,2 1,2.9 1,4 V16 C1,17.1 1.9,18 3,18 H10 V20 H8 V22 H16 V20 H14 V18 H21 C22.1,18 23,17.1 23,16 V4 C23,2.9 22.1,2 21,2 Z M21,16 H3 V4 H21 V16 Z"
+                                              Fill="#FFEACC"/>
+                                    </Canvas>
+                                </Viewbox>
+                            </Border>
+                            <TextBlock Text="GPU"
+                                       FontFamily="Segoe UI Variable Display, Segoe UI"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="#F5F3F9"
+                                       Margin="6,0,0,0"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+
+                        <!-- Primary Metric Percentage -->
+                        <TextBlock Grid.Row="1"
+                                   x:Name="TxtGpuUsage"
+                                   Text="0%"
+                                   FontFamily="Segoe UI Variable Display, Segoe UI"
+                                   FontSize="18"
+                                   FontWeight="Bold"
+                                   Foreground="#FFFFFF"
+                                   VerticalAlignment="Center"
+                                   Margin="0,3,0,1"/>
+
+                        <!-- Subtitle -->
+                        <TextBlock Grid.Row="2"
+                                   Text="Utilization"
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                   FontSize="9"
+                                   Foreground="#D8CAB5"/>
+                    </Grid>
                 </Grid>
             </Border>
         </Grid>
     </Grid>
 </UserControl>
-

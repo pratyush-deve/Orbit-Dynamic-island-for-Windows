@@ -41,10 +41,14 @@ public partial class App : Application
         if (!singleInstanceService.IsFirstInstance)
         {
             OrbitLogger.Info(LogCategory, "Secondary launch detected. Signaling running instance and terminating.");
-            singleInstanceService.NotifyExistingInstance("TOGGLE");
-            singleInstanceService.Dispose();
-            Shutdown(0);
-            return;
+            bool notified = singleInstanceService.NotifyExistingInstance("TOGGLE");
+            if (notified)
+            {
+                singleInstanceService.Dispose();
+                Shutdown(0);
+                return;
+            }
+            OrbitLogger.Warn(LogCategory, "Existing instance did not respond to IPC signal (stale mutex). Proceeding as primary instance.");
         }
 
         // 4. Check for automatic startup mode and apply 10-second asynchronous startup delay

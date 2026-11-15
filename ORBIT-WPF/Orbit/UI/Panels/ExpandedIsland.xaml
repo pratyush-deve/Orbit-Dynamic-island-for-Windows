@@ -9,6 +9,110 @@
              mc:Ignorable="d" 
              d:DesignHeight="240" d:DesignWidth="440">
 
+    <UserControl.Resources>
+        <!-- Card 1: DEV (Soft Lavender - Material 3) -->
+        <LinearGradientBrush x:Key="CardDev.Bg.Normal" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#DC3A2C58" Offset="0"/>
+            <GradientStop Color="#E42A1F42" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="CardDev.Bg.Hover" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#E647376A" Offset="0"/>
+            <GradientStop Color="#EE352852" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="CardDev.Bg.Pressed" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#D42F2348" Offset="0"/>
+            <GradientStop Color="#DC221936" Offset="1"/>
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="CardDev.Border.Normal" Color="#68866CBA"/>
+        <SolidColorBrush x:Key="CardDev.Border.Hover" Color="#9AA88EDA"/>
+        <SolidColorBrush x:Key="CardDev.Border.Pressed" Color="#B8BA9FE8"/>
+
+        <!-- Card 2: APPS (Pixel Blue - Material 3) -->
+        <LinearGradientBrush x:Key="CardApps.Bg.Normal" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#DC24364E" Offset="0"/>
+            <GradientStop Color="#E41B293C" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="CardApps.Bg.Hover" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#E62E4462" Offset="0"/>
+            <GradientStop Color="#EE22344C" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="CardApps.Bg.Pressed" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#D41D2C40" Offset="0"/>
+            <GradientStop Color="#DC152030" Offset="1"/>
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="CardApps.Border.Normal" Color="#68527FA8"/>
+        <SolidColorBrush x:Key="CardApps.Border.Hover" Color="#9A6E9FCA"/>
+        <SolidColorBrush x:Key="CardApps.Border.Pressed" Color="#B885B4DD"/>
+
+        <!-- Card 3: AI (Sage Green - Material 3) -->
+        <LinearGradientBrush x:Key="CardAi.Bg.Normal" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#DC213A2F" Offset="0"/>
+            <GradientStop Color="#E4182C23" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="CardAi.Bg.Hover" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#E62A493B" Offset="0"/>
+            <GradientStop Color="#EE1F372C" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="CardAi.Bg.Pressed" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#D41A2F26" Offset="0"/>
+            <GradientStop Color="#DC13231C" Offset="1"/>
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="CardAi.Border.Normal" Color="#68488566"/>
+        <SolidColorBrush x:Key="CardAi.Border.Hover" Color="#9A62A482"/>
+        <SolidColorBrush x:Key="CardAi.Border.Pressed" Color="#B878B897"/>
+
+        <!-- Card 4: CTRL (Warm Amber - Material 3) -->
+        <LinearGradientBrush x:Key="CardCtrl.Bg.Normal" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#DC443620" Offset="0"/>
+            <GradientStop Color="#E4332817" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="CardCtrl.Bg.Hover" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#E6544328" Offset="0"/>
+            <GradientStop Color="#EE40321D" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="CardCtrl.Bg.Pressed" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#D4382C19" Offset="0"/>
+            <GradientStop Color="#DC292012" Offset="1"/>
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="CardCtrl.Border.Normal" Color="#68967843"/>
+        <SolidColorBrush x:Key="CardCtrl.Border.Hover" Color="#9AB59458"/>
+        <SolidColorBrush x:Key="CardCtrl.Border.Pressed" Color="#B8C7A66B"/>
+
+        <!-- Card 5: SOCIAL (Muted Rose - Material 3) -->
+        <LinearGradientBrush x:Key="CardSocial.Bg.Normal" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#DC452832" Offset="0"/>
+            <GradientStop Color="#E4341E26" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="CardSocial.Bg.Hover" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#E655323E" Offset="0"/>
+            <GradientStop Color="#EE412630" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="CardSocial.Bg.Pressed" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#D4382028" Offset="0"/>
+            <GradientStop Color="#DC2A171E" Offset="1"/>
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="CardSocial.Border.Normal" Color="#68965466"/>
+        <SolidColorBrush x:Key="CardSocial.Border.Hover" Color="#9AB56D80"/>
+        <SolidColorBrush x:Key="CardSocial.Border.Pressed" Color="#B8C78093"/>
+
+        <!-- Card 6: WORK (Periwinkle Blue - Material 3) -->
+        <LinearGradientBrush x:Key="CardWork.Bg.Normal" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#DC27304E" Offset="0"/>
+            <GradientStop Color="#E41D243C" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="CardWork.Bg.Hover" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#E6313C60" Offset="0"/>
+            <GradientStop Color="#EE252E4B" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="CardWork.Bg.Pressed" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#D4202740" Offset="0"/>
+            <GradientStop Color="#DC171C30" Offset="1"/>
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="CardWork.Border.Normal" Color="#685868A3"/>
+        <SolidColorBrush x:Key="CardWork.Border.Hover" Color="#9A7485C2"/>
+        <SolidColorBrush x:Key="CardWork.Border.Pressed" Color="#B8899AD4"/>
+    </UserControl.Resources>
+
     <Grid x:Name="RootIsland">
         <!-- Dynamic Island Notch Frame (Managed seamlessly by MainWindow unified contour) -->
         <Path x:Name="IslandFramePath"
@@ -57,58 +161,61 @@
                         Orientation="Horizontal"
                         HorizontalAlignment="Left"
                         VerticalAlignment="Center">
-                <!-- Top-Left Task Manager Shortcut Button -->
+                <!-- Top-Left Task Manager Shortcut Button (Material 3 Tonal Pill) -->
                 <Button x:Name="BtnTaskManager"
-                        Width="26"
-                        Height="22"
-                        Margin="6,0,0,0"
+                        Width="30"
+                        Height="23"
+                        Margin="4,0,0,0"
                         Cursor="Hand"
                         ToolTip="System Monitor"
                         Click="OnTaskManagerClicked">
                     <Button.Template>
                         <ControlTemplate TargetType="Button">
                             <Border x:Name="BtnBorder"
-                                    Background="#221C30"
-                                    BorderBrush="#3D295F"
+                                    Background="#CC352E4A"
+                                    BorderBrush="#587E73A4"
                                     BorderThickness="1"
-                                    CornerRadius="6"
+                                    CornerRadius="10"
                                     RenderTransformOrigin="0.5,0.5">
                                 <Border.RenderTransform>
                                     <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
                                 </Border.RenderTransform>
 
-                                <!-- Activity / Performance Pulse Line Icon -->
-                                <Path x:Name="GlyphActivity"
-                                      Data="M1,6 L4,6 L6.5,2 L9,10 L11.5,3.5 L13.5,6.5 L16,6"
-                                      Stroke="{DynamicResource Brush.Text.Muted}"
-                                      StrokeThickness="1.4"
-                                      StrokeStartLineCap="Round"
-                                      StrokeEndLineCap="Round"
-                                      StrokeLineJoin="Round"
-                                      HorizontalAlignment="Center"
-                                      VerticalAlignment="Center"/>
+                                <!-- Material Symbols Rounded Waveform / Vital Signs Icon -->
+                                <Viewbox Width="15" Height="15" Stretch="Uniform"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Canvas Width="24" Height="24">
+                                        <Path x:Name="GlyphActivity"
+                                              Data="M2,12 L5.5,12 L8.2,5.5 L11.8,18.5 L15.2,8.5 L17.8,12 L22,12"
+                                              Stroke="#EDEAF6"
+                                              StrokeThickness="2.0"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round"
+                                              StrokeLineJoin="Round"/>
+                                    </Canvas>
+                                </Viewbox>
                             </Border>
 
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="BtnBorder" Property="Background" Value="#352458"/>
-                                    <Setter TargetName="BtnBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
-                                    <Setter TargetName="GlyphActivity" Property="Stroke" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
+                                    <Setter TargetName="BtnBorder" Property="Background" Value="#E0463D62"/>
+                                    <Setter TargetName="BtnBorder" Property="BorderBrush" Value="#8AA69AD8"/>
+                                    <Setter TargetName="GlyphActivity" Property="Stroke" Value="#FFFFFF"/>
                                     <Setter TargetName="BtnBorder" Property="Effect">
                                         <Setter.Value>
-                                            <DropShadowEffect Color="#C084FC"
+                                            <DropShadowEffect Color="#7A6FA8"
                                                               BlurRadius="8"
                                                               ShadowDepth="0"
-                                                              Opacity="0.6"/>
+                                                              Opacity="0.25"/>
                                         </Setter.Value>
                                     </Setter>
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="BtnBorder" Property="Background" Value="#1C1032"/>
-                                    <Setter TargetName="BtnBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent.PurpleGlow}"/>
+                                    <Setter TargetName="BtnBorder" Property="Background" Value="#B829233B"/>
+                                    <Setter TargetName="BtnBorder" Property="BorderBrush" Value="#A6B8ACE8"/>
                                     <Setter TargetName="BtnBorder" Property="RenderTransform">
                                         <Setter.Value>
-                                            <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
+                                            <ScaleTransform ScaleX="0.95" ScaleY="0.95"/>
                                         </Setter.Value>
                                     </Setter>
                                 </Trigger>
@@ -117,60 +224,60 @@
                     </Button.Template>
                 </Button>
 
-                <!-- Top-Left File Explorer Shortcut Button -->
+                <!-- Top-Left File Explorer Shortcut Button (Material 3 Tonal Pill) -->
                 <Button x:Name="BtnFileExplorer"
-                        Width="26"
-                        Height="22"
+                        Width="30"
+                        Height="23"
                         Margin="6,0,0,0"
                         Cursor="Hand"
                         Click="OnFileExplorerClicked">
                     <Button.Template>
                         <ControlTemplate TargetType="Button">
                             <Border x:Name="BtnBorder"
-                                    Background="#221C30"
-                                    BorderBrush="#3D295F"
+                                    Background="#CC352E4A"
+                                    BorderBrush="#587E73A4"
                                     BorderThickness="1"
-                                    CornerRadius="6"
+                                    CornerRadius="10"
                                     RenderTransformOrigin="0.5,0.5">
                                 <Border.RenderTransform>
                                     <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
                                 </Border.RenderTransform>
 
-                                <!-- Minimal Folder / File Explorer Icon -->
-                                <Path x:Name="GlyphFolder"
-                                      Data="M2,13 L2,4.5 C2,3.7 2.7,3 3.5,3 L5.8,3 C6.4,3 7,3.3 7.4,3.8 L8.4,5 L12.5,5 C13.3,5 14,5.7 14,6.5 L14,13 C14,13.8 13.3,14.5 12.5,14.5 L3.5,14.5 C2.7,14.5 2,13.8 2,13 Z"
-                                      Width="13"
-                                      Height="11"
-                                      Stretch="Uniform"
-                                      Stroke="{DynamicResource Brush.Text.Muted}"
-                                      StrokeThickness="1.3"
-                                      StrokeStartLineCap="Round"
-                                      StrokeEndLineCap="Round"
-                                      StrokeLineJoin="Round"
-                                      HorizontalAlignment="Center"
-                                      VerticalAlignment="Center"/>
+                                <!-- Material Symbols Rounded Folder Icon -->
+                                <Viewbox Width="14" Height="14" Stretch="Uniform"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Canvas Width="24" Height="24">
+                                        <Path x:Name="GlyphFolder"
+                                              Data="M4,20 C2.9,20 2,19.1 2,18 L2,6 C2,4.9 2.9,4 4,4 L9.2,4 C9.7,4 10.2,4.2 10.6,4.6 L12.6,6.6 L20,6.6 C21.1,6.6 22,7.5 22,8.6 L22,18 C22,19.1 21.1,20 20,20 L4,20 Z"
+                                              Stroke="#EDEAF6"
+                                              StrokeThickness="2.0"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round"
+                                              StrokeLineJoin="Round"/>
+                                    </Canvas>
+                                </Viewbox>
                             </Border>
 
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="BtnBorder" Property="Background" Value="#352458"/>
-                                    <Setter TargetName="BtnBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
-                                    <Setter TargetName="GlyphFolder" Property="Stroke" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
+                                    <Setter TargetName="BtnBorder" Property="Background" Value="#E0463D62"/>
+                                    <Setter TargetName="BtnBorder" Property="BorderBrush" Value="#8AA69AD8"/>
+                                    <Setter TargetName="GlyphFolder" Property="Stroke" Value="#FFFFFF"/>
                                     <Setter TargetName="BtnBorder" Property="Effect">
                                         <Setter.Value>
-                                            <DropShadowEffect Color="#C084FC"
+                                            <DropShadowEffect Color="#7A6FA8"
                                                               BlurRadius="8"
                                                               ShadowDepth="0"
-                                                              Opacity="0.6"/>
+                                                              Opacity="0.25"/>
                                         </Setter.Value>
                                     </Setter>
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="BtnBorder" Property="Background" Value="#1C1032"/>
-                                    <Setter TargetName="BtnBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent.PurpleGlow}"/>
+                                    <Setter TargetName="BtnBorder" Property="Background" Value="#B829233B"/>
+                                    <Setter TargetName="BtnBorder" Property="BorderBrush" Value="#A6B8ACE8"/>
                                     <Setter TargetName="BtnBorder" Property="RenderTransform">
                                         <Setter.Value>
-                                            <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
+                                            <ScaleTransform ScaleX="0.95" ScaleY="0.95"/>
                                         </Setter.Value>
                                     </Setter>
                                 </Trigger>
@@ -188,23 +295,23 @@
                                   Margin="0,-2,0,0"
                                   Visibility="Collapsed"/>
 
-                <!-- Top-Right Tiny Text Hide Button (Hides to system tray) -->
+                <!-- Top-Right Material 3 Tonal Hide Button (Hides to system tray) -->
                 <Button x:Name="BtnHidePanel"
                         Grid.Row="0"
                         HorizontalAlignment="Right"
                         VerticalAlignment="Center"
-                        Height="22"
-                        Margin="0,0,6,0"
+                        Height="23"
+                        Margin="0,0,4,0"
                         Cursor="Hand"
                         Click="OnHideButtonClicked">
                     <Button.Template>
                         <ControlTemplate TargetType="Button">
                             <Border x:Name="BtnBorder"
-                                    Background="#221C30"
-                                    BorderBrush="#3D295F"
+                                    Background="#CC352F4B"
+                                    BorderBrush="#587E73A4"
                                     BorderThickness="1"
-                                    CornerRadius="6"
-                                    Padding="8,2"
+                                    CornerRadius="11.5"
+                                    Padding="12,2"
                                     RenderTransformOrigin="0.5,0.5">
                                 <Border.RenderTransform>
                                     <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
@@ -212,34 +319,34 @@
 
                                 <TextBlock x:Name="BtnText"
                                            Text="Hide"
-                                           FontFamily="{DynamicResource Font.Main}"
+                                           FontFamily="Segoe UI Variable Text, Segoe UI"
                                            FontSize="10"
                                            FontWeight="SemiBold"
-                                           Foreground="{DynamicResource Brush.Text.Muted}"
+                                           Foreground="#EDEAF6"
                                            VerticalAlignment="Center"
                                            HorizontalAlignment="Center"/>
                             </Border>
 
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="BtnBorder" Property="Background" Value="#352458"/>
-                                    <Setter TargetName="BtnBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
-                                    <Setter TargetName="BtnText" Property="Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
+                                    <Setter TargetName="BtnBorder" Property="Background" Value="#E0463D62"/>
+                                    <Setter TargetName="BtnBorder" Property="BorderBrush" Value="#8AA69AD8"/>
+                                    <Setter TargetName="BtnText" Property="Foreground" Value="#FFFFFF"/>
                                     <Setter TargetName="BtnBorder" Property="Effect">
                                         <Setter.Value>
-                                            <DropShadowEffect Color="#C084FC"
+                                            <DropShadowEffect Color="#7A6FA8"
                                                               BlurRadius="8"
                                                               ShadowDepth="0"
-                                                              Opacity="0.6"/>
+                                                              Opacity="0.25"/>
                                         </Setter.Value>
                                     </Setter>
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="BtnBorder" Property="Background" Value="#1C1032"/>
-                                    <Setter TargetName="BtnBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent.PurpleGlow}"/>
+                                    <Setter TargetName="BtnBorder" Property="Background" Value="#B829233B"/>
+                                    <Setter TargetName="BtnBorder" Property="BorderBrush" Value="#A6B8ACE8"/>
                                     <Setter TargetName="BtnBorder" Property="RenderTransform">
                                         <Setter.Value>
-                                            <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
+                                            <ScaleTransform ScaleX="0.95" ScaleY="0.95"/>
                                         </Setter.Value>
                                     </Setter>
                                 </Trigger>
@@ -271,37 +378,37 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <!-- Header Section: Centered ORBIT Branding & Right-Aligned NOTES Card -->
+                        <!-- Header Section: Centered ORBIT Branding & Right-Aligned Notes Pill -->
                         <Grid Grid.Row="0" HorizontalAlignment="Stretch" Margin="0,0,0,6">
-                            <!-- Center: ORBIT in clean, compact typography -->
+                            <!-- Center: ORBIT in clean, Material 3 typography -->
                             <TextBlock Text="ORBIT"
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Center"
-                                       FontFamily="{DynamicResource Font.Main}"
-                                       FontSize="12"
+                                       FontFamily="Segoe UI Variable Display, Segoe UI"
+                                       FontSize="12.5"
                                        FontWeight="Bold"
-                                       Foreground="{DynamicResource Brush.Text.Primary}">
+                                       Foreground="#F6F4FC">
                                 <TextBlock.Effect>
-                                    <DropShadowEffect BlurRadius="10" Color="{DynamicResource Color.Accent.PurpleLight}" Opacity="0.45" ShadowDepth="0"/>
+                                    <DropShadowEffect BlurRadius="8" Color="#7A6FA8" Opacity="0.18" ShadowDepth="0"/>
                                 </TextBlock.Effect>
                             </TextBlock>
 
-                            <!-- Right: Compact NOTES Card -->
+                            <!-- Right: Material 3 Tonal Notes Pill -->
                             <Button x:Name="BtnNotesCard"
                                     HorizontalAlignment="Right"
                                     VerticalAlignment="Center"
-                                    Height="26"
+                                    Height="25"
                                     Margin="0,0,4,0"
                                     Cursor="Hand"
                                     Click="OnNotesButtonClicked">
                                 <Button.Template>
                                     <ControlTemplate TargetType="Button">
                                         <Border x:Name="NotesCardBorder"
-                                                Background="#1E1630"
-                                                BorderBrush="#3D295F"
-                                                BorderThickness="1.2"
-                                                CornerRadius="7"
-                                                Padding="7,3"
+                                                Background="#D8504775"
+                                                BorderBrush="#72968BC6"
+                                                BorderThickness="1"
+                                                CornerRadius="12.5"
+                                                Padding="10,3"
                                                 RenderTransformOrigin="0.5,0.5"
                                                 SnapsToDevicePixels="True">
                                             <Border.RenderTransform>
@@ -309,43 +416,43 @@
                                             </Border.RenderTransform>
 
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
-                                                <!-- Minimal Notebook Icon -->
+                                                <!-- Material Symbols Rounded Description / Notes Icon -->
                                                 <Path x:Name="GlyphNotes"
-                                                      Data="M2.5,2 L10.5,2 C11,2 11.5,2.5 11.5,3 L11.5,13 C11.5,13.5 11,14 10.5,14 L2.5,14 C2,14 1.5,13.5 1.5,13 L1.5,3 C1.5,2.5 2,2 2.5,2 Z M4,5 L9,5 M4,8 L9,8 M4,11 L7,11"
-                                                      Width="10"
-                                                      Height="10"
+                                                      Data="M4.5,2 H11.5 C12.6,2 13.5,2.9 13.5,4 V14 C13.5,15.1 12.6,16 11.5,16 H4.5 C3.4,16 2.5,15.1 2.5,14 V4 C2.5,2.9 3.4,2 4.5,2 Z M5,6 H11 M5,9 H11 M5,12 H8.5"
+                                                      Width="11"
+                                                      Height="11"
                                                       Stretch="Uniform"
-                                                      Stroke="{DynamicResource Brush.Text.Muted}"
-                                                      StrokeThickness="1.3"
+                                                      Stroke="#F2EFFC"
+                                                      StrokeThickness="1.35"
                                                       StrokeStartLineCap="Round"
                                                       StrokeEndLineCap="Round"
                                                       StrokeLineJoin="Round"
                                                       VerticalAlignment="Center"
                                                       Margin="0,0,5,0"/>
 
-                                                <!-- NOTES Label -->
+                                                <!-- Notes Label -->
                                                 <TextBlock x:Name="TxtNotesLabel"
-                                                           Text="NOTES"
-                                                           FontFamily="{DynamicResource Font.Main}"
-                                                           FontSize="9.5"
-                                                           FontWeight="Bold"
-                                                           Foreground="{DynamicResource Brush.Text.Primary}"
+                                                           Text="Notes"
+                                                           FontFamily="Segoe UI Variable Text, Segoe UI"
+                                                           FontSize="10"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="#F6F4FC"
                                                            VerticalAlignment="Center"/>
                                             </StackPanel>
                                         </Border>
 
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="NotesCardBorder" Property="Background" Value="#2E204A"/>
-                                                <Setter TargetName="NotesCardBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
-                                                <Setter TargetName="GlyphNotes" Property="Stroke" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
-                                                <Setter TargetName="TxtNotesLabel" Property="Foreground" Value="{DynamicResource Brush.Accent.PurpleLight}"/>
+                                                <Setter TargetName="NotesCardBorder" Property="Background" Value="#EA62588C"/>
+                                                <Setter TargetName="NotesCardBorder" Property="BorderBrush" Value="#9BB4A9E0"/>
+                                                <Setter TargetName="GlyphNotes" Property="Stroke" Value="#FFFFFF"/>
+                                                <Setter TargetName="TxtNotesLabel" Property="Foreground" Value="#FFFFFF"/>
                                                 <Setter TargetName="NotesCardBorder" Property="Effect">
                                                     <Setter.Value>
-                                                        <DropShadowEffect Color="#C084FC"
+                                                        <DropShadowEffect Color="#8A7FB8"
                                                                           BlurRadius="8"
                                                                           ShadowDepth="0"
-                                                                          Opacity="0.6"/>
+                                                                          Opacity="0.28"/>
                                                     </Setter.Value>
                                                 </Setter>
                                                 <Setter TargetName="NotesCardBorder" Property="RenderTransform">
@@ -355,8 +462,8 @@
                                                 </Setter>
                                             </Trigger>
                                             <Trigger Property="IsPressed" Value="True">
-                                                <Setter TargetName="NotesCardBorder" Property="Background" Value="#171026"/>
-                                                <Setter TargetName="NotesCardBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent.PurpleGlow}"/>
+                                                <Setter TargetName="NotesCardBorder" Property="Background" Value="#C8413961"/>
+                                                <Setter TargetName="NotesCardBorder" Property="BorderBrush" Value="#C4C5BBE8"/>
                                                 <Setter TargetName="NotesCardBorder" Property="RenderTransform">
                                                     <Setter.Value>
                                                         <ScaleTransform ScaleX="0.96" ScaleY="0.96"/>
@@ -386,256 +493,285 @@
                                       ScrollChanged="OnHomeCardsScrollChanged"
                                       PreviewMouseWheel="OnHomeCardsScrollViewerPreviewMouseWheel">
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,2,0,2">
-                                <!-- Card 1: Dev Mode -->
+                                <!-- Card 1: Dev Mode (Soft Lavender) -->
                                 <components:NavigationCard x:Name="CardDevMode"
                                                            Width="68"
                                                            Height="78"
                                                            Margin="0,0,6,0"
                                                            CardBadge="DEV"
                                                            CardLabel="Dev Mode"
+                                                           NormalBackground="{StaticResource CardDev.Bg.Normal}"
+                                                           HoverBackground="{StaticResource CardDev.Bg.Hover}"
+                                                           PressedBackground="{StaticResource CardDev.Bg.Pressed}"
+                                                           NormalBorderBrush="{StaticResource CardDev.Border.Normal}"
+                                                           HoverBorderBrush="{StaticResource CardDev.Border.Hover}"
+                                                           PressedBorderBrush="{StaticResource CardDev.Border.Pressed}"
+                                                           GlowColor="#866CBA"
                                                            Click="OnCardDevModeClicked">
-                                    <Border Background="#23173B"
-                                            BorderBrush="#532692"
-                                            BorderThickness="1"
-                                            CornerRadius="7"
-                                            Padding="7,3"
-                                            VerticalAlignment="Center"
-                                            HorizontalAlignment="Center">
-                                        <TextBlock Text="&lt;/&gt;"
-                                                   FontFamily="{DynamicResource Font.Mono}"
-                                                   FontSize="12"
-                                                   FontWeight="Bold"
-                                                   Foreground="#C084FC"
-                                                   VerticalAlignment="Center"
-                                                   HorizontalAlignment="Center"/>
-                                    </Border>
+                                    <Grid Width="34" Height="28" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                        <!-- Soft Lavender Organic Pebble Container -->
+                                        <Path Data="M 17.5,1.2 C 26.8,1.0 33.2,6.2 32.8,14.2 C 32.4,22.0 25.8,27.0 16.5,26.8 C 7.2,26.6 1.0,21.6 1.2,13.8 C 1.4,6.4 8.2,1.4 17.5,1.2 Z"
+                                              Fill="#8062B5"/>
+                                        <!-- Material Symbols Rounded code (</>) Icon -->
+                                        <Viewbox Width="18" Height="18" Stretch="Uniform"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Canvas Width="24" Height="24">
+                                                <Path Data="M8.6,16.4 L4.2,12 L8.6,7.6 M10.4,18 L13.6,6 M15.4,16.4 L19.8,12 L15.4,7.6"
+                                                      Stroke="#F5F0FF"
+                                                      StrokeThickness="2.1"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"
+                                                      StrokeLineJoin="Round"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                    </Grid>
                                 </components:NavigationCard>
 
-                                <!-- Card 2: Active Apps -->
+                                <!-- Card 2: Active Apps (Pixel Blue) -->
                                 <components:NavigationCard x:Name="CardActiveApps"
                                                            Width="68"
                                                            Height="78"
                                                            Margin="0,0,6,0"
                                                            CardBadge="APPS"
                                                            CardLabel="Active Apps"
+                                                           NormalBackground="{StaticResource CardApps.Bg.Normal}"
+                                                           HoverBackground="{StaticResource CardApps.Bg.Hover}"
+                                                           PressedBackground="{StaticResource CardApps.Bg.Pressed}"
+                                                           NormalBorderBrush="{StaticResource CardApps.Border.Normal}"
+                                                           HoverBorderBrush="{StaticResource CardApps.Border.Hover}"
+                                                           PressedBorderBrush="{StaticResource CardApps.Border.Pressed}"
+                                                           GlowColor="#527FA8"
                                                            Click="OnCardActiveAppsClicked">
-                                    <Grid Width="28" Height="24" VerticalAlignment="Center" HorizontalAlignment="Center">
-                                        <!-- Back Application Window Layer -->
-                                        <Border Width="20" Height="15"
-                                                CornerRadius="3"
-                                                Background="#1A142B"
-                                                BorderBrush="#4C2882"
-                                                BorderThickness="1"
-                                                HorizontalAlignment="Right"
-                                                VerticalAlignment="Top"/>
-
-                                        <!-- Front Application Window Layer -->
-                                        <Border Width="22" Height="17"
-                                                CornerRadius="4"
-                                                Background="#291C44"
-                                                BorderBrush="#A855F7"
-                                                BorderThickness="1.2"
-                                                HorizontalAlignment="Left"
-                                                VerticalAlignment="Bottom">
-                                            <Grid Margin="3,2">
-                                                <Grid.RowDefinitions>
-                                                    <RowDefinition Height="Auto"/>
-                                                    <RowDefinition Height="*"/>
-                                                </Grid.RowDefinitions>
-                                                <!-- Mini Window Titlebar Dots -->
-                                                <StackPanel Orientation="Horizontal" Grid.Row="0">
-                                                    <Ellipse Width="2.5" Height="2.5" Fill="#C084FC" Margin="0,0,1.5,0"/>
-                                                    <Ellipse Width="2.5" Height="2.5" Fill="#A855F7" Margin="0,0,1.5,0"/>
-                                                    <Ellipse Width="2.5" Height="2.5" Fill="#6B21A8"/>
-                                                </StackPanel>
-                                                <!-- Application Content Lines -->
-                                                <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="0,1.5,0,0">
-                                                    <Rectangle Height="1.5" Fill="#6D28D9" RadiusX="0.75" RadiusY="0.75" Margin="0,0,3,1.5"/>
-                                                    <Rectangle Height="1.5" Fill="#4C1D95" RadiusX="0.75" RadiusY="0.75" Margin="0,0,6,0"/>
-                                                </StackPanel>
-                                            </Grid>
-                                        </Border>
+                                    <Grid Width="34" Height="28" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                        <!-- Pixel Blue Organic Pebble Container -->
+                                        <Path Data="M 16.2,1.4 C 25.4,0.8 32.8,5.8 33.0,13.6 C 33.2,21.8 26.2,27.2 17.0,26.8 C 7.6,26.4 1.2,21.4 1.0,14.2 C 0.8,6.6 7.4,2.0 16.2,1.4 Z"
+                                              Fill="#3B6691"/>
+                                        <!-- Material Symbols Rounded Dual Overlapping Windows Icon -->
+                                        <Viewbox Width="18" Height="18" Stretch="Uniform"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Canvas Width="24" Height="24">
+                                                <!-- Back window outline -->
+                                                <Path Data="M9.5,7.5 V5 C9.5,3.9 10.4,3 11.5,3 H19.5 C20.6,3 21.5,3.9 21.5,5 V12.5 C21.5,13.6 20.6,14.5 19.5,14.5 H17"
+                                                      Stroke="#C7E2FF"
+                                                      StrokeThickness="1.75"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"
+                                                      StrokeLineJoin="Round"/>
+                                                <!-- Front window -->
+                                                <Path Data="M4.5,7.5 H15 C16.1,7.5 17,8.4 17,9.5 V18.5 C17,19.6 16.1,20.5 15,20.5 H4.5 C3.4,20.5 2.5,19.6 2.5,18.5 V9.5 C2.5,8.4 3.4,7.5 4.5,7.5 Z"
+                                                      Fill="#3B6691"
+                                                      Stroke="#E6F4FF"
+                                                      StrokeThickness="1.8"
+                                                      StrokeLineJoin="Round"/>
+                                                <!-- Title dots -->
+                                                <Ellipse Canvas.Left="4.4" Canvas.Top="9.6" Width="1.8" Height="1.8" Fill="#E6F4FF"/>
+                                                <Ellipse Canvas.Left="7.1" Canvas.Top="9.6" Width="1.8" Height="1.8" Fill="#E6F4FF"/>
+                                                <Ellipse Canvas.Left="9.8" Canvas.Top="9.6" Width="1.8" Height="1.8" Fill="#E6F4FF"/>
+                                                <!-- Window content lines -->
+                                                <Path Data="M5.2,14.2 H14.0 M5.2,17.2 H11.5"
+                                                      Stroke="#C7E2FF"
+                                                      StrokeThickness="1.5"
+                                                      StrokeStartLineCap="Round"/>
+                                            </Canvas>
+                                        </Viewbox>
                                     </Grid>
                                 </components:NavigationCard>
 
-                                <!-- Card 3: AI Agent -->
+                                <!-- Card 3: AI Agent (Sage Green) -->
                                 <components:NavigationCard x:Name="CardAiAgent"
                                                            Width="68"
                                                            Height="78"
                                                            Margin="0,0,6,0"
                                                            CardBadge="AI"
                                                            CardLabel="AI Agent"
+                                                           NormalBackground="{StaticResource CardAi.Bg.Normal}"
+                                                           HoverBackground="{StaticResource CardAi.Bg.Hover}"
+                                                           PressedBackground="{StaticResource CardAi.Bg.Pressed}"
+                                                           NormalBorderBrush="{StaticResource CardAi.Border.Normal}"
+                                                           HoverBorderBrush="{StaticResource CardAi.Border.Hover}"
+                                                           PressedBorderBrush="{StaticResource CardAi.Border.Pressed}"
+                                                           GlowColor="#488566"
                                                            Click="OnCardAiAgentClicked">
-                                    <Grid Width="28" Height="24" VerticalAlignment="Center" HorizontalAlignment="Center">
-                                        <!-- Primary 4-point AI neural sparkle -->
-                                        <Path Data="M12,1 C12,6.5 14,8.5 20,11 C14,13.5 12,15.5 12,21 C12,15.5 10,13.5 4,11 C10,8.5 12,6.5 12,1 Z"
-                                              HorizontalAlignment="Center"
-                                              VerticalAlignment="Center">
-                                            <Path.Fill>
-                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                    <GradientStop Color="#F3E8FF" Offset="0"/>
-                                                    <GradientStop Color="#A855F7" Offset="0.6"/>
-                                                    <GradientStop Color="#7C3AED" Offset="1"/>
-                                                </LinearGradientBrush>
-                                            </Path.Fill>
-                                            <Path.Effect>
-                                                <DropShadowEffect Color="#C084FC" BlurRadius="6" ShadowDepth="0" Opacity="0.8"/>
-                                            </Path.Effect>
-                                        </Path>
-
-                                        <!-- Secondary micro sparkle (Top-Right) -->
-                                        <Path Data="M22,1 C22,3 22.5,3.5 24.5,5 C22.5,6.5 22,7 22,9 C22,7 21.5,6.5 19.5,5 C21.5,3.5 22,3 22,1 Z"
-                                              Fill="#E9D5FF"
-                                              HorizontalAlignment="Right"
-                                              VerticalAlignment="Top"
-                                              Margin="0,0,1,0"/>
+                                    <Grid Width="34" Height="28" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                        <!-- Sage Green Organic Tilted Pebble Container -->
+                                        <Path Data="M 18.2,1.2 C 27.6,1.6 33.4,7.2 32.6,15.0 C 31.8,22.8 24.6,27.4 15.6,26.8 C 6.6,26.2 1.0,20.4 1.6,12.6 C 2.2,5.0 9.0,0.8 18.2,1.2 Z"
+                                              Fill="#458564"/>
+                                        <!-- Material Symbols Rounded spark 4-point star Icon -->
+                                        <Viewbox Width="18" Height="18" Stretch="Uniform"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Canvas Width="24" Height="24">
+                                                <Path Data="M12,2.2 C12.4,8.2 15.8,11.6 21.8,12 C15.8,12.4 12.4,15.8 12,21.8 C11.6,15.8 8.2,12.4 2.2,12 C8.2,11.6 11.6,8.2 12,2.2 Z"
+                                                      Fill="#ECFFF5"/>
+                                            </Canvas>
+                                        </Viewbox>
                                     </Grid>
                                 </components:NavigationCard>
 
-                                <!-- Card 4: Quick Controls -->
+                                <!-- Card 4: Quick Controls (Warm Amber) -->
                                 <components:NavigationCard x:Name="CardControls"
                                                            Width="68"
                                                            Height="78"
                                                            Margin="0,0,6,0"
                                                            CardBadge="CTRL"
                                                            CardLabel="Controls"
+                                                           NormalBackground="{StaticResource CardCtrl.Bg.Normal}"
+                                                           HoverBackground="{StaticResource CardCtrl.Bg.Hover}"
+                                                           PressedBackground="{StaticResource CardCtrl.Bg.Pressed}"
+                                                           NormalBorderBrush="{StaticResource CardCtrl.Border.Normal}"
+                                                           HoverBorderBrush="{StaticResource CardCtrl.Border.Hover}"
+                                                           PressedBorderBrush="{StaticResource CardCtrl.Border.Pressed}"
+                                                           GlowColor="#967843"
                                                            Click="OnCardControlsClicked">
-                                    <Grid Width="28" Height="24" VerticalAlignment="Center" HorizontalAlignment="Center">
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="1*"/>
-                                            <RowDefinition Height="1*"/>
-                                        </Grid.RowDefinitions>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="1*"/>
-                                            <ColumnDefinition Width="1*"/>
-                                        </Grid.ColumnDefinitions>
+                                    <Grid Width="34" Height="28" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                        <!-- Subtle Warm Amber Tonal Squircle Halo -->
+                                        <Path Data="M 8.5,1.5 H 25.5 C 29.8,1.5 32.8,4.5 32.8,8.8 V 19.2 C 32.8,23.5 29.8,26.5 25.5,26.5 H 8.5 C 4.2,26.5 1.2,23.5 1.2,19.2 V 8.8 C 1.2,4.5 4.2,1.5 8.5,1.5 Z"
+                                              Fill="#2E8A6A28"/>
+                                        <Grid Width="26" Height="24" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="1*"/>
+                                                <RowDefinition Height="1*"/>
+                                            </Grid.RowDefinitions>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="1*"/>
+                                                <ColumnDefinition Width="1*"/>
+                                            </Grid.ColumnDefinitions>
 
-                                        <!-- 1. Wi-Fi wave icon (Top-Left) -->
-                                        <Canvas Grid.Row="0" Grid.Column="0" Width="12" Height="10" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <Path Data="M1,2 A7,7 0 0,1 11,2" Stroke="#C084FC" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                                            <Path Data="M3,4.5 A4.5,4.5 0 0,1 9,4.5" Stroke="#A855F7" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                                            <Path Data="M5,7 A2,2 0 0,1 7,7" Stroke="#8A2BE2" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                                            <Ellipse Canvas.Left="5.25" Canvas.Top="8.5" Width="1.5" Height="1.5" Fill="#F8FAFC"/>
-                                        </Canvas>
+                                            <!-- 1. Wi-Fi Material Symbols Rounded Icon (Top-Left) -->
+                                            <Viewbox Grid.Row="0" Grid.Column="0" Width="11" Height="10" Stretch="Uniform"
+                                                     HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <Canvas Width="24" Height="24">
+                                                    <Path Data="M2,9 A14,14 0 0,1 22,9 M5.5,12.8 A9.2,9.2 0 0,1 18.5,12.8 M9.2,16.5 A4.2,4.2 0 0,1 14.8,16.5"
+                                                          Stroke="#F2C256" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                                    <Ellipse Canvas.Left="10.4" Canvas.Top="19.0" Width="3.2" Height="3.2" Fill="#F2C256"/>
+                                                </Canvas>
+                                            </Viewbox>
 
-                                        <!-- 2. Bluetooth rune icon (Top-Right) -->
-                                        <Canvas Grid.Row="0" Grid.Column="1" Width="12" Height="10" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <Path Data="M4,0.5 L8,3.5 L5,5.5 L8,7.5 L4,10.5 M4,0.5 L4,10.5 M4,3.5 L7.5,5.5 L4,7.5"
-                                                  Stroke="#C084FC"
-                                                  StrokeThickness="1.1"
-                                                  StrokeStartLineCap="Round"
-                                                  StrokeEndLineCap="Round"
-                                                  StrokeLineJoin="Round"/>
-                                        </Canvas>
+                                            <!-- 2. Bluetooth Material Symbols Rounded Icon (Top-Right) -->
+                                            <Viewbox Grid.Row="0" Grid.Column="1" Width="11" Height="10" Stretch="Uniform"
+                                                     HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <Canvas Width="24" Height="24">
+                                                    <Path Data="M7,7 L17,17 L12,22 V2 L17,7 L7,17"
+                                                          Stroke="#F2C256" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                                </Canvas>
+                                            </Viewbox>
 
-                                        <!-- 3. Microphone icon (Bottom-Left) -->
-                                        <Canvas Grid.Row="1" Grid.Column="0" Width="12" Height="11" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <!-- Mic capsule -->
-                                            <Rectangle Canvas.Left="4" Canvas.Top="0.5" Width="4" Height="6" RadiusX="2" RadiusY="2"
-                                                       Fill="#2A1846" Stroke="#A855F7" StrokeThickness="1"/>
-                                            <!-- Mic cup & stand -->
-                                            <Path Data="M2,4 A4,4 0 0,0 10,4 M6,7.5 L6,10 M3.5,10 L8.5,10"
-                                                  Stroke="#A855F7" StrokeThickness="1" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                                        </Canvas>
+                                            <!-- 3. Microphone Material Symbols Rounded Icon (Bottom-Left) -->
+                                            <Viewbox Grid.Row="1" Grid.Column="0" Width="11" Height="10" Stretch="Uniform"
+                                                     HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <Canvas Width="24" Height="24">
+                                                    <Rectangle Canvas.Left="8.5" Canvas.Top="2" Width="7" Height="11" RadiusX="3.5" RadiusY="3.5"
+                                                               Stroke="#F2C256" StrokeThickness="2.1"/>
+                                                    <Path Data="M5,11 A7,7 0 0,0 19,11 M12,18 V22 M8.5,22 H15.5"
+                                                          Stroke="#F2C256" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                                </Canvas>
+                                            </Viewbox>
 
-                                        <!-- 4. Audio/Speaker icon (Bottom-Right) -->
-                                        <Canvas Grid.Row="1" Grid.Column="1" Width="12" Height="11" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <!-- Speaker cone -->
-                                            <Path Data="M1.5,4 L3.5,4 L6.5,1.5 L6.5,9.5 L3.5,7 L1.5,7 Z"
-                                                  Fill="#2A1846" Stroke="#C084FC" StrokeThickness="1" StrokeLineJoin="Round"/>
-                                            <!-- Sound waves -->
-                                            <Path Data="M8.5,3.5 A3.5,3.5 0 0,1 8.5,7.5 M10.5,1.8 A6,6 0 0,1 10.5,9.2"
-                                                  Stroke="#C084FC" StrokeThickness="1" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                                        </Canvas>
+                                            <!-- 4. Volume Material Symbols Rounded Icon (Bottom-Right) -->
+                                            <Viewbox Grid.Row="1" Grid.Column="1" Width="11" Height="10" Stretch="Uniform"
+                                                     HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <Canvas Width="24" Height="24">
+                                                    <Path Data="M3,9 H7.5 L13.5,4 V20 L7.5,15 H3 C2.2,15 2,14.5 2,13.5 V10.5 C2,9.5 2.2,9 3,9 Z"
+                                                          Fill="#F2C256"/>
+                                                    <Path Data="M16.8,8.5 A5.5,5.5 0 0,1 16.8,15.5 M19.6,5.5 A9.5,9.5 0 0,1 19.6,18.5"
+                                                          Stroke="#F2C256" StrokeThickness="2.0" StrokeStartLineCap="Round"/>
+                                                </Canvas>
+                                            </Viewbox>
+                                        </Grid>
                                     </Grid>
                                 </components:NavigationCard>
 
-                                <!-- Card 5: Social Hub -->
+                                <!-- Card 5: Social Hub (Muted Rose) -->
                                 <components:NavigationCard x:Name="CardSocial"
                                                            Width="68"
                                                            Height="78"
                                                            Margin="0,0,6,0"
                                                            CardBadge="SOCIAL"
                                                            CardLabel="Social Hub"
+                                                           NormalBackground="{StaticResource CardSocial.Bg.Normal}"
+                                                           HoverBackground="{StaticResource CardSocial.Bg.Hover}"
+                                                           PressedBackground="{StaticResource CardSocial.Bg.Pressed}"
+                                                           NormalBorderBrush="{StaticResource CardSocial.Border.Normal}"
+                                                           HoverBorderBrush="{StaticResource CardSocial.Border.Hover}"
+                                                           PressedBorderBrush="{StaticResource CardSocial.Border.Pressed}"
+                                                           GlowColor="#965466"
                                                            Click="OnCardSocialClicked">
-                                    <Grid Width="28" Height="24" VerticalAlignment="Center" HorizontalAlignment="Center">
-                                        <Canvas Width="24" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <!-- Back User (Purple Muted) -->
-                                            <Path Data="M16,3.5 A3.5,3.5 0 0,1 16,10.5"
-                                                  Stroke="#7C3AED"
-                                                  StrokeThickness="1.4"
-                                                  StrokeStartLineCap="Round"
-                                                  StrokeEndLineCap="Round"/>
-                                            <Path Data="M20.5,19.5 C20.5,16.5 18,14.5 15.5,14"
-                                                  Stroke="#7C3AED"
-                                                  StrokeThickness="1.4"
-                                                  StrokeStartLineCap="Round"
-                                                  StrokeEndLineCap="Round"/>
-
-                                            <!-- Front User (Bright Glowing Purple) -->
-                                            <Ellipse Canvas.Left="4" Canvas.Top="2"
-                                                     Width="7.5" Height="7.5"
-                                                     Stroke="#C084FC"
-                                                     StrokeThickness="1.4"
-                                                     Fill="#201538"/>
-                                            <Path Data="M1.5,19.5 C1.5,15.5 4.5,13.5 7.8,13.5 C11,13.5 14,15.5 14,19.5"
-                                                  Stroke="#C084FC"
-                                                  StrokeThickness="1.4"
-                                                  StrokeStartLineCap="Round"
-                                                  StrokeEndLineCap="Round"/>
-
-                                            <!-- Active Social Notification Indicator -->
-                                            <Ellipse Canvas.Left="19" Canvas.Top="2"
-                                                     Width="3" Height="3"
-                                                     Fill="#C084FC">
-                                                <Ellipse.Effect>
-                                                    <DropShadowEffect Color="#C084FC" BlurRadius="4" ShadowDepth="0" Opacity="0.9"/>
-                                                </Ellipse.Effect>
-                                            </Ellipse>
-                                        </Canvas>
+                                    <Grid Width="34" Height="28" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                        <!-- Muted Rose Organic Pebble Container -->
+                                        <Path Data="M 16.5,1.2 C 25.8,1.0 32.8,6.0 33.0,14.0 C 33.2,22.0 26.2,27.0 16.8,26.8 C 7.6,26.6 1.0,21.8 1.2,13.8 C 1.4,6.2 7.8,1.4 16.5,1.2 Z"
+                                              Fill="#8A4B5C"/>
+                                        <!-- Material Symbols Rounded group Icon -->
+                                        <Viewbox Width="18" Height="18" Stretch="Uniform"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Canvas Width="24" Height="24">
+                                                <!-- Back User -->
+                                                <Path Data="M15.2,4.8 A3.2,3.2 0 0,1 15.2,10.8 M21.0,19.5 C21.0,16.6 18.8,14.8 16.2,14.3"
+                                                      Stroke="#FFD2DC"
+                                                      StrokeThickness="1.85"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"/>
+                                                <!-- Front User -->
+                                                <Ellipse Canvas.Left="5.5" Canvas.Top="4"
+                                                         Width="7" Height="7"
+                                                         Stroke="#FFECF0"
+                                                         StrokeThickness="1.9"/>
+                                                <Path Data="M2.5,19.5 C2.5,16.0 5.5,14.0 9.0,14.0 C12.5,14.0 15.5,16.0 15.5,19.5"
+                                                      Stroke="#FFECF0"
+                                                      StrokeThickness="1.9"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"/>
+                                                <!-- Subtle Rose Notification Indicator -->
+                                                <Ellipse Canvas.Left="18.8" Canvas.Top="3.5"
+                                                         Width="3" Height="3"
+                                                         Fill="#FFC2CE"/>
+                                            </Canvas>
+                                        </Viewbox>
                                     </Grid>
                                 </components:NavigationCard>
 
-                                <!-- Card 6: Work / Productivity -->
+                                <!-- Card 6: Work / Productivity (Periwinkle Blue) -->
                                 <components:NavigationCard x:Name="CardWork"
                                                            Width="68"
                                                            Height="78"
                                                            Margin="0,0,0,0"
                                                            CardBadge="WORK"
                                                            CardLabel="Productivity"
+                                                           NormalBackground="{StaticResource CardWork.Bg.Normal}"
+                                                           HoverBackground="{StaticResource CardWork.Bg.Hover}"
+                                                           PressedBackground="{StaticResource CardWork.Bg.Pressed}"
+                                                           NormalBorderBrush="{StaticResource CardWork.Border.Normal}"
+                                                           HoverBorderBrush="{StaticResource CardWork.Border.Hover}"
+                                                           PressedBorderBrush="{StaticResource CardWork.Border.Pressed}"
+                                                           GlowColor="#5868A3"
                                                            Click="OnCardWorkClicked">
-                                    <Grid Width="28" Height="24" VerticalAlignment="Center" HorizontalAlignment="Center">
-                                        <Canvas Width="24" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <!-- Briefcase Handle -->
-                                            <Path Data="M8,7 V4.5 C8,3.7 8.7,3 9.5,3 H14.5 C15.3,3 16,3.7 16,4.5 V7"
-                                                  Stroke="#A855F7"
-                                                  StrokeThickness="1.5"
-                                                  StrokeStartLineCap="Round"
-                                                  StrokeEndLineCap="Round"/>
-
-                                            <!-- Briefcase Body -->
-                                            <Border Canvas.Left="2" Canvas.Top="6.5"
-                                                    Width="20" Height="14"
-                                                    CornerRadius="3"
-                                                    Background="#201538"
-                                                    BorderBrush="#C084FC"
-                                                    BorderThickness="1.3">
-                                                <Border.Effect>
-                                                    <DropShadowEffect Color="#A855F7" BlurRadius="6" ShadowDepth="0" Opacity="0.5"/>
-                                                </Border.Effect>
-                                                <Grid>
-                                                    <!-- Horizontal seam -->
-                                                    <Rectangle Height="1.2" Fill="#7C3AED" VerticalAlignment="Center" Margin="0,1,0,0"/>
-                                                    <!-- Center lock latch -->
-                                                    <Border Width="5" Height="3.5"
-                                                            Background="#A855F7"
-                                                            CornerRadius="1"
-                                                            HorizontalAlignment="Center"
-                                                            VerticalAlignment="Center"
-                                                            Margin="0,1,0,0"/>
-                                                </Grid>
-                                            </Border>
-                                        </Canvas>
+                                    <Grid Width="34" Height="28" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                        <!-- Periwinkle Blue Organic Squircle Container -->
+                                        <Path Data="M 17.0,1.2 C 26.4,1.2 33.0,6.2 32.8,14.0 C 32.6,22.0 26.2,26.8 16.8,26.8 C 7.4,26.8 1.2,21.8 1.2,14.0 C 1.2,6.2 7.6,1.2 17.0,1.2 Z"
+                                              Fill="#495A96"/>
+                                        <!-- Material Symbols Rounded work Briefcase Icon -->
+                                        <Viewbox Width="18" Height="18" Stretch="Uniform"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Canvas Width="24" Height="24">
+                                                <!-- Handle -->
+                                                <Path Data="M8.5,7 V5 C8.5,3.9 9.4,3 10.5,3 H13.5 C14.6,3 15.5,3.9 15.5,5 V7"
+                                                      Stroke="#ECF0FF"
+                                                      StrokeThickness="1.85"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"/>
+                                                <!-- Body -->
+                                                <Path Data="M4.5,7 H19.5 C20.6,7 21.5,7.9 21.5,9 V18.5 C21.5,19.6 20.6,20.5 19.5,20.5 H4.5 C3.4,20.5 2.5,19.6 2.5,18.5 V9 C2.5,7.9 3.4,7 4.5,7 Z"
+                                                      Stroke="#ECF0FF"
+                                                      StrokeThickness="1.85"
+                                                      StrokeLineJoin="Round"/>
+                                                <!-- Seam & Center Clasp -->
+                                                <Path Data="M3,12.5 H21"
+                                                      Stroke="#C8D2FF"
+                                                      StrokeThickness="1.3"/>
+                                                <Rectangle Canvas.Left="9.8" Canvas.Top="11"
+                                                           Width="4.4" Height="3.2"
+                                                           RadiusX="1" RadiusY="1"
+                                                           Fill="#ECF0FF"/>
+                                            </Canvas>
+                                        </Viewbox>
                                     </Grid>
                                 </components:NavigationCard>
                             </StackPanel>

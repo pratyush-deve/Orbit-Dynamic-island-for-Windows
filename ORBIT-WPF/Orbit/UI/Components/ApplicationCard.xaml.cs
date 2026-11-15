@@ -7,15 +7,72 @@ using System.Windows.Media.Effects;
 using Orbit.Models;
 using WpfBrush = System.Windows.Media.Brush;
 using WpfColor = System.Windows.Media.Color;
+using WpfPoint = System.Windows.Point;
 
 namespace Orbit.UI.Components;
 
 /// <summary>
-/// Interactive application card representing an open desktop window.
-/// Displays application icon, application name, window title, and a graceful close button.
+/// Interactive Material 3 application card representing an open desktop window.
+/// Displays application icon, application name, window title, tonal surface tint, and close action.
 /// </summary>
 public partial class ApplicationCard : UserControl
 {
+    private sealed record CardPalette(
+        LinearGradientBrush NormalBackground,
+        LinearGradientBrush HoverBackground,
+        LinearGradientBrush PressedBackground,
+        WpfBrush NormalBorder,
+        WpfBrush HoverBorder,
+        WpfBrush PressedBorder,
+        WpfBrush IconBadgeBackground,
+        WpfBrush SubtitleForeground,
+        WpfColor GlowColor);
+
+    private static readonly CardPalette[] Palettes =
+    [
+        // 0: Soft Lavender (Browsers / Web)
+        CreatePalette(
+            "#DC3B2D5A", "#E4291E3F",
+            "#E848376D", "#EE332650",
+            "#D82F2348", "#E0201834",
+            "#688A70BC", "#A6B59CE6", "#BA9E84D4",
+            "#2A8D74C0", "#CEC4E8", "#8A70BE"),
+
+        // 1: Muted Pixel Blue (Games / Media / Explorer)
+        CreatePalette(
+            "#DC26344E", "#E41A2438",
+            "#E8304262", "#EE222E47",
+            "#D81E2A3F", "#E0151E2E",
+            "#685A78A3", "#A67EA3D4", "#BA6A8EC2",
+            "#2A5D7EB0", "#BDCDE6", "#5A78A3"),
+
+        // 2: Sage Green (IDEs / Developer Tools)
+        CreatePalette(
+            "#DC223836", "#E4172726",
+            "#E82B4744", "#EE1F3432",
+            "#D81B2D2B", "#E013201F",
+            "#684E827A", "#A670B0A6", "#BA5E9990",
+            "#2A4E857D", "#B8D6D1", "#4E827A"),
+
+        // 3: Warm Amber-Bronze (Productivity / Documents)
+        CreatePalette(
+            "#DC423428", "#E42E241B",
+            "#E8524132", "#EE3A2E23",
+            "#D8352920", "#E0251C15",
+            "#68997A5C", "#A6C49F7A", "#BAAD8A68",
+            "#2A997A5C", "#DECBB8", "#997A5C"),
+
+        // 4: Muted Rose (Communication / Chat)
+        CreatePalette(
+            "#DC422834", "#E42E1C24",
+            "#E8523241", "#EE3A232E",
+            "#D835202A", "#E025161D",
+            "#6899607A", "#A6C482A0", "#BAB06F8D",
+            "#2A99607A", "#E0C0CE", "#99607A")
+    ];
+
+    private CardPalette _activePalette = Palettes[0];
+
     public static readonly DependencyProperty WindowInfoProperty =
         DependencyProperty.Register(
             nameof(WindowInfo),
@@ -35,6 +92,120 @@ public partial class ApplicationCard : UserControl
     public ApplicationCard()
     {
         InitializeComponent();
+        ApplyPaletteVisuals(_activePalette, isPressed: false);
+    }
+
+    private static CardPalette CreatePalette(
+        string normalStart, string normalEnd,
+        string hoverStart, string hoverEnd,
+        string pressedStart, string pressedEnd,
+        string normalBorder, string hoverBorder, string pressedBorder,
+        string iconBadge, string subtitle, string glowHex)
+    {
+        return new CardPalette(
+            NormalBackground: CreateGradient(normalStart, normalEnd),
+            HoverBackground: CreateGradient(hoverStart, hoverEnd),
+            PressedBackground: CreateGradient(pressedStart, pressedEnd),
+            NormalBorder: CreateBrush(normalBorder),
+            HoverBorder: CreateBrush(hoverBorder),
+            PressedBorder: CreateBrush(pressedBorder),
+            IconBadgeBackground: CreateBrush(iconBadge),
+            SubtitleForeground: CreateBrush(subtitle),
+            GlowColor: ParseColor(glowHex));
+    }
+
+    private static LinearGradientBrush CreateGradient(string startHex, string endHex)
+    {
+        var brush = new LinearGradientBrush(
+            ParseColor(startHex),
+            ParseColor(endHex),
+            new WpfPoint(0, 0),
+            new WpfPoint(1, 1));
+        brush.Freeze();
+        return brush;
+    }
+
+    private static SolidColorBrush CreateBrush(string hex)
+    {
+        var brush = new SolidColorBrush(ParseColor(hex));
+        brush.Freeze();
+        return brush;
+    }
+
+    private static WpfColor ParseColor(string hex)
+    {
+        return (WpfColor)System.Windows.Media.ColorConverter.ConvertFromString(hex);
+    }
+
+    private static CardPalette ResolvePalette(WindowInfo? info)
+    {
+        if (info == null) return Palettes[0];
+
+        var key = $"{info.ProcessName} {info.AppName}".ToLowerInvariant();
+
+        if (ContainsAny(key, "chrome", "msedge", "edge", "firefox", "brave", "opera", "vivaldi", "arc"))
+            return Palettes[0];
+
+        if (ContainsAny(key, "roblox", "steam", "epic", "minecraft", "valorant", "spotify", "vlc", "explorer", "discord"))
+            return Palettes[1];
+
+        if (ContainsAny(key, "antigravity", "code", "devenv", "studio", "android", "cursor", "rider", "idea", "pycharm", "webstorm", "terminal", "windowsterminal", "powershell", "pwsh", "cmd", "git"))
+            return Palettes[2];
+
+        if (ContainsAny(key, "winword", "excel", "powerpnt", "onenote", "notion", "obsidian", "acrobat", "foxit", "notepad"))
+            return Palettes[3];
+
+        if (ContainsAny(key, "slack", "teams", "zoom", "whatsapp", "telegram"))
+            return Palettes[4];
+
+        var stableKey = !string.IsNullOrWhiteSpace(info.ProcessName) ? info.ProcessName : info.AppName;
+        if (string.IsNullOrWhiteSpace(stableKey)) return Palettes[0];
+
+        unchecked
+        {
+            uint hash = 2166136261;
+            foreach (char ch in stableKey.ToLowerInvariant())
+            {
+                hash ^= ch;
+                hash *= 16777619;
+            }
+            return Palettes[(int)(hash % (uint)Palettes.Length)];
+        }
+    }
+
+    private static bool ContainsAny(string haystack, params string[] needles)
+    {
+        foreach (var needle in needles)
+        {
+            if (haystack.Contains(needle, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    private void ApplyPaletteVisuals(CardPalette palette, bool isPressed)
+    {
+        _activePalette = palette;
+
+        if (isPressed)
+        {
+            CardBorder.Background = palette.PressedBackground;
+            CardBorder.BorderBrush = palette.PressedBorder;
+        }
+        else if (CardBorder.IsMouseOver)
+        {
+            CardBorder.Background = palette.HoverBackground;
+            CardBorder.BorderBrush = palette.HoverBorder;
+        }
+        else
+        {
+            CardBorder.Background = palette.NormalBackground;
+            CardBorder.BorderBrush = palette.NormalBorder;
+        }
+
+        CardGlow.Color = palette.GlowColor;
+        IconBadgeBorder.Background = palette.IconBadgeBackground;
+        TxtTitle.Foreground = palette.SubtitleForeground;
     }
 
     private static void OnWindowInfoChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -71,6 +242,8 @@ public partial class ApplicationCard : UserControl
 
     public void UpdateFromInfo(WindowInfo? info)
     {
+        ApplyPaletteVisuals(ResolvePalette(info), isPressed: false);
+
         if (info == null)
         {
             TxtAppName.Text = string.Empty;
@@ -100,16 +273,16 @@ public partial class ApplicationCard : UserControl
 
     private void OnMouseEnter(object sender, MouseEventArgs e)
     {
-        CardBorder.Background = (WpfBrush)FindResource("CardBrush.Hover");
-        CardBorder.BorderBrush = (WpfBrush)FindResource("Brush.Accent.PurpleLight");
+        CardBorder.Background = _activePalette.HoverBackground;
+        CardBorder.BorderBrush = _activePalette.HoverBorder;
 
-        var glowAnim = new DoubleAnimation(0.5, TimeSpan.FromMilliseconds(150))
+        var glowAnim = new DoubleAnimation(0.26, TimeSpan.FromMilliseconds(160))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         };
         CardGlow.BeginAnimation(DropShadowEffect.OpacityProperty, glowAnim);
 
-        var scaleAnim = new DoubleAnimation(1.02, TimeSpan.FromMilliseconds(150))
+        var scaleAnim = new DoubleAnimation(1.018, TimeSpan.FromMilliseconds(160))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         };
@@ -119,8 +292,8 @@ public partial class ApplicationCard : UserControl
 
     private void OnMouseLeave(object sender, MouseEventArgs e)
     {
-        CardBorder.Background = (WpfBrush)FindResource("CardBrush.Normal");
-        CardBorder.BorderBrush = new SolidColorBrush(WpfColor.FromRgb(0x3D, 0x29, 0x5F));
+        CardBorder.Background = _activePalette.NormalBackground;
+        CardBorder.BorderBrush = _activePalette.NormalBorder;
 
         var glowAnim = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(200))
         {
@@ -146,9 +319,10 @@ public partial class ApplicationCard : UserControl
 
         if (e.ChangedButton == MouseButton.Left)
         {
-            CardBorder.Background = (WpfBrush)FindResource("CardBrush.Pressed");
+            CardBorder.Background = _activePalette.PressedBackground;
+            CardBorder.BorderBrush = _activePalette.PressedBorder;
 
-            var scaleAnim = new DoubleAnimation(0.96, TimeSpan.FromMilliseconds(80))
+            var scaleAnim = new DoubleAnimation(0.97, TimeSpan.FromMilliseconds(90))
             {
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
             };
@@ -173,9 +347,19 @@ public partial class ApplicationCard : UserControl
     {
         if (e.ChangedButton == MouseButton.Left)
         {
-            CardBorder.Background = (WpfBrush)FindResource("CardBrush.Hover");
+            if (CardBorder.IsMouseOver)
+            {
+                CardBorder.Background = _activePalette.HoverBackground;
+                CardBorder.BorderBrush = _activePalette.HoverBorder;
+            }
+            else
+            {
+                CardBorder.Background = _activePalette.NormalBackground;
+                CardBorder.BorderBrush = _activePalette.NormalBorder;
+            }
 
-            var scaleAnim = new DoubleAnimation(1.02, TimeSpan.FromMilliseconds(120))
+            var targetScale = CardBorder.IsMouseOver ? 1.018 : 1.0;
+            var scaleAnim = new DoubleAnimation(targetScale, TimeSpan.FromMilliseconds(120))
             {
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
             };

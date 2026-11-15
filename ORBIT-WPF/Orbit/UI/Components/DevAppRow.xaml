@@ -10,12 +10,12 @@
              MouseLeftButtonUp="OnRowClicked">
 
     <Border x:Name="RowBorder"
-            Background="#181128"
-            BorderBrush="#2D2146"
+            Background="#C4231E36"
+            BorderBrush="#48685E8C"
             BorderThickness="1"
-            CornerRadius="7"
-            Padding="8,5,8,5"
-            Margin="0,2,0,2"
+            CornerRadius="12"
+            Padding="10,5,8,5"
+            Margin="0,2.5,0,2.5"
             SnapsToDevicePixels="True"
             MouseEnter="OnMouseEnter"
             MouseLeave="OnMouseLeave">
@@ -24,14 +24,14 @@
             <Grid.ColumnDefinitions>
                 <!-- Col 0: App Icon (24x24) -->
                 <ColumnDefinition Width="Auto"/>
-                <!-- Col 1: App Name & Path Subtitle -->
+                <!-- Col 1: App Name -->
                 <ColumnDefinition Width="*"/>
-                <!-- Col 2: Toggle Switch -->
+                <!-- Col 2: Material 3 Toggle Switch -->
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
             <!-- 1. Actual Application Icon -->
-            <Grid Grid.Column="0" Width="24" Height="24" Margin="0,0,9,0" VerticalAlignment="Center">
+            <Grid Grid.Column="0" Width="24" Height="24" Margin="0,0,10,0" VerticalAlignment="Center">
                 <Image x:Name="ImgIcon"
                        Width="22"
                        Height="22"
@@ -43,10 +43,10 @@
                 <Border x:Name="FallbackIcon"
                         Width="22"
                         Height="22"
-                        Background="#261742"
-                        BorderBrush="#5A2E9D"
+                        Background="#352B4D"
+                        BorderBrush="#6E5B96"
                         BorderThickness="1"
-                        CornerRadius="5"
+                        CornerRadius="6"
                         Visibility="Collapsed"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center">
@@ -55,7 +55,7 @@
                                FontFamily="{DynamicResource Font.Mono}"
                                FontSize="9"
                                FontWeight="Bold"
-                               Foreground="#C084FC"
+                               Foreground="#DDD3FA"
                                HorizontalAlignment="Center"
                                VerticalAlignment="Center"/>
                 </Border>
@@ -64,38 +64,38 @@
             <!-- 2. Application Name -->
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                 <TextBlock x:Name="TxtAppName"
-                           FontFamily="{DynamicResource Font.Main}"
+                           FontFamily="Segoe UI Variable Text, Segoe UI"
                            FontSize="11.5"
                            FontWeight="SemiBold"
-                           Foreground="{DynamicResource Brush.Text.Primary}"
+                           Foreground="#F5F3FC"
                            TextTrimming="CharacterEllipsis"/>
             </StackPanel>
 
-            <!-- 3. Sleek Purple Toggle Switch -->
+            <!-- 3. Authentic Material 3 Switch -->
             <Border x:Name="ToggleTrack"
                     Grid.Column="2"
-                    Width="36"
+                    Width="38"
                     Height="20"
                     CornerRadius="10"
-                    Background="#241B38"
-                    BorderBrush="#4A3568"
+                    Background="#383447"
+                    BorderBrush="#5C5670"
                     BorderThickness="1"
                     VerticalAlignment="Center"
                     MouseLeftButtonUp="OnToggleClicked">
                 <Border.Effect>
                     <DropShadowEffect x:Name="ToggleGlow"
-                                      Color="#C084FC"
-                                      BlurRadius="6"
+                                      Color="#B090F7"
+                                      BlurRadius="8"
                                       ShadowDepth="0"
                                       Opacity="0.0"/>
                 </Border.Effect>
 
                 <Ellipse x:Name="ToggleThumb"
-                         Width="14"
-                         Height="14"
-                         Fill="#FFFFFF"
+                         Width="13"
+                         Height="13"
+                         Fill="#EAE6F5"
                          HorizontalAlignment="Left"
-                         Margin="2.5,0,0,0"
+                         Margin="3,0,0,0"
                          VerticalAlignment="Center"/>
             </Border>
         </Grid>

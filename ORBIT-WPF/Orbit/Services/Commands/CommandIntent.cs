@@ -15,7 +15,8 @@ public enum CommandType
     TakeNote,
     Clarification,
     SystemMetrics,
-    GenerateCode
+    GenerateCode,
+    FileSystem
 }
 
 /// <summary>
@@ -57,6 +58,7 @@ public record CommandIntent(
     CommandIntent? PendingAction = null,
     string? ClarificationPrompt = null,
     SystemMetricsSubtype? MetricsSubtype = null,
-    Orbit.Services.CodeGeneration.CodeGenerationIntentData? CodeGenData = null
+    Orbit.Services.CodeGeneration.CodeGenerationIntentData? CodeGenData = null,
+    Orbit.Services.FileSystem.FileSystemAction? FileSystemData = null
 );
 

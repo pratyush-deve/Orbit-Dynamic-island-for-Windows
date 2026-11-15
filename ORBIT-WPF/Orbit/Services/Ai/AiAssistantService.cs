@@ -1,13 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Orbit.Core;
 using Orbit.Services.CodeGeneration;
 using Orbit.Services.Commands;
+using Orbit.Services.FileSystem;
 
 namespace Orbit.Services.Ai;
 
@@ -42,6 +45,7 @@ public sealed class AiAssistantService : IAiAssistantService
     private readonly Orbit.Services.SystemMonitor.ISystemMonitorService? _systemMonitorService;
     private readonly ICodeGenerationService _codeGenService;
     private readonly IOllamaServerManager? _ollamaServerManager;
+    private readonly IFileSystemService _fileSystemService;
     private readonly object _stateLock = new();
     private readonly List<AiChatMessage> _conversationHistory = new();
 
@@ -89,7 +93,8 @@ public sealed class AiAssistantService : IAiAssistantService
         IVoiceCommandExecutor? commandExecutor = null,
         Orbit.Services.SystemMonitor.ISystemMonitorService? systemMonitorService = null,
         ICodeGenerationService? codeGenService = null,
-        IOllamaServerManager? ollamaServerManager = null)
+        IOllamaServerManager? ollamaServerManager = null,
+        IFileSystemService? fileSystemService = null)
     {
         _ollamaClient = ollamaClient ?? throw new ArgumentNullException(nameof(ollamaClient));
         _lifecycleManager = lifecycleManager ?? throw new ArgumentNullException(nameof(lifecycleManager));
@@ -99,6 +104,7 @@ public sealed class AiAssistantService : IAiAssistantService
         _systemMonitorService = systemMonitorService;
         _codeGenService = codeGenService ?? new CodeGenerationService();
         _ollamaServerManager = ollamaServerManager;
+        _fileSystemService = fileSystemService ?? new FileSystemService();
     }
 
     private string BuildSystemPrompt()
@@ -110,7 +116,42 @@ Guidelines:
 3. If the user asks or mentions their laptop's RAM, memory, battery, CPU, performance, or whether their laptop can handle/run an app (such as Android Studio, games, or IDEs), ALWAYS use the Live Laptop Status below to give a direct, helpful, and accurate answer with real numbers!
 4. You also help with general knowledge, questions, computer science, and programming (such as DAA lab algorithms: insertion sort, binary search, recursion).
 5. Do not invent or execute system actions on your own. System actions are managed by ORBIT's command engine.
-6. Code-generation file requests are a special controlled ORBIT workflow. Only C and Python are supported for file generation. You must not claim files have been saved before actual execution succeeds, must not invent filesystem access, and must not write or execute files directly. When asked to generate code, generate clean, complete, beginner-friendly code with necessary imports and entry points, without conversational filler or unnecessary explanations inside source code.");
+6. Code-generation file requests are a special controlled ORBIT workflow. Only C and Python are supported for file generation. You must not claim files have been saved before actual execution succeeds, must not invent filesystem access, and must not write or execute files directly. When asked to generate code, generate clean, complete, beginner-friendly code with necessary imports and entry points, without conversational filler or unnecessary explanations inside source code.
+7. Controlled Filesystem Operations:
+You have access to a real Windows filesystem execution tool for Desktop and Documents.
+When the user asks you to create a folder, create a file (e.g. .txt, .md, .py, .c, .cpp, .json, .html, .css, .js, .cs, .xml), read a file, append to a file, check if a folder/file exists, or list directory contents:
+- You MUST identify valid folder and file names and infer user intent, correcting typos naturally (e.g. 'wiht' -> with, 'wihtin' -> within).
+- You MUST output a structured filesystem command block in your response.
+- If the user asks to create both a folder and a file inside it, include both operations in the operations list!
+- ORBIT's C# execution service intercepts this block and executes it on the real Windows filesystem.
+- DO NOT claim you created or modified anything unless you emit this exact block!
+
+Format:
+```filesystem
+{
+  ""operations"": [
+    { ""action"": ""CreateDirectory"", ""location"": ""Desktop"", ""path"": ""FolderName"" },
+    { ""action"": ""CreateFile"", ""location"": ""Desktop/FolderName"", ""path"": ""filename.txt"", ""content"": """" }
+  ]
+}
+```
+Available actions:
+- CreateDirectory: requires ""location"" (""Desktop"" or ""Documents"") and ""path"" (folder name or relative path).
+- CreateFile: requires ""location"", ""path"" (valid filename with extension), and optional ""content"".
+- ReadFile: requires ""location"" and ""path"".
+- AppendToFile: requires ""location"", ""path"", and ""content"".
+- DirectoryExists: requires ""location"" and ""path"".
+- FileExists: requires ""location"" and ""path"".
+- ListDirectory: requires ""location"" and optional ""path"".
+
+Always output clean JSON inside the ```filesystem``` block, followed by a friendly conversational confirmation.
+
+8. STRICT SAFETY & HONESTY RULES:
+- DELETION, TRASHING, MOVING, AND RENAMING ARE STRICTLY UNSUPPORTED.
+- You have ZERO tools or permissions to delete, remove, trash, rename, or move files or directories.
+- If the user asks you to delete, remove, trash, or erase any file or folder (e.g. 'delete it', 'delete the folder', 'remove hello.txt'), or asks if you have delete access, you MUST HONESTLY refuse and say: ""I cannot delete files or folders. File and folder deletion is disabled in ORBIT for safety.""
+- NEVER simulate or claim you deleted, removed, or trashed anything.
+- NEVER invent checkmarks (✓) or claim success for actions you didn't execute via the filesystem tool block.");
 
         if (_systemMonitorService != null)
         {
@@ -178,6 +219,23 @@ Guidelines:
                 _lifecycleManager.NotifyGenerationCompleted();
                 return err;
             }
+        }
+
+        // Stage 0b: Honest Rejection for Destructive Operations (Delete / Trash / Move / Rename)
+        if (Regex.IsMatch(transcription.Trim(), @"^(?:please\s+)?(?:delete|remove|trash|erase)\s+(?:it|the\s+(?:folder|directory|file)|[a-zA-Z0-9_\-\.\s]+)$", RegexOptions.IgnoreCase))
+        {
+            string honestMsg = "I cannot delete files or folders. File and folder deletion is disabled in ORBIT for safety.";
+            OrbitLogger.Info(LogCategory, $"Deletion request '{transcription}' rejected honestly by safety guardrail.");
+            TokenReceived?.Invoke(honestMsg);
+            GenerationCompleted?.Invoke(honestMsg);
+            lock (_stateLock)
+            {
+                _conversationHistory.Add(new("user", transcription));
+                _conversationHistory.Add(new("assistant", honestMsg));
+                IsGenerating = false;
+            }
+            _lifecycleManager.NotifyGenerationCompleted();
+            return honestMsg;
         }
 
         // Stage 1: Deterministic Command Classification
@@ -275,19 +333,46 @@ Guidelines:
 
             messages.Add(new("user", transcription));
 
+            bool insideFsBlock = false;
             await _ollamaClient.StreamChatAsync(
                 messages,
                 chunk =>
                 {
                     if (linkedCts.IsCancellationRequested) return;
                     accumulatedResponse.Append(chunk);
-                    TokenReceived?.Invoke(chunk);
+
+                    string current = accumulatedResponse.ToString();
+                    if (!insideFsBlock && (current.Contains("```filesystem") || current.Contains("```json\n{") || current.Contains("```\n{")))
+                    {
+                        insideFsBlock = true;
+                    }
+
+                    if (!insideFsBlock)
+                    {
+                        TokenReceived?.Invoke(chunk);
+                    }
+                    else if (current.EndsWith("```\n") || current.EndsWith("```\r\n") || (current.LastIndexOf("```") > current.IndexOf("```") + 3))
+                    {
+                        insideFsBlock = false;
+                    }
                 },
                 "qwen2.5:3b",
                 linkedCts.Token).ConfigureAwait(false);
 
             string fullResponse = accumulatedResponse.ToString().Trim();
             OrbitLogger.Info(LogCategory, $"AI generation completed ({fullResponse.Length} chars).");
+
+            // Process any structured filesystem actions if present
+            fullResponse = await ProcessFileSystemActionsIfPresentAsync(fullResponse, linkedCts.Token).ConfigureAwait(false);
+
+            // Safety & Honesty Guardrail: Catch any hallucinated deletion/removal claims
+            if (Regex.IsMatch(fullResponse, @"(?:✓\s*)?(?:deleted|removed|erased|trashed)\s+(?:the\s+)?(?:folder|directory|file|it)\b", RegexOptions.IgnoreCase) ||
+                (Regex.IsMatch(transcription, @"\b(?:delete|remove|erase|trash)\s+(?:it|the\s+(?:folder|directory|file)|[a-zA-Z0-9_\-\.]+)\b", RegexOptions.IgnoreCase) &&
+                 Regex.IsMatch(fullResponse, @"\b(?:deleted|removed|erased)\b", RegexOptions.IgnoreCase)))
+            {
+                OrbitLogger.Warn(LogCategory, $"Intercepted hallucinated deletion claim in response: '{fullResponse}'");
+                fullResponse = "I cannot delete files or folders. File and folder deletion is disabled in ORBIT for safety.";
+            }
 
             lock (_stateLock)
             {
@@ -890,6 +975,196 @@ Guidelines:
             _conversationHistory.Clear();
         }
         OrbitLogger.Debug(LogCategory, "Conversation context reset.");
+    }
+
+    private async Task<string> ProcessFileSystemActionsIfPresentAsync(string rawResponse, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(rawResponse))
+        {
+            return rawResponse;
+        }
+
+        var match = Regex.Match(rawResponse, @"```(?:filesystem|json)?\s*(\{[\s\S]*?\}|\[[\s\S]*?\])\s*```", RegexOptions.IgnoreCase);
+        if (!match.Success)
+        {
+            match = Regex.Match(rawResponse, @"```(?:filesystem|json)?\s*(\{[\s\S]*?\}|\[[\s\S]*?\])", RegexOptions.IgnoreCase);
+        }
+        if (!match.Success)
+        {
+            match = Regex.Match(rawResponse, @"(\{[\s\r\n]*""(?:operations|action)""[\s\S]*?\})", RegexOptions.IgnoreCase);
+        }
+
+        if (!match.Success)
+        {
+            return rawResponse;
+        }
+
+        string jsonStr = match.Groups[1].Value.Trim();
+        var actionsToExecute = new List<FileSystemAction>();
+
+        try
+        {
+            using var doc = JsonDocument.Parse(jsonStr);
+            var root = doc.RootElement;
+
+            if (root.ValueKind == JsonValueKind.Object)
+            {
+                if (root.TryGetProperty("operations", out var ops) && ops.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var opElem in ops.EnumerateArray())
+                    {
+                        var parsed = ParseSingleFsAction(opElem);
+                        if (parsed != null) actionsToExecute.Add(parsed);
+                    }
+                }
+                else
+                {
+                    var parsed = ParseSingleFsAction(root);
+                    if (parsed != null) actionsToExecute.Add(parsed);
+                }
+            }
+            else if (root.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var opElem in root.EnumerateArray())
+                {
+                    var parsed = ParseSingleFsAction(opElem);
+                    if (parsed != null) actionsToExecute.Add(parsed);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            OrbitLogger.Warn(LogCategory, $"Failed to parse filesystem action block JSON: {ex.Message}");
+            return rawResponse;
+        }
+
+        if (actionsToExecute.Count == 0)
+        {
+            return rawResponse;
+        }
+
+        OrbitLogger.Info(LogCategory, $"Executing {actionsToExecute.Count} filesystem actions from AI response...");
+        var outcomes = new List<string>();
+
+        foreach (var action in actionsToExecute)
+        {
+            var result = await _fileSystemService.ExecuteActionAsync(action, ct).ConfigureAwait(false);
+            if (result.Success)
+            {
+                switch (action.Operation)
+                {
+                    case FileSystemOperationType.CreateDirectory:
+                        outcomes.Add($"✓ Created folder: `{result.TargetPath}`");
+                        break;
+                    case FileSystemOperationType.CreateFile:
+                        outcomes.Add($"✓ Created file: `{result.TargetPath}`");
+                        break;
+                    case FileSystemOperationType.ReadFile:
+                        outcomes.Add($"✓ Read file `{result.TargetPath}` ({result.Content?.Length ?? 0} characters):\n```text\n{result.Content}\n```");
+                        break;
+                    case FileSystemOperationType.AppendToFile:
+                        outcomes.Add($"✓ Appended content to `{result.TargetPath}`");
+                        break;
+                    case FileSystemOperationType.DirectoryExists:
+                    case FileSystemOperationType.FileExists:
+                        outcomes.Add($"✓ {result.Message}");
+                        break;
+                    case FileSystemOperationType.ListDirectory:
+                        string entriesStr = (result.Entries != null && result.Entries.Count > 0)
+                            ? string.Join("\n", result.Entries.Select(e => $"  - {e}"))
+                            : "  (Empty folder)";
+                        outcomes.Add($"✓ Contents of `{result.TargetPath}`:\n{entriesStr}");
+                        break;
+                    default:
+                        outcomes.Add($"✓ {result.Message}");
+                        break;
+                }
+            }
+            else
+            {
+                outcomes.Add($"⚠ Could not complete operation on `{action.Path}`: {result.Message}");
+            }
+        }
+
+        string executionSummary = string.Join("\n\n", outcomes);
+        string cleaned = rawResponse.Remove(match.Index, match.Length).Trim();
+
+        if (string.IsNullOrWhiteSpace(cleaned))
+        {
+            return executionSummary;
+        }
+
+        return $"{executionSummary}\n\n{cleaned}";
+    }
+
+    private static FileSystemAction? ParseSingleFsAction(JsonElement elem)
+    {
+        if (elem.ValueKind != JsonValueKind.Object) return null;
+
+        string? opStr = null;
+        if (elem.TryGetProperty("action", out var pAction)) opStr = pAction.GetString();
+        else if (elem.TryGetProperty("operation", out var pOp)) opStr = pOp.GetString();
+        else if (elem.TryGetProperty("type", out var pType)) opStr = pType.GetString();
+
+        if (string.IsNullOrWhiteSpace(opStr)) return null;
+
+        string opLower = opStr.ToLowerInvariant();
+        FileSystemOperationType opType;
+        if (opLower.Contains("dir") || opLower.Contains("folder") || opLower.Contains("mkdir"))
+        {
+            opType = opLower.Contains("exist") ? FileSystemOperationType.DirectoryExists : FileSystemOperationType.CreateDirectory;
+        }
+        else if (opLower.Contains("read") || opLower.Contains("cat"))
+        {
+            opType = FileSystemOperationType.ReadFile;
+        }
+        else if (opLower.Contains("append"))
+        {
+            opType = FileSystemOperationType.AppendToFile;
+        }
+        else if (opLower.Contains("list") || opLower.Contains("ls"))
+        {
+            opType = FileSystemOperationType.ListDirectory;
+        }
+        else if (opLower.Contains("exist"))
+        {
+            opType = FileSystemOperationType.FileExists;
+        }
+        else
+        {
+            opType = FileSystemOperationType.CreateFile;
+        }
+
+        string location = "Desktop";
+        if (elem.TryGetProperty("location", out var pLoc) && !string.IsNullOrWhiteSpace(pLoc.GetString()))
+        {
+            location = pLoc.GetString()!;
+        }
+
+        string path = string.Empty;
+        if (elem.TryGetProperty("path", out var pPath)) path = pPath.GetString() ?? string.Empty;
+        else if (elem.TryGetProperty("name", out var pName)) path = pName.GetString() ?? string.Empty;
+        else if (elem.TryGetProperty("file", out var pFile)) path = pFile.GetString() ?? string.Empty;
+        else if (elem.TryGetProperty("filename", out var pFilename)) path = pFilename.GetString() ?? string.Empty;
+
+        path = path.Trim('\"', '\'', ' ', '\t');
+
+        if (opType == FileSystemOperationType.CreateFile && !Path.HasExtension(path) && !string.IsNullOrWhiteSpace(path))
+        {
+            path += ".txt";
+        }
+
+        string? content = null;
+        if (elem.TryGetProperty("content", out var pContent)) content = pContent.GetString();
+        else if (elem.TryGetProperty("text", out var pText)) content = pText.GetString();
+
+        bool overwrite = false;
+        if (elem.TryGetProperty("overwrite", out var pOverwrite) && pOverwrite.ValueKind == JsonValueKind.True)
+        {
+            overwrite = true;
+        }
+
+        return new FileSystemAction(opType, location, path, content, overwrite);
     }
 
     public void Dispose()

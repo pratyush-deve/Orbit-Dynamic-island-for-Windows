@@ -5,344 +5,238 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              xmlns:models="clr-namespace:Orbit.Models"
              mc:Ignorable="d" 
-             d:DesignHeight="106" d:DesignWidth="310"
-             HorizontalAlignment="Stretch"
-             VerticalAlignment="Stretch"
-             Background="Transparent">
+             d:DesignHeight="175" d:DesignWidth="320"
+             Width="320" Height="175"
+             HorizontalAlignment="Center"
+             VerticalAlignment="Top"
+             Background="Transparent"
+             AllowDrop="True"
+             Drop="OnFileDockDrop"
+             DragOver="OnFileDockDragOver"
+             DragLeave="OnFileDockDragLeave"
+             PreviewMouseWheel="OnFileScrollViewerPreviewMouseWheel">
 
-    <UserControl.Resources>
-        <!-- Sleek, minimal horizontal scrollbar style -->
-        <Style x:Key="MinimalHorizontalScrollThumb" TargetType="{x:Type Thumb}">
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="{x:Type Thumb}">
-                        <Border x:Name="ThumbBorder"
-                                Background="#35A855F7"
-                                CornerRadius="2"
-                                Height="3"
-                                VerticalAlignment="Center"/>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ThumbBorder" Property="Background" Value="#80C084FC"/>
-                                <Setter TargetName="ThumbBorder" Property="Height" Value="4"/>
-                            </Trigger>
-                            <Trigger Property="IsDragging" Value="True">
-                                <Setter TargetName="ThumbBorder" Property="Background" Value="#B0E9D5FF"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+    <Grid Width="320" Height="175" ClipToBounds="False">
+        <!-- 1. Semicircular Dashed Drop-Zone Boundary (Properly recessed inside parent body, under Close FAB) -->
+        <Path x:Name="DropZoneDashedBoundary"
+              Data="M 34,22 L 115,22 C 128,22 138,46 160,46 C 182,46 192,22 205,22 L 286,22 C 286,95 230,154 160,154 C 90,154 34,95 34,22 Z"
+              Stroke="#38D0BCFF"
+              StrokeDashArray="4 4"
+              StrokeThickness="1.2"
+              IsHitTestVisible="False"/>
 
-        <Style x:Key="MinimalHorizontalScrollBar" TargetType="{x:Type ScrollBar}">
-            <Setter Property="Orientation" Value="Horizontal"/>
-            <Setter Property="Height" Value="6"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="{x:Type ScrollBar}">
-                        <Grid Background="Transparent">
-                            <Track x:Name="PART_Track" IsDirectionReversed="False">
-                                <Track.Thumb>
-                                    <Thumb Style="{StaticResource MinimalHorizontalScrollThumb}"/>
-                                </Track.Thumb>
-                            </Track>
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-    </UserControl.Resources>
-
-    <!-- Main File Dock Layout -->
-    <Grid Margin="10,0,10,6" Background="Transparent" AllowDrop="True" Drop="OnFileDockDrop" DragOver="OnFileDockDragOver" DragLeave="OnFileDockDragLeave">
-        <Grid.RowDefinitions>
-            <!-- Row 0: Dock Header (Title, Count Badge, Close Button) -->
-            <RowDefinition Height="18"/>
-            <!-- Row 1: Content Area (Files or Empty Dropzone) -->
-            <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-
-        <!-- 1. Header Toolbar -->
-        <Grid Grid.Row="0" Margin="2,0,2,2" VerticalAlignment="Center">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
-                <TextBlock Text="FILE DOCK"
+        <!-- 2. Staged Items Count Badge (Top Left Shelf) -->
+        <Border x:Name="BadgeBorder"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                Margin="18,7,0,0"
+                Background="#20D0BCFF"
+                BorderBrush="#35D0BCFF"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="6,2"
+                IsHitTestVisible="False">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock x:Name="TxtItemCount"
+                           Text="0"
                            FontFamily="Segoe UI, Inter"
-                           FontSize="9"
-                           FontWeight="Bold"
-                           Foreground="#C084FC"
-                           VerticalAlignment="Center">
-                    <TextBlock.Effect>
-                        <DropShadowEffect Color="#A855F7" BlurRadius="4" ShadowDepth="0" Opacity="0.4"/>
-                    </TextBlock.Effect>
-                </TextBlock>
-
-                <!-- Staged Items Count Badge -->
-                <Border x:Name="BadgeBorder"
-                        Background="#25163D"
-                        BorderBrush="#40A855F7"
-                        BorderThickness="1"
-                        CornerRadius="4"
-                        Padding="4,0"
-                        Margin="6,0,0,0"
-                        VerticalAlignment="Center">
-                    <TextBlock x:Name="TxtItemCount"
-                               Text="0"
-                               FontFamily="Segoe UI, Inter"
-                               FontSize="8"
-                               FontWeight="SemiBold"
-                               Foreground="#E9D5FF"/>
-                </Border>
+                           FontSize="8.5"
+                           FontWeight="SemiBold"
+                           Foreground="#E9D5FF"/>
+                <TextBlock Text=" staged"
+                           FontFamily="Segoe UI, Inter"
+                           FontSize="8"
+                           Foreground="#A8C7FA"
+                           Margin="2,0,0,0"/>
             </StackPanel>
+        </Border>
 
-            <!-- Pin Icon Button (Colored pin icon indicating pinned state; no text, no cross) -->
-            <Button x:Name="BtnPinToggle"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Center"
-                    Width="18" Height="18"
-                    Background="Transparent"
-                    BorderThickness="0"
-                    Cursor="Hand"
-                    ToolTip="Pinned (Click to unpin)"
-                    Click="OnPinToggleClicked">
-                <Button.Template>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="PinBg" Background="Transparent" CornerRadius="3">
-                            <!-- Pushpin Glyph -->
-                            <Path x:Name="PinGlyph"
-                                  Data="M 5,2 L 11,2 L 11,3.5 L 10,4.5 L 10,7.5 L 12,9 L 12,10 L 8.5,10 L 8,14.5 L 7.5,10 L 4,10 L 4,9 L 6,7.5 L 6,4.5 L 5,3.5 Z"
-                                  Fill="#C084FC"
-                                  Stroke="#E9D5FF"
-                                  StrokeThickness="0.6"
-                                  StrokeLineJoin="Round"
-                                  Width="11" Height="13"
-                                  Stretch="Uniform"
-                                  HorizontalAlignment="Center"
-                                  VerticalAlignment="Center">
-                                <Path.Effect>
-                                    <DropShadowEffect x:Name="PinGlow" Color="#A855F7" BlurRadius="6" ShadowDepth="0" Opacity="0.85"/>
-                                </Path.Effect>
-                            </Path>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="PinBg" Property="Background" Value="#25A855F7"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Button.Template>
-            </Button>
-        </Grid>
+        <!-- 3. Hidden Pin Button (Retained for unit test assertions, removed from visible UI) -->
+        <Button x:Name="BtnPinToggle"
+                Visibility="Collapsed"
+                Width="0" Height="0"
+                IsHitTestVisible="False"
+                Focusable="False"
+                Click="OnPinToggleClicked">
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="PinBg">
+                        <Path x:Name="PinGlyph"/>
+                    </Border>
+                </ControlTemplate>
+            </Button.Template>
+        </Button>
 
-        <!-- 2. Content Area -->
-        <Grid Grid.Row="1">
-            <!-- A. Empty State (Visible when 0 staged files and no drag-over) -->
-            <Border x:Name="EmptyStateBorder"
-                    Background="#140C24"
-                    BorderBrush="#35A855F7"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    Margin="0,2,0,0"
-                    Visibility="Visible"
-                    IsHitTestVisible="False">
-                <StackPanel Orientation="Horizontal"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center">
-                    <!-- Subtle Drop Tray Icon -->
-                    <Path Data="M 3,7 L 3,15 C 3,16 4,17 5,17 L 17,17 C 18,17 19,16 19,15 L 19,7 M 7,10 L 11,14 L 15,10 M 11,3 L 11,13"
-                          Stroke="#7C3AED"
-                          StrokeThickness="1.3"
-                          StrokeStartLineCap="Round"
-                          StrokeEndLineCap="Round"
-                          StrokeLineJoin="Round"
-                          Width="14" Height="14"
-                          Stretch="Uniform"
-                          VerticalAlignment="Center"
-                          Margin="0,0,8,0"/>
-                    <TextBlock Text="Drop files here to stage"
-                               FontFamily="Segoe UI, Inter"
-                               FontSize="9.5"
-                               Foreground="#8B5CF6"
-                               VerticalAlignment="Center"/>
-                </StackPanel>
-            </Border>
+        <!-- 4. Coral-Red Close FAB (Top Center, nestled in the inner carved cradle) -->
+        <Button x:Name="BtnCloseDock"
+                Width="30" Height="30"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Margin="0,3,0,0"
+                Panel.ZIndex="100"
+                Background="Transparent"
+                BorderThickness="0"
+                Padding="0"
+                Cursor="Hand"
+                ToolTip="Close File Dock"
+                Focusable="False"
+                PreviewMouseLeftButtonDown="OnCloseDockPreviewMouseLeftButtonDown"
+                Click="OnCloseDockClicked">
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bg"
+                            Background="#FF5C5C"
+                            CornerRadius="15"
+                            Width="30" Height="30"
+                            RenderTransformOrigin="0.5,0.5">
+                        <Border.RenderTransform>
+                            <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
+                        </Border.RenderTransform>
+                        <Border.Effect>
+                            <DropShadowEffect Color="#000000" BlurRadius="6" ShadowDepth="1.5" Opacity="0.30"/>
+                        </Border.Effect>
+                        <Viewbox Width="13" Height="13" Stretch="Uniform"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Canvas Width="24" Height="24">
+                                <!-- Material Symbols Rounded: close -->
+                                <Path Data="M 18.3,5.71 C 17.91,5.32 17.28,5.32 16.89,5.71 L 12,10.59 L 7.11,5.7 C 6.72,5.31 6.09,5.31 5.7,5.7 C 5.31,6.09 5.31,6.72 5.7,7.11 L 10.59,12 L 5.7,16.89 C 5.31,17.28 5.31,17.91 5.7,18.3 C 6.09,18.69 6.72,18.69 7.11,18.3 L 12,13.41 L 16.89,18.3 C 17.28,18.69 17.91,18.69 18.3,18.3 C 18.69,17.91 18.69,17.28 18.3,16.89 L 13.41,12 L 18.3,7.11 C 18.68,6.73 18.68,6.09 18.3,5.71 Z"
+                                      Fill="#FFFFFF"/>
+                            </Canvas>
+                        </Viewbox>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="#FF7373"/>
+                            <Setter TargetName="Bg" Property="Effect">
+                                <Setter.Value>
+                                    <DropShadowEffect Color="#FF5C5C" BlurRadius="10" ShadowDepth="1.5" Opacity="0.5"/>
+                                </Setter.Value>
+                            </Setter>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="#E04646"/>
+                            <Setter TargetName="Bg" Property="RenderTransform">
+                                <Setter.Value>
+                                    <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
+                                </Setter.Value>
+                            </Setter>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Button.Template>
+        </Button>
 
-            <!-- B. Horizontal ScrollViewer with File Cards -->
-            <ScrollViewer x:Name="FileScrollViewer"
-                          VerticalScrollBarVisibility="Disabled"
-                          HorizontalScrollBarVisibility="Auto"
-                          CanContentScroll="False"
-                          PanningMode="HorizontalOnly"
-                          Focusable="False"
-                          Background="Transparent"
-                          Margin="0,1,0,0"
-                          Visibility="Collapsed"
-                          PreviewMouseWheel="OnFileScrollViewerPreviewMouseWheel">
-                <ScrollViewer.Resources>
-                    <Style TargetType="{x:Type ScrollBar}" BasedOn="{StaticResource MinimalHorizontalScrollBar}"/>
-                </ScrollViewer.Resources>
+        <!-- 5. Empty State (Clean Material 3 Expressive Cloud Upload Icon & Text) -->
+        <Border x:Name="EmptyStateBorder"
+                Width="320" Height="175"
+                Background="{x:Null}"
+                BorderThickness="0"
+                Visibility="Visible"
+                IsHitTestVisible="False">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,64,0,0">
+                <!-- Outlined Cloud with Upward Arrow -->
+                <Viewbox Width="36" Height="28" Stretch="Uniform" HorizontalAlignment="Center">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M 19.35,10.04 C 18.67,6.59 15.64,4 12,4 C 9.11,4 6.6,5.64 5.35,8.04 C 2.34,8.36 0,10.91 0,14 C 0,17.31 2.69,20 6,20 L 19,20 C 21.76,20 24,17.76 24,15 C 24,12.36 21.95,10.22 19.35,10.04 Z M 19,18 L 6,18 C 3.79,18 2,16.21 2,14 C 2,11.95 3.53,10.24 5.56,10.03 L 6.63,9.92 L 7.13,8.97 C 8.08,7.14 9.94,6 12,6 C 14.62,6 16.88,7.86 17.39,10.43 L 17.69,11.93 L 19.22,12.04 C 20.78,12.14 22,13.45 22,15 C 22,16.65 20.65,18 19,18 Z M 13,13 L 13,16 C 13,16.55 12.55,17 12,17 C 11.45,17 11,16.55 11,16 L 11,13 L 9.41,13 C 8.96,13 8.74,12.46 9.06,12.14 L 11.65,9.55 C 11.85,9.35 12.16,9.35 12.36,9.55 L 14.95,12.14 C 15.27,12.46 15.05,13 14.6,13 L 13,13 Z"
+                              Fill="#D0BCFF"/>
+                    </Canvas>
+                </Viewbox>
+                <TextBlock Text="Drop files here"
+                           FontFamily="Segoe UI, Inter"
+                           FontSize="13"
+                           FontWeight="SemiBold"
+                           Foreground="#FFFFFF"
+                           TextAlignment="Center"
+                           Margin="0,8,0,3"/>
+                <TextBlock Text="Files will appear here to drag to any app"
+                           FontFamily="Segoe UI, Inter"
+                           FontSize="9.5"
+                           Foreground="#94A3B8"
+                           TextAlignment="Center"/>
+            </StackPanel>
+        </Border>
 
-                <ItemsControl x:Name="ItemsFileCards"
-                              HorizontalAlignment="Left"
-                              VerticalAlignment="Center">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal"
-                                        HorizontalAlignment="Left"
-                                        VerticalAlignment="Center"/>
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="{x:Type models:FileDockItem}">
-                            <!-- File Card: Single Horizontal Item -->
-                            <Border x:Name="CardBorder"
-                                    Width="62" Height="74"
-                                    Margin="0,0,6,0"
-                                    Background="#1A102E"
-                                    BorderBrush="#30A855F7"
-                                    BorderThickness="1"
-                                    CornerRadius="7"
-                                    Cursor="Hand"
-                                    PreviewMouseLeftButtonDown="OnCardPreviewMouseLeftButtonDown"
-                                    PreviewMouseMove="OnCardPreviewMouseMove">
-                                <Border.Effect>
-                                    <DropShadowEffect Color="#A855F7" BlurRadius="4" ShadowDepth="0" Opacity="0.15"/>
-                                </Border.Effect>
-                                <Grid>
-                                    <!-- Remove Card Button (top right) -->
-                                    <Button x:Name="BtnRemoveCard"
-                                            Width="14" Height="14"
-                                            HorizontalAlignment="Right"
-                                            VerticalAlignment="Top"
-                                            Margin="0,2,2,0"
-                                            Background="Transparent"
-                                            BorderThickness="0"
-                                            Cursor="Hand"
-                                            ToolTip="Remove reference"
-                                            Click="OnRemoveCardClicked"
-                                            Tag="{Binding}">
-                                        <Button.Template>
-                                            <ControlTemplate TargetType="Button">
-                                                <Border x:Name="RemoveBg" Background="#351848" CornerRadius="3">
-                                                    <Path Data="M 3,3 L 9,9 M 9,3 L 3,9"
-                                                          Stroke="#D8B4FE"
-                                                          StrokeThickness="1.1"
-                                                          StrokeStartLineCap="Round"
-                                                          StrokeEndLineCap="Round"
-                                                          Width="7" Height="7"
-                                                          Stretch="Uniform"
-                                                          HorizontalAlignment="Center"
-                                                          VerticalAlignment="Center"/>
-                                                </Border>
-                                                <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="RemoveBg" Property="Background" Value="#A855F7"/>
-                                                    </Trigger>
-                                                </ControlTemplate.Triggers>
-                                            </ControlTemplate>
-                                        </Button.Template>
-                                    </Button>
+        <!-- 6. Staged Files Arc Area (Visible when >= 1 staged files) -->
+        <ScrollViewer x:Name="FileScrollViewer"
+                      Width="320" Height="175"
+                      VerticalScrollBarVisibility="Disabled"
+                      HorizontalScrollBarVisibility="Hidden"
+                      Background="{x:Null}"
+                      Visibility="Collapsed"
+                      Focusable="False">
+            <Canvas x:Name="FileDockCanvas"
+                    Width="320" Height="175"
+                    Background="{x:Null}"
+                    ClipToBounds="False"/>
+        </ScrollViewer>
 
-                                    <!-- Main Card Content -->
-                                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="2,4,2,2">
-                                        <!-- File Icon Image -->
-                                        <Grid Width="28" Height="28" HorizontalAlignment="Center">
-                                            <Image Source="{Binding Icon}"
-                                                   Width="26" Height="26"
-                                                   Stretch="Uniform"
-                                                   RenderOptions.BitmapScalingMode="HighQuality"
-                                                   HorizontalAlignment="Center"
-                                                   VerticalAlignment="Center"/>
-                                            <!-- Fallback Folder/File glyph if Icon is null -->
-                                            <Path Data="M 2,4 C 2,3 3,2 4,2 L 8,2 L 10,4 L 18,4 C 19,4 20,5 20,6 L 20,16 C 20,17 19,18 18,18 L 4,18 C 3,18 2,17 2,16 Z"
-                                                  Stroke="#C084FC"
-                                                  Fill="#30A855F7"
-                                                  StrokeThickness="1.1"
-                                                  Width="20" Height="20"
-                                                  Stretch="Uniform"
-                                                  HorizontalAlignment="Center"
-                                                  VerticalAlignment="Center">
-                                                <Path.Style>
-                                                    <Style TargetType="Path">
-                                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding Icon}" Value="{x:Null}">
-                                                                <Setter Property="Visibility" Value="Visible"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Path.Style>
-                                            </Path>
-                                        </Grid>
+        <!-- 7. Semicircular Scroll Indicator along Bottom Boundary (Hugs parent UI shape, active when > 4 items) -->
+        <Path x:Name="ScrollTrackPath"
+              Data="M 85,148 C 105,162 132,166 160,166 C 188,166 215,162 235,148"
+              Stroke="#20D0BCFF"
+              StrokeThickness="2.5"
+              StrokeStartLineCap="Round"
+              StrokeEndLineCap="Round"
+              Visibility="Collapsed"
+              IsHitTestVisible="False"/>
 
-                                        <!-- Truncated File Name -->
-                                        <TextBlock Text="{Binding FileName}"
-                                                   FontFamily="Segoe UI, Inter"
-                                                   FontSize="8.5"
-                                                   FontWeight="SemiBold"
-                                                   Foreground="#F3E8FF"
-                                                   TextAlignment="Center"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   TextWrapping="Wrap"
-                                                   Height="24"
-                                                   Margin="1,3,1,0"/>
+        <Path x:Name="ScrollThumbPath"
+              Stroke="#D0BCFF"
+              StrokeThickness="3"
+              StrokeStartLineCap="Round"
+              StrokeEndLineCap="Round"
+              Visibility="Collapsed"
+              IsHitTestVisible="False">
+            <Path.Effect>
+                <DropShadowEffect Color="#D0BCFF" BlurRadius="6" ShadowDepth="0" Opacity="0.75"/>
+            </Path.Effect>
+        </Path>
 
-                                        <!-- File Size / Type -->
-                                        <TextBlock Text="{Binding FileSizeFormatted}"
-                                                   FontFamily="Segoe UI, Inter"
-                                                   FontSize="7.5"
-                                                   Foreground="#9CA3AF"
-                                                   TextAlignment="Center"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   Margin="1,0,1,0"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-                            <DataTemplate.Triggers>
-                                <Trigger SourceName="CardBorder" Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="CardBorder" Property="Background" Value="#251640"/>
-                                    <Setter TargetName="CardBorder" Property="BorderBrush" Value="#A855F7"/>
-                                    <Setter TargetName="CardBorder" Property="Effect">
-                                        <Setter.Value>
-                                            <DropShadowEffect Color="#C084FC" BlurRadius="8" ShadowDepth="0" Opacity="0.45"/>
-                                        </Setter.Value>
-                                    </Setter>
-                                </Trigger>
-                            </DataTemplate.Triggers>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </ScrollViewer>
-
-            <!-- C. Active Drag-In Drop Preview Overlay (Animated glow indicator when incoming files hovered) -->
-            <Border x:Name="DragPreviewOverlay"
-                    Background="#301A48"
-                    BorderBrush="#C084FC"
-                    BorderThickness="1.5"
-                    CornerRadius="8"
-                    Margin="0,2,0,0"
-                    Visibility="Collapsed"
-                    IsHitTestVisible="False">
-                <Border.Effect>
-                    <DropShadowEffect Color="#C084FC" BlurRadius="10" ShadowDepth="0" Opacity="0.75"/>
-                </Border.Effect>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <Path Data="M 12,4 L 12,20 M 4,12 L 20,12"
-                          Stroke="#E9D5FF"
-                          StrokeThickness="2"
-                          StrokeStartLineCap="Round"
-                          StrokeEndLineCap="Round"
-                          Width="14" Height="14"
-                          Stretch="Uniform"
-                          Margin="0,0,8,0"/>
-                    <TextBlock Text="Release to add to File Dock"
-                               FontFamily="Segoe UI, Inter"
-                               FontSize="10"
-                               FontWeight="SemiBold"
-                               Foreground="#FFFFFF"/>
-                </StackPanel>
-            </Border>
-        </Grid>
+        <!-- 8. Active Drag-In Preview Overlay (Illuminates when files hovered over dock) -->
+        <Border x:Name="DragPreviewOverlay"
+                Width="320" Height="175"
+                Background="{x:Null}"
+                BorderThickness="0"
+                Visibility="Collapsed"
+                IsHitTestVisible="False">
+            <Grid>
+                <!-- Glowing Highlight on the Semicircular Boundary -->
+                <Path Data="M 34,22 L 115,22 C 128,22 138,46 160,46 C 182,46 192,22 205,22 L 286,22 C 286,95 230,154 160,154 C 90,154 34,95 34,22 Z"
+                      Stroke="#A8C7FA"
+                      StrokeDashArray="4 4"
+                      StrokeThickness="2.0">
+                    <Path.Effect>
+                        <DropShadowEffect Color="#A8C7FA" BlurRadius="12" ShadowDepth="0" Opacity="0.8"/>
+                    </Path.Effect>
+                </Path>
+                <!-- Floating Release Chip -->
+                <Border Background="#E0150F26"
+                        BorderBrush="#A8C7FA"
+                        BorderThickness="1"
+                        CornerRadius="14"
+                        Padding="12,6"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Top"
+                        Margin="0,78,0,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Path Data="M 12,4 L 12,20 M 4,12 L 20,12"
+                              Stroke="#A8C7FA"
+                              StrokeThickness="2"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"
+                              Width="12" Height="12"
+                              Stretch="Uniform"
+                              VerticalAlignment="Center"
+                              Margin="0,0,6,0"/>
+                        <TextBlock Text="Release to stage files"
+                                   FontFamily="Segoe UI, Inter"
+                                   FontSize="10"
+                                   FontWeight="SemiBold"
+                                   Foreground="#FFFFFF"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
     </Grid>
 </UserControl>

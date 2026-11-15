@@ -27,15 +27,26 @@ public partial class DevAppRow : UserControl
 
     public event Action<OrbitApp, bool>? Toggled;
 
-    private readonly WpfBrush _rowResting = new SolidColorBrush(WpfColor.FromRgb(0x18, 0x11, 0x28));
-    private readonly WpfBrush _rowHover = new SolidColorBrush(WpfColor.FromRgb(0x24, 0x17, 0x3D));
-    private readonly WpfBrush _borderResting = new SolidColorBrush(WpfColor.FromRgb(0x2D, 0x21, 0x46));
-    private readonly WpfBrush _borderHover = new SolidColorBrush(WpfColor.FromRgb(0x56, 0x36, 0x86));
+    private readonly WpfBrush _rowRestingSelected = CreateFrozenBrush(WpfColor.FromArgb(0xD0, 0x29, 0x22, 0x40));
+    private readonly WpfBrush _rowRestingUnselected = CreateFrozenBrush(WpfColor.FromArgb(0xBC, 0x21, 0x1C, 0x32));
+    private readonly WpfBrush _rowHover = CreateFrozenBrush(WpfColor.FromArgb(0xDC, 0x33, 0x2B, 0x4E));
+    private readonly WpfBrush _borderRestingSelected = CreateFrozenBrush(WpfColor.FromArgb(0x62, 0x7E, 0x72, 0xA8));
+    private readonly WpfBrush _borderRestingUnselected = CreateFrozenBrush(WpfColor.FromArgb(0x44, 0x5E, 0x55, 0x7E));
+    private readonly WpfBrush _borderHover = CreateFrozenBrush(WpfColor.FromArgb(0x86, 0x9A, 0x8E, 0xC4));
 
-    private readonly WpfBrush _trackEnabled = new SolidColorBrush(WpfColor.FromRgb(0x8B, 0x5C, 0xF6));
-    private readonly WpfBrush _trackDisabled = new SolidColorBrush(WpfColor.FromRgb(0x24, 0x1B, 0x38));
-    private readonly WpfBrush _trackBorderEnabled = new SolidColorBrush(WpfColor.FromRgb(0xC0, 0x84, 0xFC));
-    private readonly WpfBrush _trackBorderDisabled = new SolidColorBrush(WpfColor.FromRgb(0x4A, 0x35, 0x68));
+    private readonly WpfBrush _trackEnabled = CreateFrozenBrush(WpfColor.FromRgb(0xB0, 0x90, 0xF7));
+    private readonly WpfBrush _trackDisabled = CreateFrozenBrush(WpfColor.FromRgb(0x38, 0x34, 0x47));
+    private readonly WpfBrush _trackBorderEnabled = CreateFrozenBrush(WpfColor.FromRgb(0xCB, 0xB6, 0xFF));
+    private readonly WpfBrush _trackBorderDisabled = CreateFrozenBrush(WpfColor.FromRgb(0x5C, 0x56, 0x70));
+    private readonly WpfBrush _thumbEnabled = CreateFrozenBrush(WpfColor.FromRgb(0xFF, 0xFF, 0xFF));
+    private readonly WpfBrush _thumbDisabled = CreateFrozenBrush(WpfColor.FromRgb(0xEA, 0xE6, 0xF5));
+
+    private static SolidColorBrush CreateFrozenBrush(WpfColor color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
 
     public DevAppRow()
     {
@@ -106,10 +117,19 @@ public partial class DevAppRow : UserControl
     {
         bool isEnabled = App?.IsSelected ?? false;
 
+        if (!IsMouseOver)
+        {
+            RowBorder.Background = isEnabled ? _rowRestingSelected : _rowRestingUnselected;
+            RowBorder.BorderBrush = isEnabled ? _borderRestingSelected : _borderRestingUnselected;
+        }
+
         ToggleTrack.Background = isEnabled ? _trackEnabled : _trackDisabled;
         ToggleTrack.BorderBrush = isEnabled ? _trackBorderEnabled : _trackBorderDisabled;
+        ToggleThumb.Fill = isEnabled ? _thumbEnabled : _thumbDisabled;
+        ToggleThumb.Width = isEnabled ? 15 : 13;
+        ToggleThumb.Height = isEnabled ? 15 : 13;
 
-        ToggleGlow.Opacity = isEnabled ? 0.6 : 0.0;
+        ToggleGlow.Opacity = isEnabled ? 0.28 : 0.0;
 
         if (isEnabled)
         {
@@ -119,7 +139,7 @@ public partial class DevAppRow : UserControl
         else
         {
             ToggleThumb.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
-            ToggleThumb.Margin = new Thickness(2.5, 0, 0, 0);
+            ToggleThumb.Margin = new Thickness(3, 0, 0, 0);
         }
     }
 
@@ -131,8 +151,9 @@ public partial class DevAppRow : UserControl
 
     private void OnMouseLeave(object sender, MouseEventArgs e)
     {
-        RowBorder.Background = _rowResting;
-        RowBorder.BorderBrush = _borderResting;
+        bool isEnabled = App?.IsSelected ?? false;
+        RowBorder.Background = isEnabled ? _rowRestingSelected : _rowRestingUnselected;
+        RowBorder.BorderBrush = isEnabled ? _borderRestingSelected : _borderRestingUnselected;
     }
 
     private void OnRowClicked(object sender, MouseButtonEventArgs e)

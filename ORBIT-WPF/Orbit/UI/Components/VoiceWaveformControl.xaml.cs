@@ -9,39 +9,41 @@ using MediaColor = System.Windows.Media.Color;
 namespace Orbit.UI.Components;
 
 /// <summary>
-/// Lightweight, smooth 30-60 FPS horizontal audio waveform visualizer.
-/// Symmetrically renders vertical rounded capsule bars reacting to real microphone RMS intensity.
+/// Lightweight, smooth 60 FPS symmetrical audio waveform visualizer for Material 3 Expressive Voice Assistant.
+/// Symmetrically renders two groups of 5 vertical rounded capsule bars reacting to real microphone RMS intensity.
 /// Reuses pre-created UI elements to prevent garbage collection churn.
 /// </summary>
 public partial class VoiceWaveformControl : UserControl
 {
-    private const int BarCount = 20;
-    private const double BarWidth = 3.5;
-    private const double BarSpacing = 3.5;
-    private const double MinBarHeight = 4.5;
-    private const double MaxBarHeight = 22.0;
+    private const int SideBarCount = 5;
+    private const double BarWidth = 3.2;
+    private const double CenterY = 36.0;
 
-    private readonly WpfRectangle[] _bars = new WpfRectangle[BarCount];
-    private readonly double[] _currentHeights = new double[BarCount];
-    private readonly double[] _targetHeights = new double[BarCount];
+    // Symmetrical horizontal centers for the 5 bars on the left and 5 on the right
+    // Outer circular mic container is centered at X=100 with diameter 44 (spanning X=78 to X=122)
+    private static readonly double[] LeftBarX = { 42.0, 48.5, 55.0, 61.5, 68.0 };
+    private static readonly double[] RightBarX = { 158.0, 151.5, 145.0, 138.5, 132.0 };
 
-    private static readonly SolidColorBrush CenterBarBrush = CreateCenterBarBrush();
-    private static readonly SolidColorBrush OuterBarBrush = CreateOuterBarBrush();
+    // Natural acoustic curve: outermost dot, rising to peak in the middle, then tapering toward mic container
+    private static readonly double[] RestingHeights = { 4.0, 6.0, 10.0, 7.5, 5.0 };
+    private static readonly double[] MaxHeights = { 8.0, 15.0, 24.0, 18.0, 12.0 };
+
+    private readonly WpfRectangle[] _leftBars = new WpfRectangle[SideBarCount];
+    private readonly WpfRectangle[] _rightBars = new WpfRectangle[SideBarCount];
+    private readonly double[] _currentHeights = new double[SideBarCount];
+    private readonly double[] _targetHeights = new double[SideBarCount];
+
+    private static readonly SolidColorBrush OutermostDotBrush = CreateBrush(MediaColor.FromArgb(0xCC, 0xD0, 0xBC, 0xFF));
+    private static readonly SolidColorBrush StandardBarBrush = CreateBrush(MediaColor.FromRgb(0xD0, 0xBC, 0xFF));
+    private static readonly SolidColorBrush PeakBarBrush = CreateBrush(MediaColor.FromRgb(0xEE, 0xE0, 0xFF));
 
     private float _latestIntensity = 0f;
     private bool _isRendering = false;
     private double _phase = 0.0;
 
-    private static SolidColorBrush CreateCenterBarBrush()
+    private static SolidColorBrush CreateBrush(MediaColor color)
     {
-        var brush = new SolidColorBrush(MediaColor.FromRgb(0xC0, 0x84, 0xFC)); // Neon purple
-        brush.Freeze();
-        return brush;
-    }
-
-    private static SolidColorBrush CreateOuterBarBrush()
-    {
-        var brush = new SolidColorBrush(MediaColor.FromArgb(0x99, 0xA8, 0x55, 0xF7)); // Soft translucent purple
+        var brush = new SolidColorBrush(color);
         brush.Freeze();
         return brush;
     }
@@ -59,24 +61,38 @@ public partial class VoiceWaveformControl : UserControl
     {
         WaveformCanvas.Children.Clear();
 
-        for (int i = 0; i < BarCount; i++)
+        for (int k = 0; k < SideBarCount; k++)
         {
-            // Center bars are brighter, outer bars fade softly
-            bool isCenter = i >= (BarCount / 2 - 5) && i <= (BarCount / 2 + 4);
-            var rect = new WpfRectangle
+            SolidColorBrush brush = k == 0 ? OutermostDotBrush : (k == 2 ? PeakBarBrush : StandardBarBrush);
+
+            var leftRect = new WpfRectangle
             {
                 Width = BarWidth,
-                Height = MinBarHeight,
-                RadiusX = 1.75,
-                RadiusY = 1.75,
-                Fill = isCenter ? CenterBarBrush : OuterBarBrush
+                Height = RestingHeights[k],
+                RadiusX = BarWidth / 2.0,
+                RadiusY = BarWidth / 2.0,
+                Fill = brush
             };
 
-            _bars[i] = rect;
-            _currentHeights[i] = MinBarHeight;
-            _targetHeights[i] = MinBarHeight;
-            WaveformCanvas.Children.Add(rect);
+            var rightRect = new WpfRectangle
+            {
+                Width = BarWidth,
+                Height = RestingHeights[k],
+                RadiusX = BarWidth / 2.0,
+                RadiusY = BarWidth / 2.0,
+                Fill = brush
+            };
+
+            _leftBars[k] = leftRect;
+            _rightBars[k] = rightRect;
+            _currentHeights[k] = RestingHeights[k];
+            _targetHeights[k] = RestingHeights[k];
+
+            WaveformCanvas.Children.Add(leftRect);
+            WaveformCanvas.Children.Add(rightRect);
         }
+
+        LayoutBars();
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -107,12 +123,13 @@ public partial class VoiceWaveformControl : UserControl
         _isRendering = false;
         CompositionTarget.Rendering -= OnRenderingFrame;
 
-        // Reset bars to minimum resting height
-        for (int i = 0; i < BarCount; i++)
+        // Reset bars smoothly to resting heights
+        for (int k = 0; k < SideBarCount; k++)
         {
-            _currentHeights[i] = MinBarHeight;
-            _targetHeights[i] = MinBarHeight;
-            _bars[i].Height = MinBarHeight;
+            _currentHeights[k] = RestingHeights[k];
+            _targetHeights[k] = RestingHeights[k];
+            _leftBars[k].Height = RestingHeights[k];
+            _rightBars[k].Height = RestingHeights[k];
         }
         LayoutBars();
     }
@@ -122,7 +139,6 @@ public partial class VoiceWaveformControl : UserControl
     /// </summary>
     public void SetAudioIntensity(float intensity)
     {
-        // Smooth instantaneous intensity updates
         _latestIntensity = Math.Clamp(intensity, 0f, 1f);
     }
 
@@ -130,48 +146,48 @@ public partial class VoiceWaveformControl : UserControl
     {
         if (!_isRendering) return;
 
-        double canvasHeight = ActualHeight > 0 ? ActualHeight : 30.0;
-        _phase += 0.09;
+        _phase += 0.055;
+        double intensity = _latestIntensity;
 
-        int half = BarCount / 2;
-
-        for (int i = 0; i < BarCount; i++)
+        for (int k = 0; k < SideBarCount; k++)
         {
-            // Symmetrical distance from center (0 at center, 1 at ends)
-            double distFromCenter = Math.Abs(i - (half - 0.5)) / (double)half;
-            double envelope = Math.Cos(distFromCenter * (Math.PI / 2.2)); // Smooth bell-curve
+            double resting = RestingHeights[k];
+            double max = MaxHeights[k];
 
-            // Elegant flowing idle breathing wave: continuous organic motion
-            double idleBreathing = (Math.Sin(_phase + (i * 0.45)) * 0.5 + 0.5) * 4.0 * envelope;
+            // Subtle flowing idle breathing wave during silence state
+            double idleBreathing = Math.Sin(_phase + k * 0.75) * 1.2;
 
-            // When user speaks, react dynamically and proportionally to RMS intensity
-            double speechFactor = Math.Min(1.0, _latestIntensity * 3.5);
-            double voiceJitter = Math.Sin(_phase * 2.8 + i * 0.75) * 0.2 + 0.8;
-            double speechHeight = speechFactor * (MaxBarHeight - MinBarHeight) * envelope * voiceJitter;
+            // When user speaks, react dynamically and proportionally to actual RMS intensity
+            double speechFactor = Math.Min(1.0, intensity * 3.4);
+            double voiceJitter = 1.0 + Math.Sin(_phase * 2.2 + k * 1.1) * 0.15;
+            double speechHeight = speechFactor * (max - resting) * voiceJitter;
 
-            double target = MinBarHeight + Math.Max(idleBreathing, speechHeight);
-            _targetHeights[i] = Math.Clamp(target, MinBarHeight, MaxBarHeight);
+            double target = resting + Math.Max(idleBreathing, speechHeight);
+            _targetHeights[k] = Math.Clamp(target, resting - 0.5, max);
 
-            // Responsive exponential smoothing (lerp) towards target height for fluid animation
-            _currentHeights[i] += (_targetHeights[i] - _currentHeights[i]) * 0.42;
+            // Responsive exponential smoothing (lerp) towards target height
+            _currentHeights[k] += (_targetHeights[k] - _currentHeights[k]) * 0.36;
 
-            _bars[i].Height = _currentHeights[i];
-            Canvas.SetTop(_bars[i], (canvasHeight - _currentHeights[i]) / 2.0);
+            double h = _currentHeights[k];
+            double top = CenterY - (h / 2.0);
+
+            _leftBars[k].Height = h;
+            Canvas.SetTop(_leftBars[k], top);
+
+            _rightBars[k].Height = h;
+            Canvas.SetTop(_rightBars[k], top);
         }
     }
 
     private void LayoutBars()
     {
-        double canvasWidth = ActualWidth > 0 ? ActualWidth : 220.0;
-        double canvasHeight = ActualHeight > 0 ? ActualHeight : 30.0;
-
-        double totalBarsWidth = (BarCount * BarWidth) + ((BarCount - 1) * BarSpacing);
-        double startX = Math.Max(0, (canvasWidth - totalBarsWidth) / 2.0);
-
-        for (int i = 0; i < BarCount; i++)
+        for (int k = 0; k < SideBarCount; k++)
         {
-            Canvas.SetLeft(_bars[i], startX + (i * (BarWidth + BarSpacing)));
-            Canvas.SetTop(_bars[i], (canvasHeight - _bars[i].Height) / 2.0);
+            Canvas.SetLeft(_leftBars[k], LeftBarX[k] - BarWidth / 2.0);
+            Canvas.SetTop(_leftBars[k], CenterY - _leftBars[k].Height / 2.0);
+
+            Canvas.SetLeft(_rightBars[k], RightBarX[k] - BarWidth / 2.0);
+            Canvas.SetTop(_rightBars[k], CenterY - _rightBars[k].Height / 2.0);
         }
     }
 }
