@@ -99,4 +99,65 @@ public class SettingsValidationTests
         settingsService.UpdateEyeGlow(true);
         Assert.True(settingsService.CurrentSettings.EyeGlowEnabled);
     }
+
+    [Fact]
+    public void QuickNotesTranslucency_DefaultsAndClone_ArePreserved()
+    {
+        var settings = new OrbitSettings();
+        Assert.True(settings.QuickNotesAutoTranslucency);
+        Assert.Equal(5, settings.QuickNotesIdleDelaySeconds);
+        Assert.Equal(30, settings.QuickNotesTranslucentOpacityPercent);
+
+        settings.QuickNotesAutoTranslucency = false;
+        settings.QuickNotesIdleDelaySeconds = 12;
+        settings.QuickNotesTranslucentOpacityPercent = 45;
+
+        var clone = settings.Clone();
+        Assert.False(clone.QuickNotesAutoTranslucency);
+        Assert.Equal(12, clone.QuickNotesIdleDelaySeconds);
+        Assert.Equal(45, clone.QuickNotesTranslucentOpacityPercent);
+    }
+
+    [Fact]
+    public void QuickNotesTranslucency_CanBeClampedAndPersisted()
+    {
+        var mockMonitors = new List<MonitorInfo>
+        {
+            new MonitorInfo
+            {
+                DeviceName = "Display1",
+                Bounds = new MonitorBounds(0, 0, 1920, 1080),
+                WorkArea = new MonitorBounds(0, 0, 1920, 1040),
+                IsPrimary = true
+            }
+        };
+
+        var monitorService = new MockMonitorService(mockMonitors);
+        var settingsService = new SettingsService(monitorService);
+
+        var prevAuto = settingsService.CurrentSettings.QuickNotesAutoTranslucency;
+        var prevDelay = settingsService.CurrentSettings.QuickNotesIdleDelaySeconds;
+        var prevOpacity = settingsService.CurrentSettings.QuickNotesTranslucentOpacityPercent;
+
+        try
+        {
+            settingsService.UpdateQuickNotesTranslucencySettings(false, 99, 5);
+            settingsService.LoadSettings();
+
+            Assert.False(settingsService.CurrentSettings.QuickNotesAutoTranslucency);
+            Assert.Equal(30, settingsService.CurrentSettings.QuickNotesIdleDelaySeconds);
+            Assert.Equal(10, settingsService.CurrentSettings.QuickNotesTranslucentOpacityPercent);
+
+            settingsService.UpdateQuickNotesTranslucencySettings(true, 1, 95);
+            settingsService.LoadSettings();
+
+            Assert.True(settingsService.CurrentSettings.QuickNotesAutoTranslucency);
+            Assert.Equal(2, settingsService.CurrentSettings.QuickNotesIdleDelaySeconds);
+            Assert.Equal(80, settingsService.CurrentSettings.QuickNotesTranslucentOpacityPercent);
+        }
+        finally
+        {
+            settingsService.UpdateQuickNotesTranslucencySettings(prevAuto, prevDelay, prevOpacity);
+        }
+    }
 }

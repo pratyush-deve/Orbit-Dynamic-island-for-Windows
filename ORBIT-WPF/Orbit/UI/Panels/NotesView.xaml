@@ -6,6 +6,164 @@
              mc:Ignorable="d" 
              d:DesignHeight="320" d:DesignWidth="470">
 
+    <UserControl.Resources>
+        <!-- Material 3 Switch (ToggleButton) -->
+        <Style x:Key="NotesM3SwitchStyle" TargetType="ToggleButton">
+            <Setter Property="Width" Value="40"/>
+            <Setter Property="Height" Value="22"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="SwitchTrack"
+                                Width="40"
+                                Height="22"
+                                CornerRadius="11"
+                                Background="#261E38"
+                                BorderBrush="#667D71A8"
+                                BorderThickness="1.2"
+                                SnapsToDevicePixels="True">
+                            <Border x:Name="SwitchThumb"
+                                    Width="14"
+                                    Height="14"
+                                    CornerRadius="7"
+                                    Background="#B8ADC9"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    Margin="3,0,0,0"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="SwitchTrack" Property="Background" Value="#9333EA"/>
+                                <Setter TargetName="SwitchTrack" Property="BorderBrush" Value="#C084FC"/>
+                                <Setter TargetName="SwitchThumb" Property="Background" Value="#FFFFFF"/>
+                                <Setter TargetName="SwitchThumb" Property="Margin" Value="20,0,0,0"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <ThicknessAnimation Storyboard.TargetName="SwitchThumb"
+                                                                Storyboard.TargetProperty="Margin"
+                                                                To="20,0,0,0"
+                                                                Duration="0:0:0.15"
+                                                                FillBehavior="Stop">
+                                                <ThicknessAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </ThicknessAnimation.EasingFunction>
+                                            </ThicknessAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <ThicknessAnimation Storyboard.TargetName="SwitchThumb"
+                                                                Storyboard.TargetProperty="Margin"
+                                                                To="3,0,0,0"
+                                                                Duration="0:0:0.15"
+                                                                FillBehavior="Stop">
+                                                <ThicknessAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </ThicknessAnimation.EasingFunction>
+                                            </ThicknessAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="SwitchTrack" Property="BorderBrush" Value="#D8B4FE"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Material 3 Slider -->
+        <Style x:Key="NotesM3SliderRepeatButton" TargetType="RepeatButton">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Focusable" Value="False"/>
+        </Style>
+
+        <Style x:Key="NotesM3SliderStyle" TargetType="Slider">
+            <Setter Property="Height" Value="20"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Background="Transparent" VerticalAlignment="Center" Height="20">
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource NotesM3SliderRepeatButton}" Command="Slider.DecreaseLarge">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Grid Height="18" Background="Transparent">
+                                                    <Border Height="4"
+                                                            VerticalAlignment="Center"
+                                                            CornerRadius="2"
+                                                            Background="#A855F7"/>
+                                                </Grid>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource NotesM3SliderRepeatButton}" Command="Slider.IncreaseLarge">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Grid Height="18" Background="Transparent">
+                                                    <Border Height="4"
+                                                            VerticalAlignment="Center"
+                                                            CornerRadius="2"
+                                                            Background="#35284D"/>
+                                                </Grid>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb x:Name="SliderThumb">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border x:Name="ThumbCircle"
+                                                        Width="13"
+                                                        Height="13"
+                                                        CornerRadius="6.5"
+                                                        Background="#EDE9FE"
+                                                        BorderBrush="#A855F7"
+                                                        BorderThickness="2"
+                                                        SnapsToDevicePixels="True">
+                                                    <Border.Effect>
+                                                        <DropShadowEffect Color="#A855F7"
+                                                                          BlurRadius="6"
+                                                                          ShadowDepth="0"
+                                                                          Opacity="0.45"/>
+                                                    </Border.Effect>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ThumbCircle" Property="Width" Value="15"/>
+                                                        <Setter TargetName="ThumbCircle" Property="Height" Value="15"/>
+                                                        <Setter TargetName="ThumbCircle" Property="CornerRadius" Value="7.5"/>
+                                                        <Setter TargetName="ThumbCircle" Property="Background" Value="#FFFFFF"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
     <Grid HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" MouseLeftButtonDown="OnViewBackgroundMouseDown">
         <Grid.RowDefinitions>
             <!-- Row 0: Minimal Material 3 Header Toolbar with Back, Title, Save Status, Export, and Clear buttons -->
@@ -134,9 +292,69 @@
                            VerticalAlignment="Center"/>
             </StackPanel>
 
-            <!-- Right Toolbar Buttons (Export & Clear) -->
+            <!-- Right Toolbar Buttons (Settings, Export & Clear) -->
             <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
-                
+
+                <!-- Quick Notes Translucency Settings Button (Material 3 Tonal) -->
+                <Button x:Name="BtnSettings"
+                        Width="26"
+                        Height="26"
+                        Margin="0,0,6,0"
+                        VerticalAlignment="Center"
+                        Cursor="Hand"
+                        ToolTip="Quick Notes Appearance &amp; Translucency"
+                        Click="OnSettingsClicked">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="SettingsBorder"
+                                    Background="#D4312A48"
+                                    BorderBrush="#667D71A8"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    RenderTransformOrigin="0.5,0.5">
+                                <Border.RenderTransform>
+                                    <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
+                                </Border.RenderTransform>
+
+                                <!-- Material Symbols Rounded: settings -->
+                                <Viewbox Width="13" Height="13" Stretch="Uniform"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Canvas Width="24" Height="24">
+                                        <Path x:Name="SettingsGlyph"
+                                              Data="M10.8,21 C10.35,21 9.975,20.675 9.9,20.225 L9.65,18.45 C9.15,18.25 8.688,17.988 8.262,17.662 L6.6,18.35 C6.175,18.525 5.675,18.375 5.45,17.975 L4.25,15.9 C4.025,15.5 4.125,15 4.475,14.7 L5.9,13.575 C5.833,13.058 5.833,12.533 5.9,12 L4.475,10.875 C4.125,10.575 4.025,10.075 4.25,9.675 L5.45,7.6 C5.675,7.2 6.175,7.05 6.6,7.225 L8.262,7.912 C8.688,7.588 9.15,7.325 9.65,7.125 L9.9,5.35 C9.975,4.9 10.35,4.575 10.8,4.575 L13.2,4.575 C13.65,4.575 14.025,4.9 14.1,5.35 L14.35,7.125 C14.85,7.325 15.312,7.588 15.738,7.912 L17.4,7.225 C17.825,7.05 18.325,7.2 18.55,7.6 L19.75,9.675 C19.975,10.075 19.875,10.575 19.525,10.875 L18.1,12 C18.167,12.517 18.167,13.042 18.1,13.575 L19.525,14.7 C19.875,15 19.975,15.5 19.75,15.9 L18.55,17.975 C18.325,18.375 17.825,18.525 17.4,18.35 L15.738,17.662 C15.312,17.988 14.85,18.25 14.35,18.45 L14.1,20.225 C14.025,20.675 13.65,21 13.2,21 Z M12,15.5 C13.5,15.5 14.7,14.3 14.7,12.8 C14.7,11.3 13.5,10.1 12,10.1 C10.5,10.1 9.3,11.3 9.3,12.8 C9.3,14.3 10.5,15.5 12,15.5 Z"
+                                              Fill="#EDEAF6"/>
+                                    </Canvas>
+                                </Viewbox>
+                            </Border>
+
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="SettingsBorder" Property="Background" Value="#E4413860"/>
+                                    <Setter TargetName="SettingsBorder" Property="BorderBrush" Value="#96A396CF"/>
+                                    <Setter TargetName="SettingsGlyph" Property="Fill" Value="#FFFFFF"/>
+                                    <Setter TargetName="SettingsBorder" Property="Effect">
+                                        <Setter.Value>
+                                            <DropShadowEffect Color="#7A6FA8"
+                                                              BlurRadius="8"
+                                                              ShadowDepth="0"
+                                                              Opacity="0.26"/>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="SettingsBorder" Property="Background" Value="#B8262038"/>
+                                    <Setter TargetName="SettingsBorder" Property="BorderBrush" Value="#A6B8ACE8"/>
+                                    <Setter TargetName="SettingsBorder" Property="RenderTransform">
+                                        <Setter.Value>
+                                            <ScaleTransform ScaleX="0.94" ScaleY="0.94"/>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+
                 <!-- Save As / Export Button (Material 3 Tonal) -->
                 <Button x:Name="BtnExport"
                         Width="26"
@@ -353,6 +571,236 @@
                 </Border>
             </Grid>
         </Border>
+
+        <!-- 2.5 Material 3 Quick Notes Appearance Settings Overlay -->
+        <Grid x:Name="SettingsOverlay"
+              Grid.Row="1"
+              Visibility="Collapsed"
+              Opacity="0.0"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Stretch">
+            <!-- Click-outside dim backdrop -->
+            <Border Background="#7807040E"
+                    CornerRadius="16"
+                    MouseLeftButtonDown="OnSettingsBackdropMouseDown"/>
+
+            <!-- Floating Material 3 Settings Card -->
+            <Border x:Name="SettingsPanelCard"
+                    Width="312"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Margin="0,4,4,0"
+                    Background="#F5120B20"
+                    BorderBrush="#7C5CBF"
+                    BorderThickness="1"
+                    CornerRadius="14"
+                    Padding="14,10,14,10"
+                    RenderTransformOrigin="0.92,0.0"
+                    MouseLeftButtonDown="OnSettingsCardMouseDown">
+                <Border.RenderTransform>
+                    <ScaleTransform x:Name="SettingsCardScale" ScaleX="0.96" ScaleY="0.96"/>
+                </Border.RenderTransform>
+                <Border.Effect>
+                    <DropShadowEffect Color="#9333EA" BlurRadius="18" ShadowDepth="2" Opacity="0.32"/>
+                </Border.Effect>
+
+                <StackPanel>
+                    <!-- Panel Header -->
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Viewbox Grid.Column="0" Width="12" Height="12" VerticalAlignment="Center" Margin="0,0,6,0">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="M10.8,21 C10.35,21 9.975,20.675 9.9,20.225 L9.65,18.45 C9.15,18.25 8.688,17.988 8.262,17.662 L6.6,18.35 C6.175,18.525 5.675,18.375 5.45,17.975 L4.25,15.9 C4.025,15.5 4.125,15 4.475,14.7 L5.9,13.575 C5.833,13.058 5.833,12.533 5.9,12 L4.475,10.875 C4.125,10.575 4.025,10.075 4.25,9.675 L5.45,7.6 C5.675,7.2 6.175,7.05 6.6,7.225 L8.262,7.912 C8.688,7.588 9.15,7.325 9.65,7.125 L9.9,5.35 C9.975,4.9 10.35,4.575 10.8,4.575 L13.2,4.575 C13.65,4.575 14.025,4.9 14.1,5.35 L14.35,7.125 C14.85,7.325 15.312,7.588 15.738,7.912 L17.4,7.225 C17.825,7.05 18.325,7.2 18.55,7.6 L19.75,9.675 C19.975,10.075 19.875,10.575 19.525,10.875 L18.1,12 C18.167,12.517 18.167,13.042 18.1,13.575 L19.525,14.7 C19.875,15 19.975,15.5 19.75,15.9 L18.55,17.975 C18.325,18.375 17.825,18.525 17.4,18.35 L15.738,17.662 C15.312,17.988 14.85,18.25 14.35,18.45 L14.1,20.225 C14.025,20.675 13.65,21 13.2,21 Z M12,15.5 C13.5,15.5 14.7,14.3 14.7,12.8 C14.7,11.3 13.5,10.1 12,10.1 C10.5,10.1 9.3,11.3 9.3,12.8 C9.3,14.3 10.5,15.5 12,15.5 Z"
+                                      Fill="#C084FC"/>
+                            </Canvas>
+                        </Viewbox>
+
+                        <TextBlock Grid.Column="1"
+                                   Text="QUICK NOTES APPEARANCE"
+                                   FontFamily="Segoe UI Variable Display, Segoe UI"
+                                   FontSize="9.5"
+                                   FontWeight="Bold"
+                                   Foreground="#DDD3FA"
+                                   VerticalAlignment="Center"/>
+
+                        <Button Grid.Column="2"
+                                Width="20"
+                                Height="20"
+                                Cursor="Hand"
+                                ToolTip="Close Settings"
+                                Click="OnCloseSettingsClicked">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="CloseBg"
+                                            Background="#2A203E"
+                                            BorderBrush="#557D71A8"
+                                            BorderThickness="1"
+                                            CornerRadius="7">
+                                        <Viewbox Width="9" Height="9" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Canvas Width="16" Height="16">
+                                                <Path Data="M4,4 L12,12 M12,4 L4,12"
+                                                      Stroke="#CFC7E4"
+                                                      StrokeThickness="2"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="CloseBg" Property="Background" Value="#3E2F5A"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </Grid>
+
+                    <!-- Row 1: Auto Translucency ON/OFF Switch -->
+                    <Grid Margin="0,0,0,7">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0"
+                                   Text="Auto Translucency"
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="#F6F4FC"
+                                   VerticalAlignment="Center"/>
+
+                        <TextBlock x:Name="TxtAutoTranslucencyState"
+                                   Grid.Column="1"
+                                   Text="ON"
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                   FontSize="9.5"
+                                   FontWeight="Bold"
+                                   Foreground="#C084FC"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,8,0"/>
+
+                        <ToggleButton x:Name="TglAutoTranslucency"
+                                      Grid.Column="2"
+                                      Style="{StaticResource NotesM3SwitchStyle}"
+                                      IsChecked="True"
+                                      Checked="OnAutoTranslucencyToggled"
+                                      Unchecked="OnAutoTranslucencyToggled"/>
+                    </Grid>
+
+                    <!-- Row 2: Idle Delay Slider (2-30 seconds, default 5s) -->
+                    <Grid x:Name="IdleDelayRow" Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="108"/>
+                            <ColumnDefinition Width="38"/>
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0"
+                                   Text="Idle Delay"
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                   FontSize="11"
+                                   Foreground="#DFDAF0"
+                                   VerticalAlignment="Center"/>
+
+                        <Slider x:Name="SldIdleDelay"
+                                Grid.Column="1"
+                                Style="{StaticResource NotesM3SliderStyle}"
+                                Minimum="2"
+                                Maximum="30"
+                                Value="5"
+                                TickFrequency="1"
+                                IsSnapToTickEnabled="True"
+                                SmallChange="1"
+                                LargeChange="5"
+                                ValueChanged="OnIdleDelayChanged"/>
+
+                        <TextBlock x:Name="TxtIdleDelayValue"
+                                   Grid.Column="2"
+                                   Text="5s"
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                   FontSize="10.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="#DDD3FA"
+                                   TextAlignment="Right"
+                                   VerticalAlignment="Center"/>
+                    </Grid>
+
+                    <!-- Row 3: Translucent Opacity Slider (10%-80%, default 30%) -->
+                    <Grid x:Name="TranslucentOpacityRow" Margin="0,0,0,7">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="108"/>
+                            <ColumnDefinition Width="38"/>
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0"
+                                   Text="Translucent Opacity"
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                   FontSize="11"
+                                   Foreground="#DFDAF0"
+                                   VerticalAlignment="Center"/>
+
+                        <Slider x:Name="SldTranslucentOpacity"
+                                Grid.Column="1"
+                                Style="{StaticResource NotesM3SliderStyle}"
+                                Minimum="10"
+                                Maximum="80"
+                                Value="30"
+                                TickFrequency="1"
+                                IsSnapToTickEnabled="True"
+                                SmallChange="1"
+                                LargeChange="10"
+                                ValueChanged="OnTranslucentOpacityChanged"/>
+
+                        <TextBlock x:Name="TxtTranslucentOpacityValue"
+                                   Grid.Column="2"
+                                   Text="30%"
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                   FontSize="10.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="#DDD3FA"
+                                   TextAlignment="Right"
+                                   VerticalAlignment="Center"/>
+                    </Grid>
+
+                    <!-- Row 4: Restore Opacity (100% target) -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0"
+                                   Text="Restore Opacity"
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                   FontSize="11"
+                                   Foreground="#DFDAF0"
+                                   VerticalAlignment="Center"/>
+
+                        <Border Grid.Column="1"
+                                Background="#2D2246"
+                                BorderBrush="#668E79BD"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="8,2">
+                            <TextBlock Text="100%"
+                                       FontFamily="Segoe UI Variable Text, Segoe UI"
+                                       FontSize="9.5"
+                                       FontWeight="Bold"
+                                       Foreground="#DDD3FA"/>
+                        </Border>
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Grid>
 
         <!-- 3. Confirmation Dialog Overlay for Clearing Notes -->
         <Border x:Name="ClearConfirmationOverlay"

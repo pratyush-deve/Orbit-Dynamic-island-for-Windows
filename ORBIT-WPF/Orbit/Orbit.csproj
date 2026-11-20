@@ -24,20 +24,26 @@
   <ItemGroup>
     <Resource Include="Assets\ORBIT.ico" />
     <Resource Include="Assets\ORBIT.png" />
+    <Resource Include="Assets\loading.json" />
+    <None Update="Assets\loading.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="LottieSharp" Version="2.4.3" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.14" />
     <PackageReference Include="System.Management" Version="10.0.14" />
     <PackageReference Include="Whisper.net" Version="1.9.1" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
+    <PackageReference Include="org.k2fsa.sherpa.onnx" Version="2.0.1" />
   </ItemGroup>
 
   <Target Name="CopyWhisperRuntimesToPublish" AfterTargets="Publish">
     <ItemGroup>
       <WhisperNativeFiles Include="$(TargetDir)runtimes\**\*.*" />
-      <WhisperWinX64Files Include="$(TargetDir)runtimes\win-x64\*.*" />
+      <WhisperWinX64Files Include="$(TargetDir)runtimes\win-x64\**\*.*" />
     </ItemGroup>
     <Copy SourceFiles="@(WhisperNativeFiles)" DestinationFolder="$(PublishDir)runtimes\%(RecursiveDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(WhisperWinX64Files)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />

@@ -11,6 +11,7 @@ public interface ISettingsService
     void LoadSettings();
     void SaveSettings();
     void UpdateEyeGlow(bool enabled);
+    void UpdateQuickNotesTranslucencySettings(bool autoTranslucencyEnabled, int idleDelaySeconds, int translucentOpacityPercent);
     (double X, double Y) GetTopCenterPosition(double windowWidth);
 }
 
@@ -51,6 +52,14 @@ public sealed class SettingsService : ISettingsService
                     var loaded = JsonSerializer.Deserialize<OrbitSettings>(json);
                     if (loaded != null)
                     {
+                        if (loaded.QuickNotesIdleDelaySeconds < 2 || loaded.QuickNotesIdleDelaySeconds > 30)
+                        {
+                            loaded.QuickNotesIdleDelaySeconds = 5;
+                        }
+                        if (loaded.QuickNotesTranslucentOpacityPercent < 10 || loaded.QuickNotesTranslucentOpacityPercent > 80)
+                        {
+                            loaded.QuickNotesTranslucentOpacityPercent = 30;
+                        }
                         CurrentSettings = loaded;
                         OrbitLogger.Info(LogCategory, $"Loaded settings from {_settingsFilePath}. EyeGlow: {CurrentSettings.EyeGlowEnabled}");
                         return;
@@ -90,6 +99,17 @@ public sealed class SettingsService : ISettingsService
         CurrentSettings.EyeGlowEnabled = enabled;
         SaveSettings();
         OrbitLogger.Info(LogCategory, $"Eye glow preference updated: {enabled}");
+    }
+
+    public void UpdateQuickNotesTranslucencySettings(bool autoTranslucencyEnabled, int idleDelaySeconds, int translucentOpacityPercent)
+    {
+        CurrentSettings.QuickNotesAutoTranslucency = autoTranslucencyEnabled;
+        CurrentSettings.QuickNotesIdleDelaySeconds = Math.Clamp(idleDelaySeconds, 2, 30);
+        CurrentSettings.QuickNotesTranslucentOpacityPercent = Math.Clamp(translucentOpacityPercent, 10, 80);
+        SaveSettings();
+        OrbitLogger.Info(
+            LogCategory,
+            $"Quick Notes translucency settings updated: Enabled={autoTranslucencyEnabled}, IdleDelay={CurrentSettings.QuickNotesIdleDelaySeconds}s, Opacity={CurrentSettings.QuickNotesTranslucentOpacityPercent}%");
     }
 
     public (double X, double Y) GetTopCenterPosition(double windowWidth)

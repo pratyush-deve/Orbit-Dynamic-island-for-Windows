@@ -20,6 +20,11 @@ public interface IAudioCaptureService : IDisposable
     event EventHandler<float>? AudioLevelUpdated;
 
     /// <summary>
+    /// Event raised when a chunk of resampled 16 kHz mono normalized float audio samples (-1.0 to 1.0) is available for streaming ASR.
+    /// </summary>
+    event EventHandler<float[]>? AudioSamplesCaptured;
+
+    /// <summary>
     /// Event raised when an error occurs during capture (e.g. device disconnected or access denied).
     /// </summary>
     event EventHandler<string>? CaptureErrorOccurred;

@@ -207,4 +207,39 @@ public class FileSystemServiceTests : IDisposable
         Assert.NotNull(res.Detail);
         Assert.True(Directory.Exists(res.Detail));
     }
+
+    [Fact]
+    public async Task ListDirectory_WithEmptyPathAndDesktopLocation_ResolvesSuccessfully()
+    {
+        var res = await _service.ListDirectoryAsync("desktop", string.Empty);
+        Assert.True(res.Success);
+        Assert.NotNull(res.Entries);
+        Assert.NotNull(res.TargetPath);
+        Assert.Contains(Path.GetFileName(_testRoot), res.TargetPath, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ListDirectory_WithEmptyLocationAndDesktopPath_ResolvesSuccessfully()
+    {
+        var res = await _service.ListDirectoryAsync(string.Empty, "desktop");
+        Assert.True(res.Success);
+        Assert.NotNull(res.Entries);
+        Assert.NotNull(res.TargetPath);
+    }
+
+    [Fact]
+    public void ValidateAndResolvePath_RejectsBothEmptyLocationAndPath()
+    {
+        var (isAllowed, canonical, error) = _service.ValidateAndResolvePath(string.Empty, string.Empty);
+        Assert.False(isAllowed);
+        Assert.Equal("Path cannot be empty.", error);
+    }
+
+    [Fact]
+    public void ValidateAndResolvePath_RejectsPathTraversalInLocation()
+    {
+        var (isAllowed, canonical, error) = _service.ValidateAndResolvePath("desktop/../sensitive", "file.txt");
+        Assert.False(isAllowed);
+        Assert.Contains("traversal", error, StringComparison.OrdinalIgnoreCase);
+    }
 }

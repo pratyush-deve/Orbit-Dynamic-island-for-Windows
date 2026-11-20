@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Orbit.Models;
 using Orbit.Services.Commands;
 using Orbit.Services.Commands.Handlers;
+using Orbit.Services.DevWorkspace;
 using Orbit.Services.Notes;
 using Xunit;
 
@@ -723,6 +724,106 @@ public class CommandParserAndExecutionTests
         Assert.Equal("google", intent.Scope);
         Assert.Equal(expectedQuery, intent.Target, ignoreCase: true);
         Assert.True(intent.Confidence >= 0.80f);
+    }
+
+    [Theory]
+    [InlineData("Activate workspace")]
+    [InlineData("Activate my workspace")]
+    [InlineData("Activate DEV workspace")]
+    [InlineData("Launch dev workspace")]
+    [InlineData("Start my workspace")]
+    [InlineData("Open my workspace")]
+    [InlineData("Could you please activate my workspace")]
+    [InlineData("Please launch my dev workspace")]
+    public void CommandParser_RecognizesActivateWorkspaceVariants(string input)
+    {
+        var intent = _parser.Parse(input);
+        Assert.Equal(CommandType.ActivateWorkspace, intent.Type);
+        Assert.True(intent.Confidence >= 0.90f);
+        Assert.Equal("DEV Workspace", intent.Target);
+    }
+
+    [Fact]
+    public async Task ActivateWorkspaceHandler_HandlesEmptyWorkspaceGracefully()
+    {
+        var fakeWorkspace = new FakeDevWorkspaceService();
+        var handler = new ActivateWorkspaceHandler(fakeWorkspace);
+        var intent = _parser.Parse("Activate my workspace");
+
+        var result = await handler.ExecuteAsync(intent);
+
+        Assert.False(result.Success);
+        Assert.Equal(1, fakeWorkspace.InitializeCalls);
+        Assert.Equal(0, fakeWorkspace.LaunchCalls);
+        Assert.Contains("No applications are configured", result.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ActivateWorkspaceHandler_InvokesLaunchWorkspaceAsync()
+    {
+        var app = new DevApp { Id = "vscode", Name = "VS Code", IsSelected = true };
+        var fakeWorkspace = new FakeDevWorkspaceService(
+            discoveredApps: new[] { app },
+            nextLaunchResult: new LaunchWorkspaceResult(2, 1, 1, new List<string>()));
+
+        var handler = new ActivateWorkspaceHandler(fakeWorkspace);
+        var intent = _parser.Parse("Launch dev workspace");
+
+        var result = await handler.ExecuteAsync(intent);
+
+        Assert.True(result.Success);
+        Assert.Equal(1, fakeWorkspace.LaunchCalls);
+        Assert.Contains("1 launched", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("1 brought to focus", result.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class FakeDevWorkspaceService : IDevWorkspaceService
+    {
+        private readonly List<DevApp> _allApps;
+        private readonly LaunchWorkspaceResult _launchResult;
+
+        public event Action? WorkspaceChanged;
+
+        public FakeDevWorkspaceService(
+            IEnumerable<DevApp>? discoveredApps = null,
+            LaunchWorkspaceResult? nextLaunchResult = null)
+        {
+            _allApps = discoveredApps != null ? new List<DevApp>(discoveredApps) : new List<DevApp>();
+            _launchResult = nextLaunchResult ?? new LaunchWorkspaceResult(0, 0, 0, new List<string>());
+        }
+
+        public int InitializeCalls { get; private set; }
+        public int LaunchCalls { get; private set; }
+
+        public IReadOnlyList<DevApp> SelectedApps => _allApps.FindAll(a => a.IsSelected);
+        public IReadOnlyList<DevApp> AllDiscoveredApps => _allApps;
+        public bool IsInitializing => false;
+
+        public Task InitializeAsync()
+        {
+            InitializeCalls++;
+            return Task.CompletedTask;
+        }
+
+        public Task RefreshDiscoveryAsync() => Task.CompletedTask;
+
+        public void ToggleAppSelection(string appId, bool isSelected)
+        {
+            var match = _allApps.Find(a => string.Equals(a.Id, appId, StringComparison.OrdinalIgnoreCase));
+            if (match != null)
+            {
+                match.IsSelected = isSelected;
+                WorkspaceChanged?.Invoke();
+            }
+        }
+
+        public Task<LaunchWorkspaceResult> LaunchWorkspaceAsync()
+        {
+            LaunchCalls++;
+            return Task.FromResult(_launchResult);
+        }
+
+        public void Dispose() { }
     }
 }
 

@@ -73,59 +73,99 @@ public class FileSystemService : IFileSystemService
 
     public (bool IsAllowed, string CanonicalPath, string? Error) ValidateAndResolvePath(string? location, string? path)
     {
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return (false, string.Empty, "Path cannot be empty.");
-        }
-
-        string rawPath = path.Trim('\"', '\'', ' ', '\t');
+        string rawPath = (path ?? string.Empty).Trim('\"', '\'', ' ', '\t');
         rawPath = rawPath.Replace('/', Path.DirectorySeparatorChar);
 
+        string rawLoc = (location ?? string.Empty).Trim('\"', '\'', ' ', '\t');
+        rawLoc = rawLoc.Replace('/', Path.DirectorySeparatorChar);
+
         // Disallow dangerous traversal sequences
-        if (rawPath.Contains("..") || rawPath.Contains("/..") || rawPath.Contains("\\.."))
+        if (rawPath.Contains("..") || rawPath.Contains("/..") || rawPath.Contains("\\..") ||
+            rawLoc.Contains("..") || rawLoc.Contains("/..") || rawLoc.Contains("\\.."))
         {
             return (false, string.Empty, "Path traversal ('..') is strictly prohibited.");
         }
 
+        // If path is empty, check if location specifies a valid target
+        if (string.IsNullOrWhiteSpace(rawPath))
+        {
+            if (string.IsNullOrWhiteSpace(rawLoc))
+            {
+                return (false, string.Empty, "Path cannot be empty.");
+            }
+            // Swap location into rawPath and clear location
+            rawPath = rawLoc;
+            rawLoc = string.Empty;
+        }
+
         string resolvedBase;
 
-        if (Path.IsPathRooted(rawPath))
+        // Check if rawPath is an alias for a well-known special folder
+        string rawPathLower = rawPath.ToLowerInvariant();
+        if (rawPathLower.Equals("desktop", StringComparison.OrdinalIgnoreCase) ||
+            rawPathLower.Equals("바탕 화면", StringComparison.OrdinalIgnoreCase))
+        {
+            resolvedBase = ResolveAllowedRoot("desktop", Environment.SpecialFolder.Desktop);
+        }
+        else if (rawPathLower.Equals("documents", StringComparison.OrdinalIgnoreCase) ||
+                 rawPathLower.Equals("document", StringComparison.OrdinalIgnoreCase) ||
+                 rawPathLower.Equals("docs", StringComparison.OrdinalIgnoreCase) ||
+                 rawPathLower.Equals("문서", StringComparison.OrdinalIgnoreCase))
+        {
+            resolvedBase = ResolveAllowedRoot("documents", Environment.SpecialFolder.MyDocuments);
+        }
+        else if (rawPathLower.StartsWith($"desktop{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
+        {
+            string root = ResolveAllowedRoot("desktop", Environment.SpecialFolder.Desktop);
+            string remainder = rawPath.Substring(8).TrimStart(Path.DirectorySeparatorChar);
+            resolvedBase = Path.Combine(root, remainder);
+        }
+        else if (rawPathLower.StartsWith($"documents{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
+        {
+            string root = ResolveAllowedRoot("documents", Environment.SpecialFolder.MyDocuments);
+            string remainder = rawPath.Substring(10).TrimStart(Path.DirectorySeparatorChar);
+            resolvedBase = Path.Combine(root, remainder);
+        }
+        else if (rawPathLower.StartsWith($"docs{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
+        {
+            string root = ResolveAllowedRoot("documents", Environment.SpecialFolder.MyDocuments);
+            string remainder = rawPath.Substring(5).TrimStart(Path.DirectorySeparatorChar);
+            resolvedBase = Path.Combine(root, remainder);
+        }
+        else if (Path.IsPathRooted(rawPath))
         {
             resolvedBase = rawPath;
         }
         else
         {
-            string loc = (location ?? string.Empty).Trim('\"', '\'', ' ', '\t');
-            loc = loc.Replace('/', Path.DirectorySeparatorChar);
-            string locLower = loc.ToLowerInvariant();
-
+            string locLower = rawLoc.ToLowerInvariant();
             string rootBase;
             string subDir = string.Empty;
 
             if (locLower.StartsWith("doc") || locLower.Contains("document") || locLower.Contains("문서"))
             {
-                rootBase = _allowedRoots.FirstOrDefault(r => r.EndsWith("documents", StringComparison.OrdinalIgnoreCase) || r.EndsWith("문서", StringComparison.OrdinalIgnoreCase))
-                    ?? _allowedRoots.FirstOrDefault() ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+                rootBase = ResolveAllowedRoot("documents", Environment.SpecialFolder.MyDocuments);
 
-                int idx = loc.IndexOf(Path.DirectorySeparatorChar);
-                if (idx >= 0 && idx < loc.Length - 1)
+                int idx = rawLoc.IndexOf(Path.DirectorySeparatorChar);
+                if (idx >= 0 && idx < rawLoc.Length - 1)
                 {
-                    subDir = loc.Substring(idx + 1).Trim(Path.DirectorySeparatorChar);
+                    subDir = rawLoc.Substring(idx + 1).Trim(Path.DirectorySeparatorChar);
                 }
             }
             else
             {
-                rootBase = _allowedRoots.FirstOrDefault(r => r.EndsWith("desktop", StringComparison.OrdinalIgnoreCase) || r.EndsWith("바탕 화면", StringComparison.OrdinalIgnoreCase))
-                    ?? _allowedRoots.FirstOrDefault() ?? Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+                rootBase = ResolveAllowedRoot("desktop", Environment.SpecialFolder.Desktop);
 
-                int idx = loc.IndexOf(Path.DirectorySeparatorChar);
-                if (idx >= 0 && idx < loc.Length - 1)
+                int idx = rawLoc.IndexOf(Path.DirectorySeparatorChar);
+                if (idx >= 0 && idx < rawLoc.Length - 1)
                 {
-                    subDir = loc.Substring(idx + 1).Trim(Path.DirectorySeparatorChar);
+                    subDir = rawLoc.Substring(idx + 1).Trim(Path.DirectorySeparatorChar);
                 }
-                else if (!locLower.Equals("desktop", StringComparison.OrdinalIgnoreCase) && !locLower.Equals("바탕 화면", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(loc))
+                else if (!locLower.Equals("desktop", StringComparison.OrdinalIgnoreCase) &&
+                         !locLower.Equals("바탕 화면", StringComparison.OrdinalIgnoreCase) &&
+                         !string.IsNullOrWhiteSpace(rawLoc))
                 {
-                    subDir = loc;
+                    subDir = rawLoc;
                 }
             }
 
@@ -183,6 +223,15 @@ public class FileSystemService : IFileSystemService
         return (true, canonical, null);
     }
 
+    private string ResolveAllowedRoot(string keyword, Environment.SpecialFolder fallbackFolder)
+    {
+        return _allowedRoots.FirstOrDefault(r =>
+            r.EndsWith(keyword, StringComparison.OrdinalIgnoreCase) ||
+            Path.GetFileName(r).Equals(keyword, StringComparison.OrdinalIgnoreCase))
+            ?? _allowedRoots.FirstOrDefault()
+            ?? Environment.GetFolderPath(fallbackFolder);
+    }
+
     public Task<FileSystemResult> CreateDirectoryAsync(string? location, string path, CancellationToken ct = default)
     {
         var (allowed, canonical, error) = ValidateAndResolvePath(location, path);
@@ -196,9 +245,14 @@ public class FileSystemService : IFileSystemService
             bool alreadyExists = Directory.Exists(canonical);
             Directory.CreateDirectory(canonical);
 
+            if (!Directory.Exists(canonical))
+            {
+                return Task.FromResult(new FileSystemResult(false, $"Verification failed: folder was not created at '{canonical}'.", TargetPath: canonical, Error: "DirectoryNotCreated"));
+            }
+
             string msg = alreadyExists
-                ? $"Directory already exists: {canonical}"
-                : $"Created directory: {canonical}";
+                ? $"Folder already exists: `{canonical}`"
+                : $"✓ Created folder: `{canonical}`";
 
             return Task.FromResult(new FileSystemResult(true, msg, TargetPath: canonical));
         }
@@ -242,9 +296,28 @@ public class FileSystemService : IFileSystemService
                 Directory.CreateDirectory(dir);
             }
 
-            await File.WriteAllTextAsync(canonical, content ?? string.Empty, Encoding.UTF8, ct);
+            if (string.IsNullOrEmpty(content))
+            {
+                await File.WriteAllBytesAsync(canonical, Array.Empty<byte>(), ct);
+            }
+            else
+            {
+                var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+                await File.WriteAllTextAsync(canonical, content, utf8NoBom, ct);
+            }
 
-            string msg = $"Created file: {canonical} ({ (content != null ? $"{content.Length} characters" : "empty") })";
+            // Strict verification on disk
+            var fi = new FileInfo(canonical);
+            if (!fi.Exists)
+            {
+                return new FileSystemResult(false, $"Verification failed: file was not found on disk after creation.", TargetPath: canonical, Error: "FileNotFoundAfterWrite");
+            }
+
+            bool isEmpty = string.IsNullOrEmpty(content) || fi.Length == 0;
+            string msg = isEmpty
+                ? $"✓ Created empty file: `{canonical}`"
+                : $"✓ Created file: `{canonical}` ({content!.Length} characters)";
+
             return new FileSystemResult(true, msg, TargetPath: canonical, Content: content);
         }
         catch (Exception ex)

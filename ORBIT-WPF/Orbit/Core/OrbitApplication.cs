@@ -82,10 +82,10 @@ public sealed class OrbitApplication : IDisposable
         services.AddSingleton<INotesService, NotesService>();
         services.AddSingleton<ISystemMonitorService, SystemMonitorService>();
 
-        // 8.5 Voice Assistant (WASAPI Audio Capture & Offline Whisper Transcription)
+        // 8.5 Voice Assistant (WASAPI Audio Capture & Streaming Sherpa-ONNX Transcription)
         services.AddSingleton<IAudioCaptureService, WasapiAudioCaptureService>();
-        services.AddSingleton<IWhisperModelManager, WhisperModelManager>();
-        services.AddSingleton<IWhisperTranscriptionService, WhisperTranscriptionService>();
+        services.AddSingleton<ISherpaModelManager, SherpaOnnxModelManager>();
+        services.AddSingleton<ISherpaTranscriptionService, SherpaOnnxTranscriptionService>();
         services.AddSingleton<IVoiceSessionManager, VoiceSessionManager>();
 
         // 8.6 Voice Assistant Command Parsing & Execution
@@ -99,17 +99,49 @@ public sealed class OrbitApplication : IDisposable
         services.AddSingleton<ICommandHandler, SystemMetricsHandler>();
         services.AddSingleton<ICommandHandler, ScreenshotHandler>();
         services.AddSingleton<ICommandHandler, NotesHandler>();
+        services.AddSingleton<ICommandHandler, ActivateWorkspaceHandler>();
         services.AddSingleton<Orbit.Services.CodeGeneration.ICodeGenerationService, Orbit.Services.CodeGeneration.CodeGenerationService>();
         services.AddSingleton<ICommandHandler, GenerateCodeHandler>();
         services.AddSingleton<Orbit.Services.FileSystem.IFileSystemService, Orbit.Services.FileSystem.FileSystemService>();
         services.AddSingleton<ICommandHandler, Orbit.Services.Commands.Handlers.FileSystemCommandHandler>();
         services.AddSingleton<IVoiceCommandExecutor, CommandExecutionService>();
 
-        // 8.7 Local AI Assistant (Ollama Server Manager, Ollama Client, Model Lifecycle, AI Assistant Service)
+        // 8.7 AI Assistant (Ollama, Model Lifecycle, Antigravity ACP, AI Backend Registry & Providers)
+        services.AddSingleton<Orbit.Services.Ai.Persistence.IAiConversationRepository, Orbit.Services.Ai.Persistence.SqliteAiConversationRepository>();
         services.AddSingleton<IOllamaServerManager, OllamaServerManager>();
         services.AddSingleton<IOllamaClient, OllamaClient>();
         services.AddSingleton<IModelLifecycleManager, ModelLifecycleManager>();
-        services.AddSingleton<IAiAssistantService, AiAssistantService>();
+        services.AddSingleton<Orbit.Services.Ai.Acp.AcpProcessManager>();
+        services.AddSingleton<Orbit.Services.Ai.Providers.OllamaBackendProvider>();
+        services.AddSingleton<Orbit.Services.Ai.Providers.AntigravityAcpBackendProvider>();
+        services.AddSingleton<IAiBackendRegistry>(sp =>
+        {
+            var registry = new AiBackendRegistry();
+            // Default active provider: Local Qwen 2.5
+            registry.RegisterProvider(sp.GetRequiredService<Orbit.Services.Ai.Providers.OllamaBackendProvider>());
+            // Register independent Antigravity ACP provider
+            registry.RegisterProvider(sp.GetRequiredService<Orbit.Services.Ai.Providers.AntigravityAcpBackendProvider>());
+            return registry;
+        });
+        services.AddSingleton<IAiAssistantService>(sp =>
+        {
+            var repo = sp.GetRequiredService<Orbit.Services.Ai.Persistence.IAiConversationRepository>();
+            // Asynchronously initialize repository in background
+            _ = repo.InitializeAsync();
+
+            return new AiAssistantService(
+                sp.GetRequiredService<IAiBackendRegistry>(),
+                sp.GetRequiredService<AppRegistry>(),
+                sp.GetService<ICommandParser>(),
+                sp.GetService<IVoiceCommandExecutor>(),
+                sp.GetService<Orbit.Services.SystemMonitor.ISystemMonitorService>(),
+                sp.GetService<Orbit.Services.CodeGeneration.ICodeGenerationService>(),
+                sp.GetService<Orbit.Services.FileSystem.IFileSystemService>(),
+                sp.GetService<IOllamaClient>(),
+                sp.GetService<IModelLifecycleManager>(),
+                repo
+            );
+        });
 
         // 9. Windows
         services.AddSingleton<MainWindow>();
@@ -141,8 +173,11 @@ public sealed class OrbitApplication : IDisposable
             _serviceProvider.GetService<IAntigravityDatabaseObserver>()?.Dispose();
             _serviceProvider.GetService<IAntigravityProcessMonitor>()?.Dispose();
             _serviceProvider.GetService<IAntigravityTranscriptWatcher>()?.Dispose();
+            _serviceProvider.GetService<Orbit.Services.Ai.Persistence.IAiConversationRepository>()?.Dispose();
             _serviceProvider.GetService<IOllamaServerManager>()?.Dispose();
+            _serviceProvider.GetService<IAiBackendRegistry>()?.Dispose();
             _serviceProvider.GetService<IVoiceSessionManager>()?.Dispose();
+            _serviceProvider.GetService<ISherpaTranscriptionService>()?.Dispose();
             _serviceProvider.Dispose();
         }
         catch (Exception ex)

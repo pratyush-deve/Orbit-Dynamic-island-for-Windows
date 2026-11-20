@@ -2,9 +2,11 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Orbit.Core;
+using Orbit.Services;
 using Orbit.Services.Notes;
 using Color = System.Windows.Media.Color;
 using ColorConverter = System.Windows.Media.ColorConverter;
@@ -22,12 +24,24 @@ public partial class NotesView : UserControl, IDisposable
     private const string LogCategory = "NOTES_VIEW";
 
     public event Action? BackRequested;
+    public event Action? UserActivityDetected;
+    public event Action? TranslucencySettingsChanged;
 
     private INotesService _notesService;
+    private ISettingsService? _settingsService;
     private readonly DispatcherTimer _autoSaveTimer;
     private bool _isLoaded;
     private bool _hasUnsavedChanges;
     private bool _disposed;
+    private bool _isUpdatingSettingsUi;
+    private bool _isSettingsOpen;
+    private bool _isExportDialogOpen;
+
+    public bool IsSettingsOpen => _isSettingsOpen;
+    public bool IsExportDialogOpen => _isExportDialogOpen;
+    public bool IsSliderDragging =>
+        (SldIdleDelay?.IsMouseCaptureWithin == true) ||
+        (SldTranslucentOpacity?.IsMouseCaptureWithin == true);
 
     private static readonly SolidColorBrush BrushSavedDot = new((Color)ColorConverter.ConvertFromString("#10B981"));
     private static readonly SolidColorBrush BrushSavingDot = new((Color)ColorConverter.ConvertFromString("#C084FC"));
@@ -47,12 +61,13 @@ public partial class NotesView : UserControl, IDisposable
         _autoSaveTimer.Tick += OnAutoSaveTimerTick;
 
         TxtEditor.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(OnEditorScrollChanged));
+        TxtEditor.SelectionChanged += (s, e) => { if (IsVisible) UserActivityDetected?.Invoke(); };
         SizeChanged += (s, e) => UpdateScrollIndicator();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
 
-    public void Initialize(INotesService? notesService = null)
+    public void Initialize(INotesService? notesService = null, ISettingsService? settingsService = null)
     {
         if (_notesService != null)
         {
@@ -64,10 +79,17 @@ public partial class NotesView : UserControl, IDisposable
             _notesService = notesService;
         }
 
+        if (settingsService != null)
+        {
+            _settingsService = settingsService;
+        }
+
         if (_notesService != null)
         {
             _notesService.NotesUpdated += OnNotesServiceUpdated;
         }
+
+        SyncSettingsUi();
         LoadSavedContent();
     }
 
@@ -154,6 +176,10 @@ public partial class NotesView : UserControl, IDisposable
         _autoSaveTimer.Start();
 
         UpdateScrollIndicator();
+        if (IsVisible)
+        {
+            UserActivityDetected?.Invoke();
+        }
     }
 
     private void OnAutoSaveTimerTick(object? sender, EventArgs e)
@@ -186,8 +212,17 @@ public partial class NotesView : UserControl, IDisposable
     /// </summary>
     private void OnEditorPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        UserActivityDetected?.Invoke();
+
         if (e.Key == Key.Escape)
         {
+            if (_isSettingsOpen)
+            {
+                e.Handled = true;
+                CloseSettingsPanel();
+                return;
+            }
+
             e.Handled = true;
             SaveCurrentNotesSynchronously();
             BackRequested?.Invoke();
@@ -266,6 +301,8 @@ public partial class NotesView : UserControl, IDisposable
     /// </summary>
     private void OnEditorPreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
+        UserActivityDetected?.Invoke();
+
         var sv = GetEditorScrollViewer();
         if (sv != null && sv.ScrollableHeight > 0)
         {
@@ -315,9 +352,219 @@ public partial class NotesView : UserControl, IDisposable
         NotesScrollThumbTransform.Y = scrollRatio * availableThumbTrack;
     }
 
+    private void SyncSettingsUi()
+    {
+        if (TglAutoTranslucency == null || SldIdleDelay == null || SldTranslucentOpacity == null)
+        {
+            return;
+        }
+
+        _isUpdatingSettingsUi = true;
+        try
+        {
+            var settings = _settingsService?.CurrentSettings;
+            bool enabled = settings?.QuickNotesAutoTranslucency ?? true;
+            int idleDelay = Math.Clamp(settings?.QuickNotesIdleDelaySeconds ?? 5, 2, 30);
+            int opacityPercent = Math.Clamp(settings?.QuickNotesTranslucentOpacityPercent ?? 30, 10, 80);
+
+            TglAutoTranslucency.IsChecked = enabled;
+            SldIdleDelay.Value = idleDelay;
+            SldTranslucentOpacity.Value = opacityPercent;
+
+            UpdateSettingsControlStates(enabled, idleDelay, opacityPercent);
+        }
+        finally
+        {
+            _isUpdatingSettingsUi = false;
+        }
+    }
+
+    private void UpdateSettingsControlStates(bool enabled, int idleDelaySeconds, int opacityPercent)
+    {
+        if (TxtAutoTranslucencyState != null)
+        {
+            TxtAutoTranslucencyState.Text = enabled ? "ON" : "OFF";
+            TxtAutoTranslucencyState.Foreground = enabled ? BrushSavingDot : BrushSavedText;
+        }
+
+        if (TxtIdleDelayValue != null)
+        {
+            TxtIdleDelayValue.Text = $"{idleDelaySeconds}s";
+        }
+
+        if (TxtTranslucentOpacityValue != null)
+        {
+            TxtTranslucentOpacityValue.Text = $"{opacityPercent}%";
+        }
+
+        if (IdleDelayRow != null)
+        {
+            IdleDelayRow.IsEnabled = enabled;
+            IdleDelayRow.Opacity = enabled ? 1.0 : 0.45;
+        }
+
+        if (TranslucentOpacityRow != null)
+        {
+            TranslucentOpacityRow.IsEnabled = enabled;
+            TranslucentOpacityRow.Opacity = enabled ? 1.0 : 0.45;
+        }
+    }
+
+    private void ApplyAndPersistSettings()
+    {
+        if (_isUpdatingSettingsUi || TglAutoTranslucency == null || SldIdleDelay == null || SldTranslucentOpacity == null)
+        {
+            return;
+        }
+
+        bool enabled = TglAutoTranslucency.IsChecked == true;
+        int idleDelay = Math.Clamp((int)Math.Round(SldIdleDelay.Value), 2, 30);
+        int opacityPercent = Math.Clamp((int)Math.Round(SldTranslucentOpacity.Value), 10, 80);
+
+        UpdateSettingsControlStates(enabled, idleDelay, opacityPercent);
+        _settingsService?.UpdateQuickNotesTranslucencySettings(enabled, idleDelay, opacityPercent);
+
+        UserActivityDetected?.Invoke();
+        TranslucencySettingsChanged?.Invoke();
+    }
+
+    private void OnSettingsClicked(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        UserActivityDetected?.Invoke();
+
+        if (_isSettingsOpen)
+        {
+            CloseSettingsPanel();
+        }
+        else
+        {
+            OpenSettingsPanel();
+        }
+    }
+
+    private void OnCloseSettingsClicked(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        UserActivityDetected?.Invoke();
+        CloseSettingsPanel();
+    }
+
+    private void OnSettingsBackdropMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        UserActivityDetected?.Invoke();
+        CloseSettingsPanel();
+    }
+
+    private void OnSettingsCardMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        UserActivityDetected?.Invoke();
+    }
+
+    public void OpenSettingsPanel()
+    {
+        if (_isSettingsOpen || SettingsOverlay == null)
+        {
+            return;
+        }
+
+        if (ClearConfirmationOverlay != null)
+        {
+            ClearConfirmationOverlay.Visibility = Visibility.Collapsed;
+        }
+
+        SyncSettingsUi();
+        _isSettingsOpen = true;
+        SettingsOverlay.Visibility = Visibility.Visible;
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var fadeAnim = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease };
+        SettingsOverlay.BeginAnimation(OpacityProperty, fadeAnim);
+
+        if (SettingsCardScale != null)
+        {
+            var scaleAnim = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease };
+            SettingsCardScale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleAnim);
+            SettingsCardScale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
+        }
+    }
+
+    public void CloseSettingsPanel(bool immediate = false)
+    {
+        if (SettingsOverlay == null)
+        {
+            _isSettingsOpen = false;
+            return;
+        }
+
+        if (!_isSettingsOpen && SettingsOverlay.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        _isSettingsOpen = false;
+
+        if (immediate)
+        {
+            SettingsOverlay.BeginAnimation(OpacityProperty, null);
+            SettingsOverlay.Opacity = 0.0;
+            SettingsOverlay.Visibility = Visibility.Collapsed;
+            if (SettingsCardScale != null)
+            {
+                SettingsCardScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                SettingsCardScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                SettingsCardScale.ScaleX = 0.96;
+                SettingsCardScale.ScaleY = 0.96;
+            }
+            return;
+        }
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease };
+        fadeOut.Completed += (s, ev) =>
+        {
+            if (!_isSettingsOpen)
+            {
+                SettingsOverlay.BeginAnimation(OpacityProperty, null);
+                SettingsOverlay.Opacity = 0.0;
+                SettingsOverlay.Visibility = Visibility.Collapsed;
+            }
+        };
+        SettingsOverlay.BeginAnimation(OpacityProperty, fadeOut);
+
+        if (SettingsCardScale != null)
+        {
+            var scaleOut = new DoubleAnimation(0.96, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease };
+            SettingsCardScale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleOut);
+            SettingsCardScale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleOut);
+        }
+    }
+
+    private void OnAutoTranslucencyToggled(object sender, RoutedEventArgs e)
+    {
+        if (!IsInitialized || _isUpdatingSettingsUi) return;
+        ApplyAndPersistSettings();
+    }
+
+    private void OnIdleDelayChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsInitialized || _isUpdatingSettingsUi) return;
+        ApplyAndPersistSettings();
+    }
+
+    private void OnTranslucentOpacityChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsInitialized || _isUpdatingSettingsUi) return;
+        ApplyAndPersistSettings();
+    }
+
     private void OnExportClicked(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
+        UserActivityDetected?.Invoke();
+        _isExportDialogOpen = true;
         try
         {
             var sfd = new SaveFileDialog
@@ -341,17 +588,25 @@ public partial class NotesView : UserControl, IDisposable
         {
             OrbitLogger.Error(LogCategory, $"Export failed: {ex.Message}");
         }
+        finally
+        {
+            _isExportDialogOpen = false;
+            UserActivityDetected?.Invoke();
+        }
     }
 
     private void OnClearClicked(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
+        UserActivityDetected?.Invoke();
+        CloseSettingsPanel(immediate: true);
         ClearConfirmationOverlay.Visibility = Visibility.Visible;
     }
 
     private void OnConfirmClearClicked(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
+        UserActivityDetected?.Invoke();
         ClearConfirmationOverlay.Visibility = Visibility.Collapsed;
 
         TxtEditor.Text = string.Empty;
@@ -363,12 +618,14 @@ public partial class NotesView : UserControl, IDisposable
     private void OnCancelClearClicked(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
+        UserActivityDetected?.Invoke();
         ClearConfirmationOverlay.Visibility = Visibility.Collapsed;
     }
 
     private void OnBackClicked(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
+        CloseSettingsPanel(immediate: true);
         SaveCurrentNotesSynchronously();
         BackRequested?.Invoke();
     }
@@ -376,6 +633,7 @@ public partial class NotesView : UserControl, IDisposable
     private void OnViewBackgroundMouseDown(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
+        UserActivityDetected?.Invoke();
     }
 
     public void Dispose()

@@ -16,7 +16,13 @@ public class VoiceSessionAndVadTests
         public byte[] FakeData { get; set; } = new byte[] { 1, 2, 3, 4 };
 
         public event EventHandler<float>? AudioLevelUpdated;
+        public event EventHandler<float[]>? AudioSamplesCaptured;
         public event EventHandler<string>? CaptureErrorOccurred;
+
+        public void EmitSamples(float[] samples)
+        {
+            AudioSamplesCaptured?.Invoke(this, samples);
+        }
 
         public bool StartCapture()
         {
@@ -750,5 +756,76 @@ public class VoiceSessionAndVadTests
 
         Assert.NotNull(result);
         Assert.True(service.IsModelLoaded); // Reused
+    }
+
+    [Fact]
+    public void SherpaOnnxTranscriptionService_NormalizeTranscript_FormatsVocabularyAndNotesCleanly()
+    {
+        Assert.Equal(
+            "Open Android Studio",
+            SherpaOnnxTranscriptionService.NormalizeTranscript("OPEN ANDROID STUDIO"));
+        Assert.Equal(
+            "Create a note saying buy groceries for ORBIT",
+            SherpaOnnxTranscriptionService.NormalizeTranscript("CREATE A NOTE SAYING BUY GROCERIES FOR ORBIT"));
+        Assert.Equal(
+            "Search Myntra for oversized hoodies",
+            SherpaOnnxTranscriptionService.NormalizeTranscript("SEARCH MYNTRA FOR OVERSIZED HOODIES"));
+        Assert.Equal(
+            "Create a C program in Desktop",
+            SherpaOnnxTranscriptionService.NormalizeTranscript("CREATE A C PROGRAM IN DESKTOP"));
+        Assert.Equal(
+            "Check my laptop RAM and CPU",
+            SherpaOnnxTranscriptionService.NormalizeTranscript("CHECK MY LAPTOP RAM AND CPU"));
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task SherpaOnnxService_DownloadsInitializesAndCompletesVoiceSession()
+    {
+        var modelManager = new SherpaOnnxModelManager();
+        var assets = await modelManager.EnsureModelAvailableAsync();
+
+        Assert.True(modelManager.IsModelAvailable);
+        Assert.True(System.IO.File.Exists(assets.EncoderPath));
+        Assert.True(System.IO.File.Exists(assets.DecoderPath));
+        Assert.True(System.IO.File.Exists(assets.JoinerPath));
+        Assert.True(System.IO.File.Exists(assets.TokensPath));
+        Assert.True(System.IO.File.Exists(assets.BpeVocabPath));
+        Assert.True(System.IO.File.Exists(assets.HotwordsPath));
+
+        using var sherpaService = new SherpaOnnxTranscriptionService(modelManager);
+        await sherpaService.InitializeAsync();
+        Assert.True(sherpaService.IsModelLoaded);
+
+        var fakeCapture = new FakeAudioCaptureService
+        {
+            FakeData = new byte[32000]
+        };
+
+        using var session = new VoiceSessionManager(fakeCapture, sherpaService);
+
+        var tcs = new System.Threading.Tasks.TaskCompletionSource<string>(
+            System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+        session.TranscriptionReceived += (s, text) => tcs.TrySetResult(text);
+
+        Assert.True(session.StartSession());
+        Assert.Equal(VoiceSessionState.Listening, session.CurrentState);
+
+        // Stream 0.5s of audio in 20ms chunks (320 samples per chunk at 16 kHz)
+        float[] chunk = new float[320];
+        for (int i = 0; i < 25; i++)
+        {
+            fakeCapture.EmitSamples(chunk);
+        }
+
+        session.StopSession("Manual");
+
+        var completedTask = await System.Threading.Tasks.Task.WhenAny(tcs.Task, System.Threading.Tasks.Task.Delay(10000));
+        Assert.Same(tcs.Task, completedTask);
+        string transcript = await tcs.Task;
+        Assert.NotNull(transcript);
+
+        // Allow state setter to transition Completed -> Idle
+        await System.Threading.Tasks.Task.Delay(100);
+        Assert.Equal(VoiceSessionState.Idle, session.CurrentState);
     }
 }

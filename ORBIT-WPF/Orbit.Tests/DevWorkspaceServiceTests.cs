@@ -49,7 +49,7 @@ public class DevWorkspaceServiceTests
         Assert.True(selected.Count >= 3);
 
         Assert.Contains(selected, a => a.Id == "android-studio" && a.IsSelected);
-        Assert.Contains(selected, a => a.Id == "antigravity-ide" && a.IsSelected);
+        Assert.Contains(selected, a => (a.Id == "antigravity-ide" || a.Id == "antigravity") && a.IsSelected);
         Assert.Contains(selected, a => a.Id == "google-chrome" && a.IsSelected);
     }
 

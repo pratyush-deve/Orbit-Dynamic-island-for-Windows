@@ -13,7 +13,8 @@ namespace Orbit.Services.Ai;
 
 public record AiChatMessage(
     [property: JsonPropertyName("role")] string Role,
-    [property: JsonPropertyName("content")] string Content);
+    [property: JsonPropertyName("content")] string Content,
+    [property: JsonPropertyName("conversation_id")] string? ConversationId = null);
 
 public interface IOllamaClient : IDisposable
 {

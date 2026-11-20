@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using Orbit.Core;
 using Orbit.Services.CodeGeneration;
 using Orbit.Services.Commands;
@@ -14,21 +15,42 @@ using Orbit.Services.FileSystem;
 
 namespace Orbit.Services.Ai;
 
+public record AiToolActivity(
+    string ToolCallId,
+    string ToolName,
+    string Description,
+    string Status,
+    string? ArgumentsSummary = null,
+    string? ResultSummary = null
+);
+
 public interface IAiAssistantService : IDisposable
 {
     bool IsGenerating { get; }
+    IAiBackendRegistry? BackendRegistry { get; }
+    IAiBackendProvider ActiveBackend { get; }
+    Orbit.Services.Ai.Persistence.IAiConversationRepository? ConversationRepository { get; }
+    string? CurrentConversationId { get; set; }
+    void SetActiveConversation(string? conversationId);
+
     event Action? GenerationStarted;
     event Action<string>? TokenReceived;
     event Action<string>? GenerationCompleted;
     event Action<string>? GenerationFailed;
     event Action<CommandIntent>? ClarificationRequested;
     event Action? ClarificationDismissed;
+    event Action<IAiBackendProvider>? ActiveBackendChanged;
+    event Action<AiToolActivity>? ToolActivityUpdated;
+    event Action<string>? WorkingStateChanged;
+    event Func<Orbit.Services.Ai.Acp.Models.AcpPermissionRequest, Task<string>>? PermissionRequested;
 
     CommandIntent? PendingClarification { get; }
     Task<CommandResult?> ConfirmClarificationAsync();
     void RejectClarification();
 
     Task<string> ProcessVoiceTranscriptionAsync(string transcription, CancellationToken cancellationToken = default);
+    Task<string> ProcessVoiceTranscriptionAsync(string transcription, string? preferredBackendId, CancellationToken cancellationToken = default);
+    Task<string> ProcessVoiceTranscriptionAsync(string transcription, string? preferredBackendId, string? conversationId, CancellationToken cancellationToken = default);
     void CancelActiveGeneration();
     void ResetConversation();
 }
@@ -37,15 +59,17 @@ public sealed class AiAssistantService : IAiAssistantService
 {
     private const string LogCategory = "AI_ASSISTANT";
 
-    private readonly IOllamaClient _ollamaClient;
-    private readonly IModelLifecycleManager _lifecycleManager;
+    private readonly IAiBackendRegistry _backendRegistry;
+    private readonly IOllamaClient? _legacyOllamaClient;
+    private readonly IModelLifecycleManager? _legacyLifecycleManager;
     private readonly AppRegistry _appRegistry;
     private readonly ICommandParser? _commandParser;
     private readonly IVoiceCommandExecutor? _commandExecutor;
     private readonly Orbit.Services.SystemMonitor.ISystemMonitorService? _systemMonitorService;
     private readonly ICodeGenerationService _codeGenService;
-    private readonly IOllamaServerManager? _ollamaServerManager;
+    private readonly IOllamaServerManager? _legacyOllamaServerManager;
     private readonly IFileSystemService _fileSystemService;
+    private readonly Orbit.Services.Ai.Persistence.IAiConversationRepository? _conversationRepository;
     private readonly object _stateLock = new();
     private readonly List<AiChatMessage> _conversationHistory = new();
 
@@ -53,6 +77,21 @@ public sealed class AiAssistantService : IAiAssistantService
     private bool _isGenerating;
     private bool _disposed;
     private CommandIntent? _pendingClarification;
+
+    public IAiBackendRegistry? BackendRegistry => _backendRegistry;
+    public IAiBackendProvider ActiveBackend => _backendRegistry.ActiveProvider;
+    public Orbit.Services.Ai.Persistence.IAiConversationRepository? ConversationRepository => _conversationRepository;
+
+    public string? CurrentConversationId { get; set; }
+
+    public void SetActiveConversation(string? conversationId)
+    {
+        lock (_stateLock)
+        {
+            CurrentConversationId = conversationId;
+            _pendingClarification = null;
+        }
+    }
 
     public bool IsGenerating
     {
@@ -84,7 +123,74 @@ public sealed class AiAssistantService : IAiAssistantService
     public event Action<string>? GenerationFailed;
     public event Action<CommandIntent>? ClarificationRequested;
     public event Action? ClarificationDismissed;
+    public event Action<IAiBackendProvider>? ActiveBackendChanged;
+    public event Action<AiToolActivity>? ToolActivityUpdated;
+    public event Action<string>? WorkingStateChanged;
+    public event Func<Orbit.Services.Ai.Acp.Models.AcpPermissionRequest, Task<string>>? PermissionRequested;
 
+    /// <summary>
+    /// Primary constructor using the new AI backend registry and SQLite persistence repository.
+    /// </summary>
+    [ActivatorUtilitiesConstructor]
+    public AiAssistantService(
+        IAiBackendRegistry backendRegistry,
+        AppRegistry appRegistry,
+        ICommandParser? commandParser = null,
+        IVoiceCommandExecutor? commandExecutor = null,
+        Orbit.Services.SystemMonitor.ISystemMonitorService? systemMonitorService = null,
+        ICodeGenerationService? codeGenService = null,
+        IFileSystemService? fileSystemService = null,
+        IOllamaClient? ollamaClient = null,
+        IModelLifecycleManager? lifecycleManager = null,
+        Orbit.Services.Ai.Persistence.IAiConversationRepository? conversationRepository = null)
+    {
+        _backendRegistry = backendRegistry ?? throw new ArgumentNullException(nameof(backendRegistry));
+        _appRegistry = appRegistry ?? throw new ArgumentNullException(nameof(appRegistry));
+        _commandParser = commandParser;
+        _commandExecutor = commandExecutor;
+        _systemMonitorService = systemMonitorService;
+        _codeGenService = codeGenService ?? new CodeGenerationService();
+        _fileSystemService = fileSystemService ?? new FileSystemService();
+        _legacyOllamaClient = ollamaClient;
+        _legacyLifecycleManager = lifecycleManager;
+        _conversationRepository = conversationRepository;
+
+        // Automatically recover any interrupted messages left in streaming state on startup
+        if (_conversationRepository != null)
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await _conversationRepository.RecoverInterruptedMessagesAsync().ConfigureAwait(false);
+                }
+                catch { }
+            });
+        }
+
+        _backendRegistry.ActiveBackendChanged += provider => ActiveBackendChanged?.Invoke(provider);
+        WireAcpPermissions();
+    }
+
+    private void WireAcpPermissions()
+    {
+        if (_backendRegistry?.GetProvider("antigravity-acp") is Orbit.Services.Ai.Providers.AntigravityAcpBackendProvider acp)
+        {
+            acp.PermissionRequested += async req =>
+            {
+                if (PermissionRequested != null)
+                {
+                    return await PermissionRequested.Invoke(req).ConfigureAwait(false);
+                }
+                return string.Empty;
+            };
+        }
+    }
+
+    /// <summary>
+    /// Backward-compatible constructor that automatically builds an OllamaBackendProvider.
+    /// Preserves existing DI and test setups.
+    /// </summary>
     public AiAssistantService(
         IOllamaClient ollamaClient,
         IModelLifecycleManager lifecycleManager,
@@ -94,17 +200,21 @@ public sealed class AiAssistantService : IAiAssistantService
         Orbit.Services.SystemMonitor.ISystemMonitorService? systemMonitorService = null,
         ICodeGenerationService? codeGenService = null,
         IOllamaServerManager? ollamaServerManager = null,
-        IFileSystemService? fileSystemService = null)
+        IFileSystemService? fileSystemService = null,
+        Orbit.Services.Ai.Persistence.IAiConversationRepository? conversationRepository = null)
+        : this(
+            new AiBackendRegistry(new[] { new Orbit.Services.Ai.Providers.OllamaBackendProvider(ollamaClient, ollamaServerManager, lifecycleManager) }),
+            appRegistry,
+            commandParser,
+            commandExecutor,
+            systemMonitorService,
+            codeGenService,
+            fileSystemService,
+            ollamaClient,
+            lifecycleManager,
+            conversationRepository)
     {
-        _ollamaClient = ollamaClient ?? throw new ArgumentNullException(nameof(ollamaClient));
-        _lifecycleManager = lifecycleManager ?? throw new ArgumentNullException(nameof(lifecycleManager));
-        _appRegistry = appRegistry ?? throw new ArgumentNullException(nameof(appRegistry));
-        _commandParser = commandParser;
-        _commandExecutor = commandExecutor;
-        _systemMonitorService = systemMonitorService;
-        _codeGenService = codeGenService ?? new CodeGenerationService();
-        _ollamaServerManager = ollamaServerManager;
-        _fileSystemService = fileSystemService ?? new FileSystemService();
+        _legacyOllamaServerManager = ollamaServerManager;
     }
 
     private string BuildSystemPrompt()
@@ -177,12 +287,25 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
         return sb.ToString();
     }
 
-    public async Task<string> ProcessVoiceTranscriptionAsync(string transcription, CancellationToken cancellationToken = default)
+    public Task<string> ProcessVoiceTranscriptionAsync(string transcription, CancellationToken cancellationToken = default)
+    {
+        return ProcessVoiceTranscriptionAsync(transcription, preferredBackendId: null, conversationId: null, cancellationToken);
+    }
+
+    public Task<string> ProcessVoiceTranscriptionAsync(string transcription, string? preferredBackendId, CancellationToken cancellationToken = default)
+    {
+        return ProcessVoiceTranscriptionAsync(transcription, preferredBackendId, conversationId: null, cancellationToken);
+    }
+
+    public async Task<string> ProcessVoiceTranscriptionAsync(string transcription, string? preferredBackendId, string? conversationId, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(transcription))
         {
             return string.Empty;
         }
+
+        string activeConvId = conversationId ?? CurrentConversationId ?? Guid.NewGuid().ToString("N");
+        CurrentConversationId = activeConvId;
 
         CancellationTokenSource linkedCts;
         lock (_stateLock)
@@ -197,17 +320,53 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
             IsGenerating = true;
         }
 
-        _lifecycleManager.NotifyGenerationStarted();
+        _legacyLifecycleManager?.NotifyGenerationStarted();
         GenerationStarted?.Invoke();
 
-        // Stage 0: Active Multi-Step Code Generation Session Response
-        if (PendingClarification != null && PendingClarification.Type == CommandType.GenerateCode && PendingClarification.CodeGenData != null)
+        // Resolve conversation-scoped backend ID
+        string? resolvedBackendId = preferredBackendId;
+        if (_conversationRepository != null)
+        {
+            try
+            {
+                var existingConv = await _conversationRepository.GetConversationAsync(activeConvId, linkedCts.Token).ConfigureAwait(false);
+                if (existingConv != null)
+                {
+                    if (string.IsNullOrWhiteSpace(resolvedBackendId) && !string.IsNullOrWhiteSpace(existingConv.BackendId))
+                    {
+                        resolvedBackendId = existingConv.BackendId;
+                    }
+                }
+                else
+                {
+                    resolvedBackendId ??= ActiveBackend.Info.BackendId;
+                    await _conversationRepository.CreateConversationAsync(new Orbit.Services.Ai.Persistence.AiConversationEntity(
+                        activeConvId,
+                        "New chat",
+                        resolvedBackendId,
+                        null,
+                        DateTime.UtcNow,
+                        DateTime.UtcNow
+                    ), linkedCts.Token).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex)
+            {
+                OrbitLogger.Warn(LogCategory, $"Failed to query or create conversation row in SQLite: {ex.Message}");
+            }
+        }
+
+        resolvedBackendId ??= ActiveBackend.Info.BackendId;
+        bool isAntigravity = string.Equals(resolvedBackendId, "antigravity-acp", StringComparison.OrdinalIgnoreCase);
+
+        // Stage 0: Active Multi-Step Code Generation Session Response (Local Qwen only)
+        if (!isAntigravity && PendingClarification != null && PendingClarification.Type == CommandType.GenerateCode && PendingClarification.CodeGenData != null)
         {
             try
             {
                 string sessionResult = await HandleCodeGenerationResponseAsync(transcription, PendingClarification, linkedCts.Token).ConfigureAwait(false);
                 lock (_stateLock) { IsGenerating = false; }
-                _lifecycleManager.NotifyGenerationCompleted();
+                _legacyLifecycleManager?.NotifyGenerationCompleted();
                 return sessionResult;
             }
             catch (Exception ex)
@@ -216,13 +375,13 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
                 string err = "Encountered an issue processing your response.";
                 GenerationFailed?.Invoke(err);
                 lock (_stateLock) { IsGenerating = false; }
-                _lifecycleManager.NotifyGenerationCompleted();
+                _legacyLifecycleManager?.NotifyGenerationCompleted();
                 return err;
             }
         }
 
-        // Stage 0b: Honest Rejection for Destructive Operations (Delete / Trash / Move / Rename)
-        if (Regex.IsMatch(transcription.Trim(), @"^(?:please\s+)?(?:delete|remove|trash|erase)\s+(?:it|the\s+(?:folder|directory|file)|[a-zA-Z0-9_\-\.\s]+)$", RegexOptions.IgnoreCase))
+        // Stage 0b: Honest Rejection for Destructive Operations (Local Qwen safety guardrail)
+        if (!isAntigravity && Regex.IsMatch(transcription.Trim(), @"^(?:please\s+)?(?:delete|remove|trash|erase)\s+(?:it|the\s+(?:folder|directory|file)|[a-zA-Z0-9_\-\.\s]+)$", RegexOptions.IgnoreCase))
         {
             string honestMsg = "I cannot delete files or folders. File and folder deletion is disabled in ORBIT for safety.";
             OrbitLogger.Info(LogCategory, $"Deletion request '{transcription}' rejected honestly by safety guardrail.");
@@ -234,12 +393,12 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
                 _conversationHistory.Add(new("assistant", honestMsg));
                 IsGenerating = false;
             }
-            _lifecycleManager.NotifyGenerationCompleted();
+            _legacyLifecycleManager?.NotifyGenerationCompleted();
             return honestMsg;
         }
 
-        // Stage 1: Deterministic Command Classification
-        if (_commandParser != null)
+        // Stage 1: Deterministic Command Classification (Local Qwen / ORBIT command engine only)
+        if (!isAntigravity && _commandParser != null)
         {
             try
             {
@@ -258,9 +417,37 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
                     string clarificationMsg = intent.ClarificationPrompt ?? $"Did you mean {intent.Target}?";
                     OrbitLogger.Info(LogCategory, $"Clarification requested: '{clarificationMsg}' (Pending={intent.Target})");
 
+                    if (_conversationRepository != null)
+                    {
+                        try
+                        {
+                            string uMsgId = Guid.NewGuid().ToString("N");
+                            string aMsgId = Guid.NewGuid().ToString("N");
+                            DateTime now = DateTime.UtcNow;
+                            await _conversationRepository.AddMessageAsync(new Orbit.Services.Ai.Persistence.AiMessageEntity(
+                                uMsgId, activeConvId, "user", transcription, now, Orbit.Services.Ai.Persistence.AiGenerationStatus.Completed
+                            ), linkedCts.Token).ConfigureAwait(false);
+                            await _conversationRepository.AddMessageAsync(new Orbit.Services.Ai.Persistence.AiMessageEntity(
+                                aMsgId, activeConvId, "assistant", clarificationMsg, now.AddMilliseconds(50), Orbit.Services.Ai.Persistence.AiGenerationStatus.Completed
+                            ), linkedCts.Token).ConfigureAwait(false);
+                        }
+                        catch (Exception ex)
+                        {
+                            OrbitLogger.Warn(LogCategory, $"Failed to persist clarification turn in SQLite: {ex.Message}");
+                        }
+                    }
+
+                    lock (_stateLock)
+                    {
+                        _conversationHistory.Add(new("user", transcription));
+                        _conversationHistory.Add(new("assistant", clarificationMsg));
+                        IsGenerating = false;
+                    }
+
+                    TokenReceived?.Invoke(clarificationMsg);
+                    GenerationCompleted?.Invoke(clarificationMsg);
                     ClarificationRequested?.Invoke(intent);
-                    lock (_stateLock) { IsGenerating = false; }
-                    _lifecycleManager.NotifyGenerationCompleted();
+                    _legacyLifecycleManager?.NotifyGenerationCompleted();
                     return clarificationMsg;
                 }
 
@@ -280,7 +467,7 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
                     GenerationCompleted?.Invoke(feedbackText);
 
                     lock (_stateLock) { IsGenerating = false; }
-                    _lifecycleManager.NotifyGenerationCompleted();
+                    _legacyLifecycleManager?.NotifyGenerationCompleted();
                     return feedbackText;
                 }
             }
@@ -290,88 +477,351 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
             }
         }
 
-        // Stage 2: Pure Conversational / Generative Knowledge Query (Qwen 2.5: 3B)
+        // Stage 2: Pure Conversational / Generative Knowledge Query (routed through resolved provider)
+        string userMsgId = Guid.NewGuid().ToString("N");
+        string assistantMsgId = Guid.NewGuid().ToString("N");
+
+        if (_conversationRepository != null)
+        {
+            try
+            {
+                await _conversationRepository.AddMessageAsync(new Orbit.Services.Ai.Persistence.AiMessageEntity(
+                    userMsgId,
+                    activeConvId,
+                    "user",
+                    transcription,
+                    DateTime.UtcNow,
+                    Orbit.Services.Ai.Persistence.AiGenerationStatus.Completed
+                ), linkedCts.Token).ConfigureAwait(false);
+
+                await _conversationRepository.AddMessageAsync(new Orbit.Services.Ai.Persistence.AiMessageEntity(
+                    assistantMsgId,
+                    activeConvId,
+                    "assistant",
+                    string.Empty,
+                    DateTime.UtcNow,
+                    Orbit.Services.Ai.Persistence.AiGenerationStatus.Streaming
+                ), linkedCts.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                OrbitLogger.Warn(LogCategory, $"Failed to persist initial message entities: {ex.Message}");
+            }
+        }
+
         var accumulatedResponse = new StringBuilder();
 
         try
         {
-            // Verify Ollama health first, attempting server startup or recovery if offline
-            bool healthy = await _ollamaClient.CheckServiceHealthAsync(linkedCts.Token).ConfigureAwait(false);
-            if (!healthy && _ollamaServerManager != null)
+            // Resolve conversation-scoped provider
+            IAiBackendProvider? provider = _backendRegistry.GetProvider(resolvedBackendId);
+            if (provider == null)
             {
-                OrbitLogger.Info(LogCategory, "Ollama client reported offline. Triggering server startup/recovery check...");
-                healthy = await _ollamaServerManager.EnsureServerRunningAsync(linkedCts.Token).ConfigureAwait(false);
+                if (isAntigravity)
+                {
+                    string err = "Google Antigravity provider is not registered or unavailable.";
+                    OrbitLogger.Error(LogCategory, err);
+                    GenerationFailed?.Invoke(err);
+                    if (_conversationRepository != null)
+                    {
+                        try
+                        {
+                            await _conversationRepository.UpdateMessageContentAndStatusAsync(
+                                assistantMsgId,
+                                err,
+                                Orbit.Services.Ai.Persistence.AiGenerationStatus.Failed,
+                                metadataJson: JsonSerializer.Serialize(new { error = err })
+                            ).ConfigureAwait(false);
+                        }
+                        catch { }
+                    }
+                    lock (_stateLock) { IsGenerating = false; }
+                    _legacyLifecycleManager?.NotifyGenerationCompleted();
+                    return err;
+                }
+                provider = ActiveBackend;
             }
 
-            if (!healthy)
+            var status = await provider.CheckHealthAsync(linkedCts.Token).ConfigureAwait(false);
+            if (!status.IsAvailable)
             {
-                string offlineMsg = "Ollama is currently offline. Please ensure Ollama is running on your machine.";
+                string offlineMsg = status.Message ?? $"{provider.Info.DisplayName} is offline.";
                 OrbitLogger.Warn(LogCategory, offlineMsg);
                 GenerationFailed?.Invoke(offlineMsg);
+                if (_conversationRepository != null)
+                {
+                    try
+                    {
+                        await _conversationRepository.UpdateMessageContentAndStatusAsync(
+                            assistantMsgId,
+                            offlineMsg,
+                            Orbit.Services.Ai.Persistence.AiGenerationStatus.Failed,
+                            metadataJson: JsonSerializer.Serialize(new { error = offlineMsg })
+                        ).ConfigureAwait(false);
+                    }
+                    catch { }
+                }
+                lock (_stateLock) { IsGenerating = false; }
+                _legacyLifecycleManager?.NotifyGenerationCompleted();
                 return offlineMsg;
             }
 
-            // Verify model readiness
-            if (_ollamaServerManager != null && !_ollamaServerManager.IsModelReady)
+            var messages = new List<AiChatMessage>();
+            if (!isAntigravity)
             {
-                string modelMsg = _ollamaServerManager.ModelDiagnosticMessage ?? "Model 'qwen2.5:3b' is not installed in local Ollama library.";
-                OrbitLogger.Warn(LogCategory, modelMsg);
-                GenerationFailed?.Invoke(modelMsg);
-                return modelMsg;
+                messages.Add(new("system", BuildSystemPrompt()));
             }
 
-            var messages = new List<AiChatMessage>
+            // Load conversation-specific history from SQLite, or fallback to in-memory history
+            if (_conversationRepository != null)
             {
-                new("system", BuildSystemPrompt())
-            };
-
-            lock (_stateLock)
-            {
-                // Preserve conversational context so replies build directly upon previous questions
-                messages.AddRange(_conversationHistory);
-            }
-
-            messages.Add(new("user", transcription));
-
-            bool insideFsBlock = false;
-            await _ollamaClient.StreamChatAsync(
-                messages,
-                chunk =>
+                try
                 {
-                    if (linkedCts.IsCancellationRequested) return;
-                    accumulatedResponse.Append(chunk);
+                    var dbMessages = await _conversationRepository.GetMessagesAsync(activeConvId, limit: 14, cancellationToken: linkedCts.Token).ConfigureAwait(false);
+                    var priorCompleted = dbMessages
+                        .Where(m => m.Id != userMsgId && m.Id != assistantMsgId && m.GenerationStatus == Orbit.Services.Ai.Persistence.AiGenerationStatus.Completed)
+                        .TakeLast(10)
+                        .ToList();
 
-                    string current = accumulatedResponse.ToString();
-                    if (!insideFsBlock && (current.Contains("```filesystem") || current.Contains("```json\n{") || current.Contains("```\n{")))
+                    foreach (var pm in priorCompleted)
                     {
-                        insideFsBlock = true;
+                        messages.Add(new AiChatMessage(pm.Role, pm.Content, ConversationId: activeConvId));
                     }
+                }
+                catch (Exception ex)
+                {
+                    OrbitLogger.Warn(LogCategory, $"Failed to load prior messages from SQLite: {ex.Message}");
+                }
+            }
+            else
+            {
+                lock (_stateLock)
+                {
+                    messages.AddRange(_conversationHistory);
+                }
+            }
 
+            // Append current turn user prompt
+            messages.Add(new("user", transcription, ConversationId: activeConvId));
+
+            string pendingFenceBuffer = string.Empty;
+            bool insideFsBlock = false;
+
+            var checkpointStopwatch = System.Diagnostics.Stopwatch.StartNew();
+            int tokensSinceCheckpoint = 0;
+
+            await foreach (var chunkItem in provider.StreamChatAsync(messages, linkedCts.Token).ConfigureAwait(false))
+            {
+                if (linkedCts.IsCancellationRequested) break;
+
+                if (chunkItem.Kind == AiChunkKind.Error)
+                {
+                    string errChunk = chunkItem.Content;
+                    OrbitLogger.Warn(LogCategory, $"Provider returned error chunk: {errChunk}");
+                    if (_conversationRepository != null)
+                    {
+                        try
+                        {
+                            await _conversationRepository.UpdateMessageContentAndStatusAsync(
+                                assistantMsgId,
+                                accumulatedResponse.ToString(),
+                                Orbit.Services.Ai.Persistence.AiGenerationStatus.Failed,
+                                metadataJson: System.Text.Json.JsonSerializer.Serialize(new { error = errChunk })
+                            ).ConfigureAwait(false);
+                        }
+                        catch { }
+                    }
+                    GenerationFailed?.Invoke(errChunk);
+                    return errChunk;
+                }
+
+                if (chunkItem.Kind == AiChunkKind.Thought)
+                {
+                    // Generic working indicator without displaying raw model reasoning text
+                    WorkingStateChanged?.Invoke("Working...");
+                    continue;
+                }
+
+                if (chunkItem.Kind == AiChunkKind.ToolCall)
+                {
+                    try
+                    {
+                        var doc = JsonDocument.Parse(chunkItem.Detail ?? "{}");
+                        var root = doc.RootElement;
+                        string toolCallId = root.TryGetProperty("toolCallId", out var tcid) ? tcid.GetString() ?? "" : "";
+                        string toolName = root.TryGetProperty("name", out var tn) ? tn.GetString() ?? "" : (root.TryGetProperty("toolName", out var tn2) ? tn2.GetString() ?? "Tool" : "Tool");
+                        string toolStatus = root.TryGetProperty("status", out var st) ? st.GetString() ?? "running" : "running";
+                        string title = root.TryGetProperty("title", out var tit) ? tit.GetString() ?? "" : "";
+                        string argsSummary = string.Empty;
+                        if (root.TryGetProperty("args", out var args) && args.ValueKind == JsonValueKind.Object)
+                        {
+                            if (args.TryGetProperty("CommandLine", out var cmd)) argsSummary = cmd.GetString() ?? "";
+                            else if (args.TryGetProperty("path", out var p)) argsSummary = p.GetString() ?? "";
+                            else if (args.TryGetProperty("toolSummary", out var tsum)) argsSummary = tsum.GetString() ?? "";
+                        }
+
+                        ToolActivityUpdated?.Invoke(new AiToolActivity(toolCallId, toolName, title, toolStatus, argsSummary));
+
+                        // Persist tool activity
+                        if (_conversationRepository != null && !string.IsNullOrEmpty(toolCallId))
+                        {
+                            _ = _conversationRepository.AddToolActivityAsync(new Orbit.Services.Ai.Persistence.AiToolActivityEntity(
+                                Guid.NewGuid().ToString("N"),
+                                assistantMsgId,
+                                toolCallId,
+                                toolName,
+                                title,
+                                toolStatus,
+                                argsSummary,
+                                null,
+                                DateTime.UtcNow
+                            ));
+                        }
+                    }
+                    catch { }
+                    continue;
+                }
+
+                string chunk = chunkItem.Content;
+                accumulatedResponse.Append(chunk);
+
+                // Debounced checkpoint persistence (every 1,500ms or 60 tokens)
+                tokensSinceCheckpoint++;
+                if (tokensSinceCheckpoint >= 60 || checkpointStopwatch.ElapsedMilliseconds >= 1500)
+                {
+                    if (_conversationRepository != null)
+                    {
+                        _ = _conversationRepository.UpdateMessageContentAndStatusAsync(
+                            assistantMsgId,
+                            accumulatedResponse.ToString(),
+                            Orbit.Services.Ai.Persistence.AiGenerationStatus.Streaming
+                        );
+                    }
+                    tokensSinceCheckpoint = 0;
+                    checkpointStopwatch.Restart();
+                }
+
+                if (isAntigravity)
+                {
+                    // Emit Antigravity response directly without Qwen-specific fence hiding
+                    TokenReceived?.Invoke(chunk);
+                    continue;
+                }
+
+                // Combine any held-back incomplete fence prefix with the incoming chunk (Local Qwen only)
+                string currentChunk = pendingFenceBuffer + chunk;
+                pendingFenceBuffer = string.Empty;
+
+                int offset = 0;
+                while (offset < currentChunk.Length)
+                {
                     if (!insideFsBlock)
                     {
-                        TokenReceived?.Invoke(chunk);
+                        int fenceIndex = currentChunk.IndexOf("```", offset, StringComparison.Ordinal);
+                        if (fenceIndex < 0)
+                        {
+                            // Check if the tail ends with partial fence characters (` or ``)
+                            if (currentChunk.EndsWith("``"))
+                            {
+                                int emitLen = currentChunk.Length - 2 - offset;
+                                if (emitLen > 0)
+                                {
+                                    TokenReceived?.Invoke(currentChunk.Substring(offset, emitLen));
+                                }
+                                pendingFenceBuffer = "``";
+                            }
+                            else if (currentChunk.EndsWith("`"))
+                            {
+                                int emitLen = currentChunk.Length - 1 - offset;
+                                if (emitLen > 0)
+                                {
+                                    TokenReceived?.Invoke(currentChunk.Substring(offset, emitLen));
+                                }
+                                pendingFenceBuffer = "`";
+                            }
+                            else
+                            {
+                                TokenReceived?.Invoke(currentChunk.Substring(offset));
+                            }
+                            break;
+                        }
+                        else
+                        {
+                            // Emit text prior to fence
+                            if (fenceIndex > offset)
+                            {
+                                TokenReceived?.Invoke(currentChunk.Substring(offset, fenceIndex - offset));
+                            }
+
+                            // Check if we have the newline following ``` to check fence language tag
+                            int newlineAfterFence = currentChunk.IndexOf('\n', fenceIndex);
+                            if (newlineAfterFence < 0)
+                            {
+                                // Header not complete in this chunk; buffer the remainder
+                                pendingFenceBuffer = currentChunk.Substring(fenceIndex);
+                                break;
+                            }
+
+                            string header = currentChunk.Substring(fenceIndex, newlineAfterFence - fenceIndex + 1).Trim().ToLowerInvariant();
+                            if (header.Contains("filesystem") ||
+                                header.Equals("```json", StringComparison.OrdinalIgnoreCase) ||
+                                header.Equals("```", StringComparison.OrdinalIgnoreCase))
+                            {
+                                insideFsBlock = true;
+                                offset = newlineAfterFence + 1;
+                            }
+                            else
+                            {
+                                // Normal code block (not filesystem), emit it
+                                TokenReceived?.Invoke(currentChunk.Substring(fenceIndex, newlineAfterFence - fenceIndex + 1));
+                                offset = newlineAfterFence + 1;
+                            }
+                        }
                     }
-                    else if (current.EndsWith("```\n") || current.EndsWith("```\r\n") || (current.LastIndexOf("```") > current.IndexOf("```") + 3))
+                    else
                     {
+                        // Inside filesystem block, look for closing ```
+                        int closingFence = currentChunk.IndexOf("```", offset, StringComparison.Ordinal);
+                        if (closingFence < 0)
+                        {
+                            // Entire remainder of chunk is inside the filesystem block, hide it
+                            break;
+                        }
+
+                        // Closing fence reached! Advance past ``` and any newline
+                        int nextOffset = closingFence + 3;
+                        if (nextOffset < currentChunk.Length && currentChunk[nextOffset] == '\r') nextOffset++;
+                        if (nextOffset < currentChunk.Length && currentChunk[nextOffset] == '\n') nextOffset++;
+
                         insideFsBlock = false;
+                        offset = nextOffset;
                     }
-                },
-                "qwen2.5:3b",
-                linkedCts.Token).ConfigureAwait(false);
+                }
+            }
 
             string fullResponse = accumulatedResponse.ToString().Trim();
             OrbitLogger.Info(LogCategory, $"AI generation completed ({fullResponse.Length} chars).");
 
-            // Process any structured filesystem actions if present
-            fullResponse = await ProcessFileSystemActionsIfPresentAsync(fullResponse, linkedCts.Token).ConfigureAwait(false);
-
-            // Safety & Honesty Guardrail: Catch any hallucinated deletion/removal claims
-            if (Regex.IsMatch(fullResponse, @"(?:✓\s*)?(?:deleted|removed|erased|trashed)\s+(?:the\s+)?(?:folder|directory|file|it)\b", RegexOptions.IgnoreCase) ||
-                (Regex.IsMatch(transcription, @"\b(?:delete|remove|erase|trash)\s+(?:it|the\s+(?:folder|directory|file)|[a-zA-Z0-9_\-\.]+)\b", RegexOptions.IgnoreCase) &&
-                 Regex.IsMatch(fullResponse, @"\b(?:deleted|removed|erased)\b", RegexOptions.IgnoreCase)))
+            if (!isAntigravity)
             {
-                OrbitLogger.Warn(LogCategory, $"Intercepted hallucinated deletion claim in response: '{fullResponse}'");
-                fullResponse = "I cannot delete files or folders. File and folder deletion is disabled in ORBIT for safety.";
+                // If there's any remaining buffered non-fs text, emit it
+                if (!insideFsBlock && !string.IsNullOrEmpty(pendingFenceBuffer))
+                {
+                    TokenReceived?.Invoke(pendingFenceBuffer);
+                    pendingFenceBuffer = string.Empty;
+                }
+
+                // Process any structured filesystem actions if present (Local Qwen only)
+                fullResponse = await ProcessFileSystemActionsIfPresentAsync(fullResponse, linkedCts.Token).ConfigureAwait(false);
+
+                // Safety & Honesty Guardrail: Catch any hallucinated deletion/removal claims (Local Qwen only)
+                if (Regex.IsMatch(fullResponse, @"(?:✓\s*)?(?:deleted|removed|erased|trashed)\s+(?:the\s+)?(?:folder|directory|file|it)\b", RegexOptions.IgnoreCase) ||
+                    (Regex.IsMatch(transcription, @"\b(?:delete|remove|erase|trash)\s+(?:it|the\s+(?:folder|directory|file)|[a-zA-Z0-9_\-\.]+)\b", RegexOptions.IgnoreCase) &&
+                     Regex.IsMatch(fullResponse, @"\b(?:deleted|removed|erased)\b", RegexOptions.IgnoreCase)))
+                {
+                    OrbitLogger.Warn(LogCategory, $"Intercepted hallucinated deletion claim in response: '{fullResponse}'");
+                    fullResponse = "I cannot delete files or folders. File and folder deletion is disabled in ORBIT for safety.";
+                }
             }
 
             lock (_stateLock)
@@ -384,19 +834,62 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
                 }
             }
 
+            if (_conversationRepository != null)
+            {
+                try
+                {
+                    await _conversationRepository.UpdateMessageContentAndStatusAsync(
+                        assistantMsgId,
+                        fullResponse,
+                        Orbit.Services.Ai.Persistence.AiGenerationStatus.Completed
+                    ).ConfigureAwait(false);
+                }
+                catch (Exception pEx)
+                {
+                    OrbitLogger.Warn(LogCategory, $"Failed to update completed message status in SQLite: {pEx.Message}");
+                }
+            }
+
             GenerationCompleted?.Invoke(fullResponse);
             return fullResponse;
         }
         catch (OperationCanceledException)
         {
             OrbitLogger.Info(LogCategory, "AI generation was cancelled.");
+            if (_conversationRepository != null)
+            {
+                try
+                {
+                    await _conversationRepository.UpdateMessageContentAndStatusAsync(
+                        assistantMsgId,
+                        accumulatedResponse.ToString(),
+                        Orbit.Services.Ai.Persistence.AiGenerationStatus.Cancelled
+                    ).ConfigureAwait(false);
+                }
+                catch { }
+            }
             GenerationFailed?.Invoke("Generation cancelled.");
             return string.Empty;
         }
         catch (Exception ex)
         {
             OrbitLogger.Error(LogCategory, $"AI generation failed: {ex.Message}", ex);
-            string errorMsg = "Sorry, I ran into an issue connecting to my local AI engine.";
+            if (_conversationRepository != null)
+            {
+                try
+                {
+                    await _conversationRepository.UpdateMessageContentAndStatusAsync(
+                        assistantMsgId,
+                        accumulatedResponse.ToString(),
+                        Orbit.Services.Ai.Persistence.AiGenerationStatus.Failed,
+                        metadataJson: System.Text.Json.JsonSerializer.Serialize(new { error = ex.Message })
+                    ).ConfigureAwait(false);
+                }
+                catch { }
+            }
+            string errorMsg = isAntigravity
+                ? $"Google Antigravity error: {ex.Message}"
+                : "Sorry, I ran into an issue connecting to my local AI engine.";
             GenerationFailed?.Invoke(errorMsg);
             return errorMsg;
         }
@@ -406,7 +899,7 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
             {
                 IsGenerating = false;
             }
-            _lifecycleManager.NotifyGenerationCompleted();
+            _legacyLifecycleManager?.NotifyGenerationCompleted();
         }
     }
 
@@ -459,7 +952,7 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
             TokenReceived?.Invoke(unsupportedMsg);
             GenerationCompleted?.Invoke(unsupportedMsg);
             lock (_stateLock) { IsGenerating = false; }
-            _lifecycleManager.NotifyGenerationCompleted();
+            _legacyLifecycleManager?.NotifyGenerationCompleted();
             return unsupportedMsg;
         }
 
@@ -474,7 +967,7 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
             OrbitLogger.Info(LogCategory, $"Prompting language choice: '{prompt}'");
             ClarificationRequested?.Invoke(updatedIntent);
             lock (_stateLock) { IsGenerating = false; }
-            _lifecycleManager.NotifyGenerationCompleted();
+            _legacyLifecycleManager?.NotifyGenerationCompleted();
             return prompt;
         }
 
@@ -487,7 +980,7 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
             TokenReceived?.Invoke(rejectMsg);
             GenerationCompleted?.Invoke(rejectMsg);
             lock (_stateLock) { IsGenerating = false; }
-            _lifecycleManager.NotifyGenerationCompleted();
+            _legacyLifecycleManager?.NotifyGenerationCompleted();
             return rejectMsg;
         }
 
@@ -510,7 +1003,7 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
             OrbitLogger.Info(LogCategory, $"Prompting folder creation: '{prompt}'");
             ClarificationRequested?.Invoke(updatedIntent);
             lock (_stateLock) { IsGenerating = false; }
-            _lifecycleManager.NotifyGenerationCompleted();
+            _legacyLifecycleManager?.NotifyGenerationCompleted();
             return prompt;
         }
 
@@ -529,7 +1022,7 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
             OrbitLogger.Info(LogCategory, $"Prompting destination confirmation: '{prompt}'");
             ClarificationRequested?.Invoke(updatedIntent);
             lock (_stateLock) { IsGenerating = false; }
-            _lifecycleManager.NotifyGenerationCompleted();
+            _legacyLifecycleManager?.NotifyGenerationCompleted();
             return prompt;
         }
     }
@@ -905,19 +1398,24 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
             IsGenerating = true;
         }
 
-        _lifecycleManager.NotifyGenerationStarted();
+        _legacyLifecycleManager?.NotifyGenerationStarted();
         GenerationStarted?.Invoke();
 
         var resultIntent = new CommandIntent(CommandType.GenerateCode, data.Purpose, 1.0f, Scope: data.DestinationFolder, Target: data.ProposedFileName);
         try
         {
+            if (_legacyOllamaClient == null)
+            {
+                throw new InvalidOperationException("Code generation requires OllamaClient service.");
+            }
+
             var result = await _codeGenService.GenerateAndWriteFileAsync(
                 data.ResolvedFolderPath!,
                 data.ProposedFileName!,
                 data.DisplayLocation ?? data.DestinationFolder,
                 data.Purpose,
                 data.Language,
-                _ollamaClient,
+                _legacyOllamaClient,
                 CancellationToken.None).ConfigureAwait(false);
 
             if (result.Success)
@@ -945,7 +1443,7 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
             {
                 IsGenerating = false;
             }
-            _lifecycleManager.NotifyGenerationCompleted();
+            _legacyLifecycleManager?.NotifyGenerationCompleted();
         }
     }
 
@@ -966,13 +1464,25 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
             _currentCts?.Cancel();
             _pendingClarification = null;
         }
+
+        if (_backendRegistry?.ActiveProvider is Orbit.Services.Ai.Providers.AntigravityAcpBackendProvider acp &&
+            !string.IsNullOrEmpty(CurrentConversationId))
+        {
+            acp.CancelConversation(CurrentConversationId);
+        }
+        else
+        {
+            _backendRegistry?.ActiveProvider.CancelActiveGeneration();
+        }
     }
 
     public void ResetConversation()
     {
         lock (_stateLock)
         {
+            CurrentConversationId = null;
             _conversationHistory.Clear();
+            _pendingClarification = null;
         }
         OrbitLogger.Debug(LogCategory, "Conversation context reset.");
     }
@@ -1057,7 +1567,10 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
                         outcomes.Add($"✓ Created folder: `{result.TargetPath}`");
                         break;
                     case FileSystemOperationType.CreateFile:
-                        outcomes.Add($"✓ Created file: `{result.TargetPath}`");
+                        bool isEmp = string.IsNullOrEmpty(action.Content);
+                        outcomes.Add(isEmp
+                            ? $"✓ Created empty file: `{result.TargetPath}`"
+                            : $"✓ Created file: `{result.TargetPath}`");
                         break;
                     case FileSystemOperationType.ReadFile:
                         outcomes.Add($"✓ Read file `{result.TargetPath}` ({result.Content?.Length ?? 0} characters):\n```text\n{result.Content}\n```");
@@ -1067,7 +1580,7 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
                         break;
                     case FileSystemOperationType.DirectoryExists:
                     case FileSystemOperationType.FileExists:
-                        outcomes.Add($"✓ {result.Message}");
+                        outcomes.Add(result.Message.StartsWith("✓") ? result.Message : $"✓ {result.Message}");
                         break;
                     case FileSystemOperationType.ListDirectory:
                         string entriesStr = (result.Entries != null && result.Entries.Count > 0)
@@ -1076,7 +1589,7 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
                         outcomes.Add($"✓ Contents of `{result.TargetPath}`:\n{entriesStr}");
                         break;
                     default:
-                        outcomes.Add($"✓ {result.Message}");
+                        outcomes.Add(result.Message.StartsWith("✓") ? result.Message : $"✓ {result.Message}");
                         break;
                 }
             }
@@ -1088,6 +1601,12 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
 
         string executionSummary = string.Join("\n\n", outcomes);
         string cleaned = rawResponse.Remove(match.Index, match.Length).Trim();
+
+        // Strip orphaned conversational suffixes like "contains:", "with content:", "contains: ```"
+        cleaned = Regex.Replace(cleaned, @"(?:contains|content|with\s+content)\s*:\s*```?$", "", RegexOptions.IgnoreCase).Trim();
+        cleaned = Regex.Replace(cleaned, @"(?:contains|content|with\s+content)\s*:\s*$", "", RegexOptions.IgnoreCase).Trim();
+        cleaned = Regex.Replace(cleaned, @"^```[a-zA-Z0-9_\-]*\s*", "", RegexOptions.IgnoreCase).Trim();
+        cleaned = Regex.Replace(cleaned, @"```\s*$", "", RegexOptions.IgnoreCase).Trim();
 
         if (string.IsNullOrWhiteSpace(cleaned))
         {
@@ -1110,7 +1629,11 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
 
         string opLower = opStr.ToLowerInvariant();
         FileSystemOperationType opType;
-        if (opLower.Contains("dir") || opLower.Contains("folder") || opLower.Contains("mkdir"))
+        if (opLower.Contains("list") || opLower.Contains("ls"))
+        {
+            opType = FileSystemOperationType.ListDirectory;
+        }
+        else if (opLower.Contains("dir") || opLower.Contains("folder") || opLower.Contains("mkdir"))
         {
             opType = opLower.Contains("exist") ? FileSystemOperationType.DirectoryExists : FileSystemOperationType.CreateDirectory;
         }
@@ -1121,10 +1644,6 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
         else if (opLower.Contains("append"))
         {
             opType = FileSystemOperationType.AppendToFile;
-        }
-        else if (opLower.Contains("list") || opLower.Contains("ls"))
-        {
-            opType = FileSystemOperationType.ListDirectory;
         }
         else if (opLower.Contains("exist"))
         {
@@ -1148,6 +1667,12 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
         else if (elem.TryGetProperty("filename", out var pFilename)) path = pFilename.GetString() ?? string.Empty;
 
         path = path.Trim('\"', '\'', ' ', '\t');
+
+        // For list directory, if path is empty, default path to the location itself so target name is descriptive
+        if (opType == FileSystemOperationType.ListDirectory && string.IsNullOrWhiteSpace(path))
+        {
+            path = location;
+        }
 
         if (opType == FileSystemOperationType.CreateFile && !Path.HasExtension(path) && !string.IsNullOrWhiteSpace(path))
         {

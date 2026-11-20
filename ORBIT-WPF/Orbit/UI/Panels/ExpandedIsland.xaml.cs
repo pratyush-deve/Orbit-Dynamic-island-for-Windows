@@ -42,10 +42,13 @@ public partial class ExpandedIsland : UserControl
     public bool IsInManageWorkAppsView { get; private set; }
     public bool IsInNotesView { get; private set; }
     public bool IsNotesModeActive => IsInNotesView;
+    public bool IsNotesInteractionHolding => IsInNotesView && (NotesPanel.IsExportDialogOpen || NotesPanel.IsSliderDragging);
     public bool IsInSystemMonitorView { get; private set; }
 
     public event Action<bool>? NotesModeChanged;
     public event Action<bool>? AiModeChanged;
+    public event Action? NotesActivityDetected;
+    public event Action? NotesTranslucencySettingsChanged;
 
     private IAgentStateManager? _agentStateManager;
     private ISocialHubService? _socialHubService;
@@ -123,6 +126,8 @@ public partial class ExpandedIsland : UserControl
         };
 
         ActiveAppsPanel.DismissAndCollapseRequested += OnActiveAppsDismissAndCollapseRequested;
+        NotesPanel.UserActivityDetected += () => NotesActivityDetected?.Invoke();
+        NotesPanel.TranslucencySettingsChanged += () => NotesTranslucencySettingsChanged?.Invoke();
 
         CardActiveApps.Click += OnCardActiveAppsClicked;
         CardActiveApps.MouseLeftButtonUp += (s, e) => OnCardActiveAppsClicked(s, e);
@@ -162,7 +167,8 @@ public partial class ExpandedIsland : UserControl
         INotesService? notesService = null,
         ISystemMonitorService? systemMonitorService = null,
         Orbit.Services.Ai.IOllamaServerManager? ollamaServerManager = null,
-        Orbit.Services.Ai.IAiAssistantService? aiAssistantService = null)
+        Orbit.Services.Ai.IAiAssistantService? aiAssistantService = null,
+        ISettingsService? settingsService = null)
     {
         ActiveAppsPanel.Initialize(windowManager);
         if (controlsService != null)
@@ -191,7 +197,7 @@ public partial class ExpandedIsland : UserControl
             WorkHubPanel.Initialize(workHubService);
             ManageWorkAppsPanel.Initialize(workHubService, "MANAGE WORK APPS", "WORK");
         }
-        NotesPanel.Initialize(notesService);
+        NotesPanel.Initialize(notesService, settingsService);
         if (systemMonitorService != null)
         {
             _systemMonitorService = systemMonitorService;
@@ -407,6 +413,7 @@ public partial class ExpandedIsland : UserControl
         bool wasInAi = IsInAiMonitorView;
         if (IsInNotesView)
         {
+            NotesPanel.CloseSettingsPanel(immediate: true);
             NotesPanel.SaveCurrentNotesSynchronously();
         }
 
@@ -1314,6 +1321,7 @@ public partial class ExpandedIsland : UserControl
     {
         OrbitLogger.Info(LogCategory, "Back clicked in Notes view. Returning to Home.");
 
+        NotesPanel.CloseSettingsPanel(immediate: true);
         NotesPanel.SaveCurrentNotesSynchronously();
         IsInNotesView = false;
         SetTopLeftShortcutsVisible(true);

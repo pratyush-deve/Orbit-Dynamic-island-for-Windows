@@ -1,5 +1,10 @@
+using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -8,13 +13,15 @@ using System.Windows.Threading;
 using Orbit.Core;
 using Orbit.Models;
 using Orbit.Services.Ai;
+using Orbit.Services.Ai.Acp.Models;
+using Orbit.Services.Ai.Persistence;
 using Orbit.Services.AiObserver;
+using Orbit.Services.Commands;
+using Orbit.UI.Controls;
 using Brush = System.Windows.Media.Brush;
 using Brushes = System.Windows.Media.Brushes;
 using Color = System.Windows.Media.Color;
 using ColorConverter = System.Windows.Media.ColorConverter;
-using Image = System.Windows.Controls.Image;
-using Size = System.Windows.Size;
 using SolidColorBrush = System.Windows.Media.SolidColorBrush;
 using FontFamily = System.Windows.Media.FontFamily;
 using Orientation = System.Windows.Controls.Orientation;
@@ -30,11 +37,15 @@ using RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior;
 using RotateTransform = System.Windows.Media.RotateTransform;
 using Stretch = System.Windows.Media.Stretch;
 using PenLineCap = System.Windows.Media.PenLineCap;
+using Geometry = System.Windows.Media.Geometry;
+using Panel = System.Windows.Controls.Panel;
+using ContextMenu = System.Windows.Controls.ContextMenu;
+using MenuItem = System.Windows.Controls.MenuItem;
 
 namespace Orbit.UI.Panels;
 
 /// <summary>
-/// Real data models for persisted chat conversations.
+/// Real data models for persisted chat conversations with per-conversation backend affinity.
 /// </summary>
 public class AiChatSession
 {
@@ -42,6 +53,7 @@ public class AiChatSession
     public string Title { get; set; } = "New chat";
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime LastUpdatedAt { get; set; } = DateTime.Now;
+    public string BackendId { get; set; } = "ollama-qwen";
     public List<AiChatMessageItem> Messages { get; set; } = [];
 }
 
@@ -54,9 +66,13 @@ public class AiChatMessageItem
 
 /// <summary>
 /// Interaction logic for AiAgentMonitorView.xaml.
-/// Clean, grounded Material 3 Expressive Qwen AI companion interface featuring a two-pane workspace:
-/// left sidebar with real conversation history, right chat pane with auto-scrolling, streamlined composer,
-/// verified copy-to-clipboard, and Antigravity process switcher.
+/// Upgraded Material 3 conversation interface featuring:
+/// - Conversation-aware Backend Selector (Antigravity ACP vs Local Qwen).
+/// - Rich Markdown rendering with syntax-highlighted code blocks and copy actions.
+/// - Meaningful Tool Execution Visibility cards.
+/// - Inline ACP dynamic Permission Cards.
+/// - Stop generation & Regenerate response actions.
+/// - Pitch-black styling with purple accents and smart auto-scroll management.
 /// </summary>
 public partial class AiAgentMonitorView : UserControl, IDisposable
 {
@@ -65,41 +81,74 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
     public event Action? BackRequested;
     public event Action<double>? DesiredHeightChanged;
 
+    private static readonly Geometry AntigravityIconGeometry = Geometry.Parse("F1 M12,2 L2.5,21.5 L6.8,21.5 L9.2,16.2 L14.8,16.2 L17.2,21.5 L21.5,21.5 Z M12,7.2 L13.9,12.6 L10.1,12.6 Z");
+    private static readonly Geometry QwenIconGeometry = Geometry.Parse("M12,2 L14.5,9.5 L22,12 L14.5,14.5 L12,22 L9.5,14.5 L2,12 L9.5,9.5 Z");
+
     private IAgentStateManager? _stateManager;
     private IOllamaServerManager? _ollamaManager;
     private IAiAssistantService? _aiAssistantService;
+    private IAiConversationRepository? _conversationRepository;
     private bool _disposed;
 
     // Auto-scroll management
     private bool _autoScrollEnabled = true;
 
     // Real Conversation History Management
-    private readonly string _storageFilePath;
-    private List<AiChatSession> _sessions = [];
-    private AiChatSession? _currentSession;
+    private readonly List<AiChatSession> _sessions = []; // Retained for backwards-compatibility
+    private List<AiConversationEntity> _activeConversations = [];
+    private List<AiConversationEntity> _deletedConversations = [];
+    private string? _currentConversationId;
+    private string _stagedNewChatBackendId = "ollama-qwen";
+    private bool _isTrashView;
+    private string _searchQuery = string.Empty;
+    private readonly DispatcherTimer _searchDebounceTimer;
+    private int _selectionLoadSeq;
+    private string? _pendingActionConversationId;
 
     // Active AI streaming message reference
     private TextBlock? _currentAiStreamingTextBlock;
     private string _currentStreamingResponseText = string.Empty;
-    private Button? _currentAiCopyButton;
+    private Panel? _currentAiCardContentStack;
     private FrameworkElement? _currentAiLoadingIndicator;
-    private FrameworkElement? _currentAiActionToolbar;
+    private Grid? _currentAiActionToolbar;
+    private string? _currentAiUserPrompt;
+    private FrameworkElement? _currentAiResponseContainer;
+
+    // Active tool cards and permission prompts
+    private readonly Dictionary<string, AiToolActivityCard> _activeToolCards = new();
+    private TaskCompletionSource<string>? _pendingPermissionTcs;
+    private AiPermissionCard? _currentPermissionCard;
+
+    public string CurrentBackendId
+    {
+        get
+        {
+            if (!string.IsNullOrEmpty(_currentConversationId))
+            {
+                var entity = _activeConversations.FirstOrDefault(c => c.Id == _currentConversationId)
+                    ?? _deletedConversations.FirstOrDefault(c => c.Id == _currentConversationId);
+                if (entity != null) return entity.BackendId;
+            }
+            return _stagedNewChatBackendId;
+        }
+    }
 
     public AiAgentMonitorView()
     {
         InitializeComponent();
 
-        string storageDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ORBIT");
-        try
+        _searchDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        _searchDebounceTimer.Tick += (s, e) =>
         {
-            if (!Directory.Exists(storageDir)) Directory.CreateDirectory(storageDir);
-        }
-        catch { }
-        _storageFilePath = System.IO.Path.Combine(storageDir, "ai_chat_sessions.json");
+            _searchDebounceTimer.Stop();
+            RenderSidebarConversations();
+        };
 
-        Loaded += (s, e) =>
+        Loaded += async (s, e) =>
         {
-            LoadSavedConversations();
+            EnsureRepository();
+            await LoadSavedConversationsAsync().ConfigureAwait(true);
+            UpdateBackendSelectorUI();
             DesiredHeightChanged?.Invoke(GetDesiredHeight());
         };
     }
@@ -107,7 +156,8 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
     public void Initialize(
         IAgentStateManager stateManager,
         IOllamaServerManager? ollamaManager = null,
-        IAiAssistantService? aiAssistantService = null)
+        IAiAssistantService? aiAssistantService = null,
+        IAiConversationRepository? conversationRepository = null)
     {
         _stateManager = stateManager;
         _stateManager.StateUpdated += OnStateUpdated;
@@ -119,15 +169,54 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
         }
 
         _aiAssistantService = aiAssistantService;
+        _conversationRepository = conversationRepository ?? _aiAssistantService?.ConversationRepository;
+
         if (_aiAssistantService != null)
         {
             _aiAssistantService.GenerationStarted += OnAiGenerationStarted;
             _aiAssistantService.TokenReceived += OnAiTokenReceived;
             _aiAssistantService.GenerationCompleted += OnAiGenerationCompleted;
             _aiAssistantService.GenerationFailed += OnAiGenerationFailed;
+            _aiAssistantService.ToolActivityUpdated += OnToolActivityUpdated;
+            _aiAssistantService.WorkingStateChanged += OnWorkingStateChanged;
+            _aiAssistantService.PermissionRequested += OnPermissionRequestedAsync;
+            _aiAssistantService.ClarificationRequested += OnClarificationRequested;
+
+            var agp = _aiAssistantService.BackendRegistry?.GetProvider("antigravity-acp");
+            if (agp != null) agp.StatusChanged += OnBackendProviderStatusChanged;
+
+            var qp = _aiAssistantService.BackendRegistry?.GetProvider("ollama-qwen");
+            if (qp != null) qp.StatusChanged += OnBackendProviderStatusChanged;
         }
 
         UpdateAntigravityDropdownUI(_stateManager.AntigravitySession, _stateManager.AntigravityIdeSession);
+        UpdateBackendSelectorUI();
+    }
+
+    public void SetConversationRepository(IAiConversationRepository repository)
+    {
+        _conversationRepository = repository;
+    }
+
+    private void EnsureRepository()
+    {
+        if (_conversationRepository != null) return;
+        if (_aiAssistantService?.ConversationRepository != null)
+        {
+            _conversationRepository = _aiAssistantService.ConversationRepository;
+            return;
+        }
+
+        try
+        {
+            string storageDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ORBIT");
+            if (!Directory.Exists(storageDir)) Directory.CreateDirectory(storageDir);
+            string dbPath = System.IO.Path.Combine(storageDir, "ai_conversations.db");
+            var defaultRepo = new SqliteAiConversationRepository(dbPath);
+            _ = defaultRepo.InitializeAsync();
+            _conversationRepository = defaultRepo;
+        }
+        catch { }
     }
 
     public double GetDesiredHeight()
@@ -142,229 +231,567 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
 
     #region Real Conversation History Persistence & Sidebar
 
-    private void LoadSavedConversations()
+    public async Task LoadSavedConversationsAsync()
     {
-        _sessions.Clear();
+        await RefreshConversationListAsync().ConfigureAwait(true);
+
+        if (!string.IsNullOrEmpty(_currentConversationId))
+        {
+            var curr = _activeConversations.FirstOrDefault(c => c.Id == _currentConversationId);
+            if (curr != null)
+            {
+                await SelectSessionAsync(curr.Id).ConfigureAwait(true);
+                return;
+            }
+        }
+
+        if (_activeConversations.Count > 0)
+        {
+            await SelectSessionAsync(_activeConversations[0].Id).ConfigureAwait(true);
+        }
+        else
+        {
+            OnNewChatClicked(null, null);
+        }
+    }
+
+    public async Task RefreshConversationListAsync()
+    {
+        EnsureRepository();
+        if (_conversationRepository == null) return;
+
         try
         {
-            if (File.Exists(_storageFilePath))
+            if (_isTrashView)
             {
-                string json = File.ReadAllText(_storageFilePath);
-                var loaded = JsonSerializer.Deserialize<List<AiChatSession>>(json);
-                if (loaded != null && loaded.Count > 0)
-                {
-                    _sessions = loaded.OrderByDescending(s => s.LastUpdatedAt).ToList();
-                }
+                var deleted = await _conversationRepository.GetDeletedConversationsAsync(limit: 100).ConfigureAwait(true);
+                _deletedConversations = deleted.ToList();
+            }
+            else
+            {
+                var active = await _conversationRepository.GetActiveConversationsAsync(limit: 100).ConfigureAwait(true);
+                _activeConversations = active.ToList();
             }
         }
         catch (Exception ex)
         {
-            OrbitLogger.Warn(LogCategory, $"Failed to load chat history: {ex.Message}");
+            OrbitLogger.Warn(LogCategory, $"Failed to refresh conversation list: {ex.Message}");
         }
 
         RenderSidebarConversations();
-
-        // If sessions exist, open the most recent session; otherwise stay ready for a new chat
-        if (_sessions.Count > 0)
-        {
-            SelectSession(_sessions[0]);
-        }
-        else
-        {
-            _currentSession = null;
-            MessagesContainer.Children.Clear();
-        }
-    }
-
-    private void SaveConversationsToDisk()
-    {
-        try
-        {
-            var options = new JsonSerializerOptions { WriteIndented = true };
-            string json = JsonSerializer.Serialize(_sessions, options);
-            File.WriteAllText(_storageFilePath, json);
-        }
-        catch (Exception ex)
-        {
-            OrbitLogger.Error(LogCategory, $"Failed to save conversations to disk: {ex.Message}", ex);
-        }
     }
 
     private void RenderSidebarConversations()
     {
         SessionHistoryContainer.Children.Clear();
 
-        if (_sessions.Count == 0)
+        var sourceList = _isTrashView ? _deletedConversations : _activeConversations;
+
+        if (!string.IsNullOrWhiteSpace(_searchQuery))
         {
-            PanelEmptySessions.Visibility = Visibility.Visible;
+            string q = _searchQuery.Trim();
+            sourceList = sourceList.Where(c => c.Title.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
+        if (sourceList.Count == 0)
+        {
+            if (_isTrashView)
+            {
+                PanelEmptySessions.Visibility = Visibility.Collapsed;
+                PanelEmptySearch.Visibility = Visibility.Collapsed;
+                PanelEmptyTrash.Visibility = Visibility.Visible;
+            }
+            else if (!string.IsNullOrWhiteSpace(_searchQuery))
+            {
+                PanelEmptySessions.Visibility = Visibility.Collapsed;
+                PanelEmptySearch.Visibility = Visibility.Visible;
+                PanelEmptyTrash.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                PanelEmptySessions.Visibility = Visibility.Visible;
+                PanelEmptySearch.Visibility = Visibility.Collapsed;
+                PanelEmptyTrash.Visibility = Visibility.Collapsed;
+            }
             return;
         }
 
         PanelEmptySessions.Visibility = Visibility.Collapsed;
+        PanelEmptySearch.Visibility = Visibility.Collapsed;
+        PanelEmptyTrash.Visibility = Visibility.Collapsed;
 
-        // Group into Today vs Older
-        DateTime today = DateTime.Today;
-        var todaySessions = _sessions.Where(s => s.LastUpdatedAt.Date == today).ToList();
-        var olderSessions = _sessions.Where(s => s.LastUpdatedAt.Date != today).ToList();
-
-        if (todaySessions.Count > 0)
+        if (_isTrashView)
         {
-            var txtToday = new TextBlock
-            {
-                Text = "Today",
-                FontSize = 10.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#9E98A8")),
-                Margin = new Thickness(6, 4, 0, 4),
-                FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI")
-            };
-            SessionHistoryContainer.Children.Add(txtToday);
-
-            foreach (var session in todaySessions)
+            foreach (var session in sourceList)
             {
                 SessionHistoryContainer.Children.Add(CreateSessionSidebarButton(session));
             }
+            return;
+        }
+
+        // Grouping: Pinned, Today, Yesterday, Previous 7 Days, Older
+        var pinned = sourceList.Where(s => s.IsPinned).ToList();
+        var unpinned = sourceList.Where(s => !s.IsPinned).ToList();
+
+        DateTime today = DateTime.Today;
+        DateTime yesterday = today.AddDays(-1);
+        DateTime sevenDaysAgo = today.AddDays(-7);
+
+        var todaySessions = unpinned.Where(s => s.UpdatedAtUtc.ToLocalTime().Date == today).ToList();
+        var yesterdaySessions = unpinned.Where(s => s.UpdatedAtUtc.ToLocalTime().Date == yesterday).ToList();
+        var prev7DaysSessions = unpinned.Where(s => s.UpdatedAtUtc.ToLocalTime().Date >= sevenDaysAgo && s.UpdatedAtUtc.ToLocalTime().Date < yesterday).ToList();
+        var olderSessions = unpinned.Where(s => s.UpdatedAtUtc.ToLocalTime().Date < sevenDaysAgo).ToList();
+
+        if (pinned.Count > 0)
+        {
+            AddSectionHeader("PINNED");
+            foreach (var session in pinned) SessionHistoryContainer.Children.Add(CreateSessionSidebarButton(session));
+        }
+
+        if (todaySessions.Count > 0)
+        {
+            AddSectionHeader("TODAY");
+            foreach (var session in todaySessions) SessionHistoryContainer.Children.Add(CreateSessionSidebarButton(session));
+        }
+
+        if (yesterdaySessions.Count > 0)
+        {
+            AddSectionHeader("YESTERDAY");
+            foreach (var session in yesterdaySessions) SessionHistoryContainer.Children.Add(CreateSessionSidebarButton(session));
+        }
+
+        if (prev7DaysSessions.Count > 0)
+        {
+            AddSectionHeader("PREVIOUS 7 DAYS");
+            foreach (var session in prev7DaysSessions) SessionHistoryContainer.Children.Add(CreateSessionSidebarButton(session));
         }
 
         if (olderSessions.Count > 0)
         {
-            var txtOlder = new TextBlock
-            {
-                Text = "Previous chats",
-                FontSize = 10.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#9E98A8")),
-                Margin = new Thickness(6, 10, 0, 4),
-                FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI")
-            };
-            SessionHistoryContainer.Children.Add(txtOlder);
-
-            foreach (var session in olderSessions)
-            {
-                SessionHistoryContainer.Children.Add(CreateSessionSidebarButton(session));
-            }
+            AddSectionHeader("OLDER");
+            foreach (var session in olderSessions) SessionHistoryContainer.Children.Add(CreateSessionSidebarButton(session));
         }
     }
 
-    private Button CreateSessionSidebarButton(AiChatSession session)
+    private void AddSectionHeader(string title)
     {
-        bool isSelected = _currentSession != null && _currentSession.Id == session.Id;
-
-        var btn = new Button
+        var txt = new TextBlock
         {
-            Cursor = Cursors.Hand,
-            HorizontalContentAlignment = HorizontalAlignment.Left,
-            Padding = new Thickness(8, 6, 8, 6),
-            Margin = new Thickness(0, 1, 6, 1),
-            Tag = session
+            Text = title,
+            FontSize = 9,
+            FontWeight = FontWeights.Bold,
+            Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#8A8494")),
+            Margin = new Thickness(6, 8, 0, 3),
+            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI")
         };
+        SessionHistoryContainer.Children.Add(txt);
+    }
 
-        var border = new Border
+    private FrameworkElement CreateSessionSidebarButton(AiConversationEntity session)
+    {
+        bool isSelected = _currentConversationId == session.Id;
+
+        var bdr = new Border
         {
-            CornerRadius = new CornerRadius(14),
-            Padding = new Thickness(8, 6, 8, 6),
+            CornerRadius = new CornerRadius(12),
             Background = isSelected
                 ? new SolidColorBrush((Color)ColorConverter.ConvertFromString("#383144"))
                 : Brushes.Transparent,
             BorderBrush = isSelected
-                ? new SolidColorBrush((Color)ColorConverter.ConvertFromString("#4E465B"))
+                ? new SolidColorBrush((Color)ColorConverter.ConvertFromString("#7B2CBF"))
                 : Brushes.Transparent,
-            BorderThickness = new Thickness(isSelected ? 1 : 0)
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(6, 5, 4, 5),
+            Margin = new Thickness(0, 1, 4, 1),
+            Cursor = Cursors.Hand
         };
 
-        var stack = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            VerticalAlignment = VerticalAlignment.Center
-        };
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        // Chat bubble icon
+        bool isAg = session.BackendId == "antigravity-acp";
         var icon = new Path
         {
-            Data = System.Windows.Media.Geometry.Parse("M20,2 H4 C2.9,2 2,2.9 2,4 V22 L6,18 H20 C21.1,18 22,17.1 22,16 V4 C22,2.9 21.1,2 20,2 Z"),
+            Data = isAg ? AntigravityIconGeometry : QwenIconGeometry,
             Fill = isSelected
                 ? new SolidColorBrush((Color)ColorConverter.ConvertFromString("#D0BCFF"))
                 : new SolidColorBrush((Color)ColorConverter.ConvertFromString("#9E98A8")),
-            Width = 12,
-            Height = 12,
-            Stretch = System.Windows.Media.Stretch.Uniform,
-            VerticalAlignment = VerticalAlignment.Center
+            Width = 11,
+            Height = 11,
+            Stretch = Stretch.Uniform,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(2, 0, 6, 0)
         };
+        Grid.SetColumn(icon, 0);
+        grid.Children.Add(icon);
+
+        var titleStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        if (session.IsPinned)
+        {
+            var pinPath = new Path
+            {
+                Data = Geometry.Parse("M16,12V4H17V2H7V4H8V12L6,14V16H11.2V22H12.8V16H18V14L16,12Z"),
+                Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#D0BCFF")),
+                Width = 9,
+                Height = 9,
+                Stretch = Stretch.Uniform,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 4, 0)
+            };
+            titleStack.Children.Add(pinPath);
+        }
 
         var text = new TextBlock
         {
             Text = session.Title,
             FontSize = 11,
-            FontWeight = isSelected ? FontWeights.Medium : FontWeights.Normal,
+            FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal,
             Foreground = isSelected
                 ? Brushes.White
                 : new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CAC4D0")),
-            Margin = new Thickness(8, 0, 0, 0),
             TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxWidth = 130,
-            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI")
+            MaxWidth = 120,
+            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        titleStack.Children.Add(text);
+        Grid.SetColumn(titleStack, 1);
+        grid.Children.Add(titleStack);
+
+        var btnActions = new Button
+        {
+            Width = 20,
+            Height = 20,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Cursor = Cursors.Hand,
+            ToolTip = "Conversation actions",
+            Visibility = isSelected ? Visibility.Visible : Visibility.Collapsed
+        };
+        var btnActionsPath = new Path
+        {
+            Data = Geometry.Parse("M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z"),
+            Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#9E98A8")),
+            Width = 10,
+            Height = 10,
+            Stretch = Stretch.Uniform,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        btnActions.Content = btnActionsPath;
+        Grid.SetColumn(btnActions, 2);
+        grid.Children.Add(btnActions);
+
+        bdr.MouseEnter += (s, e) =>
+        {
+            if (_currentConversationId != session.Id)
+            {
+                bdr.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2B2636"));
+            }
+            btnActions.Visibility = Visibility.Visible;
+        };
+        bdr.MouseLeave += (s, e) =>
+        {
+            if (_currentConversationId != session.Id)
+            {
+                bdr.Background = Brushes.Transparent;
+                btnActions.Visibility = Visibility.Collapsed;
+            }
         };
 
-        stack.Children.Add(icon);
-        stack.Children.Add(text);
-        border.Child = stack;
-
-        var template = new ControlTemplate(typeof(Button));
-        var factory = new FrameworkElementFactory(typeof(Border));
-        factory.Name = "bdr";
-        factory.SetValue(Border.CornerRadiusProperty, new CornerRadius(14));
-        factory.SetValue(Border.PaddingProperty, new Thickness(8, 6, 8, 6));
-        factory.SetValue(Border.BackgroundProperty, isSelected ? new SolidColorBrush((Color)ColorConverter.ConvertFromString("#383144")) : Brushes.Transparent);
-        if (isSelected)
+        bdr.MouseLeftButtonDown += async (s, e) =>
         {
-            factory.SetValue(Border.BorderBrushProperty, new SolidColorBrush((Color)ColorConverter.ConvertFromString("#4E465B")));
-            factory.SetValue(Border.BorderThicknessProperty, new Thickness(1));
-        }
+            e.Handled = true;
+            if (_currentConversationId != session.Id)
+            {
+                await SelectSessionAsync(session.Id).ConfigureAwait(true);
+            }
+        };
 
-        var cp = new FrameworkElementFactory(typeof(ContentPresenter));
-        cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
-        factory.AppendChild(cp);
-        template.VisualTree = factory;
+        var contextMenu = BuildConversationContextMenu(session);
+        bdr.ContextMenu = contextMenu;
+        btnActions.Click += (s, e) =>
+        {
+            e.Handled = true;
+            contextMenu.PlacementTarget = btnActions;
+            contextMenu.IsOpen = true;
+        };
 
-        var triggerOver = new Trigger { Property = IsMouseOverProperty, Value = true };
-        triggerOver.Setters.Add(new Setter(Border.BackgroundProperty, new SolidColorBrush((Color)ColorConverter.ConvertFromString(isSelected ? "#433B52" : "#2B2636")), "bdr"));
-        template.Triggers.Add(triggerOver);
-
-        btn.Template = template;
-        btn.Content = stack;
-        btn.Click += (s, e) => SelectSession(session);
-
-        return btn;
+        bdr.Child = grid;
+        return bdr;
     }
 
-    private void SelectSession(AiChatSession session)
+    private ContextMenu BuildConversationContextMenu(AiConversationEntity session)
     {
-        _currentSession = session;
-        RenderSidebarConversations();
-
-        // Render this session's real message history
-        MessagesContainer.Children.Clear();
-        foreach (var msg in session.Messages)
+        var menu = new ContextMenu
         {
-            if (msg.IsUser)
+            Style = (Style)FindResource("DarkContextMenuStyle")
+        };
+
+        if (!_isTrashView)
+        {
+            var miPin = new MenuItem
             {
-                RenderUserMessageBubble(msg.Content);
-            }
-            else
+                Header = session.IsPinned ? "Unpin chat" : "Pin chat",
+                Style = (Style)FindResource("DarkMenuItemStyle")
+            };
+            miPin.Click += async (s, e) =>
             {
-                RenderAiResponseBubble(msg.Content, isStreaming: false, timestamp: msg.Timestamp.ToString("h:mm tt"));
-            }
+                EnsureRepository();
+                if (_conversationRepository != null)
+                {
+                    await _conversationRepository.SetConversationPinnedAsync(session.Id, !session.IsPinned).ConfigureAwait(true);
+                    await RefreshConversationListAsync().ConfigureAwait(true);
+                }
+            };
+            menu.Items.Add(miPin);
+
+            var miRename = new MenuItem
+            {
+                Header = "Rename",
+                Style = (Style)FindResource("DarkMenuItemStyle")
+            };
+            miRename.Click += (s, e) =>
+            {
+                OpenRenameModal(session.Id, session.Title);
+            };
+            menu.Items.Add(miRename);
+
+            var miDelete = new MenuItem
+            {
+                Header = "Delete",
+                Style = (Style)FindResource("DarkMenuItemStyle")
+            };
+            miDelete.Click += async (s, e) =>
+            {
+                EnsureRepository();
+                if (_conversationRepository != null)
+                {
+                    if (_currentConversationId == session.Id)
+                    {
+                        _aiAssistantService?.CancelActiveGeneration();
+                        OnNewChatClicked(null, null);
+                    }
+                    await _conversationRepository.SoftDeleteConversationAsync(session.Id).ConfigureAwait(true);
+                    await RefreshConversationListAsync().ConfigureAwait(true);
+                }
+            };
+            menu.Items.Add(miDelete);
+        }
+        else
+        {
+            var miRestore = new MenuItem
+            {
+                Header = "Restore chat",
+                Style = (Style)FindResource("DarkMenuItemStyle")
+            };
+            miRestore.Click += async (s, e) =>
+            {
+                EnsureRepository();
+                if (_conversationRepository != null)
+                {
+                    await _conversationRepository.RestoreConversationAsync(session.Id).ConfigureAwait(true);
+                    await RefreshConversationListAsync().ConfigureAwait(true);
+                }
+            };
+            menu.Items.Add(miRestore);
+
+            var miHardDelete = new MenuItem
+            {
+                Header = "Delete permanently",
+                Style = (Style)FindResource("DarkMenuItemStyle")
+            };
+            miHardDelete.Click += (s, e) =>
+            {
+                OpenPermanentDeleteModal(session.Id);
+            };
+            menu.Items.Add(miHardDelete);
         }
 
-        ScrollChatToBottom();
+        return menu;
     }
 
-    private void OnNewChatClicked(object sender, RoutedEventArgs e)
+    public async Task SelectSessionAsync(string conversationId)
     {
-        _currentSession = null;
-        _aiAssistantService?.ResetConversation();
+        int token = Interlocked.Increment(ref _selectionLoadSeq);
+        StopCurrentLoadingIndicator();
+        _currentConversationId = conversationId;
+        _aiAssistantService?.SetActiveConversation(conversationId);
+
+        RenderSidebarConversations();
+        UpdateBackendSelectorUI();
+
+        MessagesContainer.Children.Clear();
+        _activeToolCards.Clear();
+
+        EnsureRepository();
+        if (_conversationRepository == null) return;
+
+        try
+        {
+            var messages = await _conversationRepository.GetMessagesAsync(conversationId).ConfigureAwait(true);
+            if (token != _selectionLoadSeq) return;
+
+            string? lastUserMsg = null;
+            foreach (var msg in messages)
+            {
+                if (token != _selectionLoadSeq) return;
+
+                if (msg.Role == "user")
+                {
+                    lastUserMsg = msg.Content;
+                    RenderUserMessageBubble(msg.Content);
+                }
+                else
+                {
+                    try
+                    {
+                        var toolActivities = await _conversationRepository.GetToolActivitiesAsync(msg.Id).ConfigureAwait(true);
+                        if (token != _selectionLoadSeq) return;
+
+                        foreach (var tool in toolActivities)
+                        {
+                            var card = new AiToolActivityCard(
+                                tool.ToolCallId,
+                                tool.ToolName,
+                                tool.Description,
+                                tool.Status,
+                                tool.ArgumentsSummary
+                            );
+                            _activeToolCards[tool.ToolCallId] = card;
+                            MessagesContainer.Children.Add(card);
+                        }
+                    }
+                    catch { }
+
+                    RenderAiResponseBubble(
+                        msg.Content,
+                        isStreaming: false,
+                        timestamp: msg.TimestampUtc.ToLocalTime().ToString("h:mm tt"),
+                        previousUserPrompt: lastUserMsg
+                    );
+
+                    if (msg.GenerationStatus == AiGenerationStatus.Interrupted)
+                    {
+                        RenderInterruptedIndicator();
+                    }
+                    else if (msg.GenerationStatus == AiGenerationStatus.Failed)
+                    {
+                        RenderFailedIndicator(msg.MetadataJson);
+                    }
+                }
+            }
+
+            ScrollChatToBottom();
+        }
+        catch (Exception ex)
+        {
+            OrbitLogger.Warn(LogCategory, $"Failed to load messages for conversation '{conversationId}': {ex.Message}");
+        }
+    }
+
+    private void RenderInterruptedIndicator()
+    {
+        var badge = new Border
+        {
+            Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2E201B")),
+            BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F59E0B")),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(8, 3, 8, 3),
+            Margin = new Thickness(36, 2, 8, 6),
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        var sp = new StackPanel { Orientation = Orientation.Horizontal };
+        var icon = new Path
+        {
+            Data = Geometry.Parse("M12,2 C6.48,2 2,6.48 2,12 C2,17.52 6.48,22 12,22 C17.52,22 22,17.52 22,12 C22,6.48 17.52,2 12,2 Z M13,17 H11 V15 H13 V17 Z M13,13 H11 V7 H13 V13 Z"),
+            Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F59E0B")),
+            Width = 11,
+            Height = 11,
+            Stretch = Stretch.Uniform,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var txt = new TextBlock
+        {
+            Text = "Generation interrupted",
+            FontSize = 9.5,
+            Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FBBF24")),
+            FontWeight = FontWeights.Medium,
+            Margin = new Thickness(6, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        sp.Children.Add(icon);
+        sp.Children.Add(txt);
+        badge.Child = sp;
+        MessagesContainer.Children.Add(badge);
+    }
+
+    private void RenderFailedIndicator(string? metadataJson)
+    {
+        string errDetail = "Generation failed";
+        if (!string.IsNullOrEmpty(metadataJson))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(metadataJson);
+                if (doc.RootElement.TryGetProperty("error", out var eProp))
+                {
+                    errDetail = eProp.GetString() ?? errDetail;
+                }
+            }
+            catch { }
+        }
+
+        var badge = new Border
+        {
+            Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2E191E")),
+            BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#EF4444")),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(8, 3, 8, 3),
+            Margin = new Thickness(36, 2, 8, 6),
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        var sp = new StackPanel { Orientation = Orientation.Horizontal };
+        var icon = new Path
+        {
+            Data = Geometry.Parse("M12,2 C6.48,2 2,6.48 2,12 C2,17.52 6.48,22 12,22 C17.52,22 22,17.52 22,12 C22,6.48 17.52,2 12,2 Z M13,17 H11 V15 H13 V17 Z M13,13 H11 V7 H13 V13 Z"),
+            Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#EF4444")),
+            Width = 11,
+            Height = 11,
+            Stretch = Stretch.Uniform,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var txt = new TextBlock
+        {
+            Text = errDetail,
+            FontSize = 9.5,
+            Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F87171")),
+            FontWeight = FontWeights.Medium,
+            Margin = new Thickness(6, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 300
+        };
+        sp.Children.Add(icon);
+        sp.Children.Add(txt);
+        badge.Child = sp;
+        MessagesContainer.Children.Add(badge);
+    }
+
+    private void OnNewChatClicked(object? sender, RoutedEventArgs? e)
+    {
+        StopCurrentLoadingIndicator();
+        _currentConversationId = null;
+        _aiAssistantService?.SetActiveConversation(null);
+        _activeToolCards.Clear();
+        _currentAiResponseContainer = null;
         MessagesContainer.Children.Clear();
         RenderSidebarConversations();
+        UpdateBackendSelectorUI();
         TxtChatInput.Text = string.Empty;
         TxtChatInput.Focus();
     }
@@ -377,6 +804,296 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
             return clean.Substring(0, 26).Trim() + "...";
         }
         return clean;
+    }
+
+    private void OnSearchConversationsTextChanged(object sender, TextChangedEventArgs e)
+    {
+        _searchQuery = TxtSearchConversations.Text;
+        bool hasText = !string.IsNullOrWhiteSpace(_searchQuery);
+        TxtSearchPlaceholder.Visibility = hasText ? Visibility.Collapsed : Visibility.Visible;
+        BtnClearSearch.Visibility = hasText ? Visibility.Visible : Visibility.Collapsed;
+
+        _searchDebounceTimer.Stop();
+        _searchDebounceTimer.Start();
+    }
+
+    private void OnClearSearchClicked(object sender, RoutedEventArgs e)
+    {
+        TxtSearchConversations.Text = string.Empty;
+        _searchQuery = string.Empty;
+        TxtSearchPlaceholder.Visibility = Visibility.Visible;
+        BtnClearSearch.Visibility = Visibility.Collapsed;
+        RenderSidebarConversations();
+    }
+
+    private async void OnToggleTrashClicked(object sender, RoutedEventArgs e)
+    {
+        _isTrashView = !_isTrashView;
+        TxtSidebarHeader.Text = _isTrashView ? "DELETED CHATS" : "RECENT CHATS";
+        BtnToggleTrash.ToolTip = _isTrashView ? "Back to active chats" : "View deleted chats";
+
+        var txtLabel = BtnToggleTrash.Template?.FindName("TxtTrashLabel", BtnToggleTrash) as TextBlock;
+        if (txtLabel != null) txtLabel.Text = _isTrashView ? "Back" : "Trash";
+
+        await RefreshConversationListAsync().ConfigureAwait(true);
+    }
+
+    private void OpenRenameModal(string conversationId, string currentTitle)
+    {
+        _pendingActionConversationId = conversationId;
+        TxtRenameTitle.Text = currentTitle;
+        CardDeleteModal.Visibility = Visibility.Collapsed;
+        CardRenameModal.Visibility = Visibility.Visible;
+        OverlayModal.Visibility = Visibility.Visible;
+        TxtRenameTitle.Focus();
+        TxtRenameTitle.SelectAll();
+    }
+
+    private void OnCancelRenameClicked(object sender, RoutedEventArgs e)
+    {
+        OverlayModal.Visibility = Visibility.Collapsed;
+        CardRenameModal.Visibility = Visibility.Collapsed;
+        _pendingActionConversationId = null;
+    }
+
+    private async void OnSaveRenameClicked(object sender, RoutedEventArgs e)
+    {
+        string newTitle = TxtRenameTitle.Text.Trim();
+        if (!string.IsNullOrEmpty(newTitle) && !string.IsNullOrEmpty(_pendingActionConversationId))
+        {
+            EnsureRepository();
+            if (_conversationRepository != null)
+            {
+                await _conversationRepository.UpdateConversationTitleAsync(_pendingActionConversationId, newTitle).ConfigureAwait(true);
+                await RefreshConversationListAsync().ConfigureAwait(true);
+            }
+        }
+        OverlayModal.Visibility = Visibility.Collapsed;
+        CardRenameModal.Visibility = Visibility.Collapsed;
+        _pendingActionConversationId = null;
+    }
+
+    private void OnRenameTitleKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            OnSaveRenameClicked(sender, e);
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            OnCancelRenameClicked(sender, e);
+        }
+    }
+
+    private void OpenPermanentDeleteModal(string conversationId)
+    {
+        _pendingActionConversationId = conversationId;
+        CardRenameModal.Visibility = Visibility.Collapsed;
+        CardDeleteModal.Visibility = Visibility.Visible;
+        OverlayModal.Visibility = Visibility.Visible;
+    }
+
+    private void OnCancelDeleteClicked(object sender, RoutedEventArgs e)
+    {
+        OverlayModal.Visibility = Visibility.Collapsed;
+        CardDeleteModal.Visibility = Visibility.Collapsed;
+        _pendingActionConversationId = null;
+    }
+
+    private async void OnConfirmPermanentDeleteClicked(object sender, RoutedEventArgs e)
+    {
+        string? targetId = _pendingActionConversationId;
+        OverlayModal.Visibility = Visibility.Collapsed;
+        CardDeleteModal.Visibility = Visibility.Collapsed;
+        _pendingActionConversationId = null;
+
+        if (!string.IsNullOrEmpty(targetId))
+        {
+            EnsureRepository();
+            if (_conversationRepository != null)
+            {
+                if (_currentConversationId == targetId)
+                {
+                    _aiAssistantService?.CancelActiveGeneration();
+                    OnNewChatClicked(null, null);
+                }
+
+                if (_aiAssistantService?.BackendRegistry?.GetProvider("antigravity-acp") is Orbit.Services.Ai.Providers.AntigravityAcpBackendProvider acp)
+                {
+                    _ = acp.CloseConversationSessionAsync(targetId);
+                }
+
+                await _conversationRepository.HardDeleteConversationAsync(targetId).ConfigureAwait(true);
+                await RefreshConversationListAsync().ConfigureAwait(true);
+            }
+        }
+    }
+
+    private void OnOverlayModalBackgroundMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource == OverlayModal)
+        {
+            OverlayModal.Visibility = Visibility.Collapsed;
+            CardRenameModal.Visibility = Visibility.Collapsed;
+            CardDeleteModal.Visibility = Visibility.Collapsed;
+            _pendingActionConversationId = null;
+        }
+    }
+
+    #endregion
+
+    #region Backend Selector & Status
+
+    private void OnBackendSelectorClicked(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        UpdateBackendSelectorMenuUI();
+        PopupBackendSelector.IsOpen = !PopupBackendSelector.IsOpen;
+    }
+
+    private void OnSelectQwenBackendClicked(object sender, RoutedEventArgs e)
+    {
+        PopupBackendSelector.IsOpen = false;
+        SetCurrentBackend("ollama-qwen");
+    }
+
+    private void OnSelectAntigravityBackendClicked(object sender, RoutedEventArgs e)
+    {
+        PopupBackendSelector.IsOpen = false;
+        SetCurrentBackend("antigravity-acp");
+    }
+
+    public void SetCurrentBackend(string backendId)
+    {
+        if (!string.IsNullOrEmpty(_currentConversationId))
+        {
+            EnsureRepository();
+            if (_conversationRepository != null)
+            {
+                _ = _conversationRepository.UpdateConversationBackendAsync(_currentConversationId, backendId);
+            }
+
+            var entity = _activeConversations.FirstOrDefault(c => c.Id == _currentConversationId);
+            if (entity != null)
+            {
+                int idx = _activeConversations.IndexOf(entity);
+                _activeConversations[idx] = entity with { BackendId = backendId };
+            }
+            RenderSidebarConversations();
+        }
+        else
+        {
+            _stagedNewChatBackendId = backendId;
+        }
+
+        UpdateBackendSelectorUI();
+    }
+
+    private void UpdateBackendSelectorUI()
+    {
+        string backend = CurrentBackendId;
+        bool isAg = backend == "antigravity-acp";
+
+        TxtModelName.Text = isAg ? "Google Antigravity" : "Local Qwen (Ollama)";
+        TxtInputPlaceholder.Text = isAg ? "Message Antigravity..." : "Message Qwen...";
+
+        if (TxtPanelTitle != null)
+        {
+            TxtPanelTitle.Text = isAg ? "AI Assistant (Antigravity)" : "AI Assistant (Qwen)";
+        }
+        if (TxtPanelSubtitle != null)
+        {
+            TxtPanelSubtitle.Text = isAg ? "Google Antigravity Agent" : "Your local AI companion";
+        }
+
+        var icon = IconBackend;
+        if (icon != null)
+        {
+            icon.Data = isAg ? AntigravityIconGeometry : QwenIconGeometry;
+        }
+
+        if (isAg)
+        {
+            var agProvider = _aiAssistantService?.BackendRegistry?.GetProvider("antigravity-acp");
+            var st = agProvider?.GetStatus();
+            if (st == null || st.State == AiBackendState.Uninitialized)
+            {
+                // Trigger health check in background if uninitialized
+                _ = Task.Run(async () =>
+                {
+                    if (agProvider != null)
+                    {
+                        await agProvider.CheckHealthAsync().ConfigureAwait(false);
+                    }
+                });
+                DotBackendStatus.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F59E0B"));
+                TxtBackendStatusText.Text = "Starting (ACP)...";
+            }
+            else
+            {
+                switch (st.State)
+                {
+                    case AiBackendState.Ready:
+                        DotBackendStatus.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#10B981"));
+                        TxtBackendStatusText.Text = "Ready (ACP)";
+                        break;
+                    case AiBackendState.Initializing:
+                        DotBackendStatus.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F59E0B"));
+                        TxtBackendStatusText.Text = "Starting (ACP)...";
+                        break;
+                    default:
+                        DotBackendStatus.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#EF4444"));
+                        TxtBackendStatusText.Text = st.State == AiBackendState.Error ? "Error" : "Offline";
+                        break;
+                }
+            }
+        }
+        else
+        {
+            bool running = _ollamaManager?.Status == OllamaServerStatus.Running;
+            DotBackendStatus.Fill = running
+                ? new SolidColorBrush((Color)ColorConverter.ConvertFromString("#10B981"))
+                : new SolidColorBrush((Color)ColorConverter.ConvertFromString("#EF4444"));
+            TxtBackendStatusText.Text = running ? "Ready (Local)" : "Offline";
+        }
+
+        UpdateBackendSelectorMenuUI();
+    }
+
+    private void UpdateBackendSelectorMenuUI()
+    {
+        bool isAg = CurrentBackendId == "antigravity-acp";
+        IconQwenActiveCheck.Visibility = !isAg ? Visibility.Visible : Visibility.Collapsed;
+        IconAntigravityActiveCheck.Visibility = isAg ? Visibility.Visible : Visibility.Collapsed;
+
+        bool qwenRunning = _ollamaManager?.Status == OllamaServerStatus.Running;
+        TxtQwenStatusDesc.Text = qwenRunning ? "Running (localhost:11434)" : "Server Offline";
+        TxtQwenStatusDesc.Foreground = qwenRunning
+            ? new SolidColorBrush((Color)ColorConverter.ConvertFromString("#10B981"))
+            : new SolidColorBrush((Color)ColorConverter.ConvertFromString("#9E98A8"));
+
+        var agProvider = _aiAssistantService?.BackendRegistry?.GetProvider("antigravity-acp");
+        var st = agProvider?.GetStatus();
+        bool agReady = st?.State == AiBackendState.Ready;
+        bool agStarting = st?.State == AiBackendState.Initializing;
+
+        if (agReady)
+        {
+            TxtAntigravityStatusDesc.Text = "Ready (agy stdio)";
+            TxtAntigravityStatusDesc.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#10B981"));
+        }
+        else if (agStarting)
+        {
+            TxtAntigravityStatusDesc.Text = "Starting ACP...";
+            TxtAntigravityStatusDesc.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F59E0B"));
+        }
+        else
+        {
+            TxtAntigravityStatusDesc.Text = "CLI Offline / Not Initialized";
+            TxtAntigravityStatusDesc.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#9E98A8"));
+        }
     }
 
     #endregion
@@ -409,7 +1126,7 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
             if (txtLabel != null) txtLabel.Text = "Antigravity ▾";
             if (iconAction != null)
             {
-                iconAction.Data = System.Windows.Media.Geometry.Parse("M7,10 L12,15 L17,10 Z");
+                iconAction.Data = Geometry.Parse("M7,10 L12,15 L17,10 Z");
                 iconAction.Visibility = Visibility.Visible;
             }
             BtnAntigravityDropdown.ToolTip = "Switch between active Antigravity applications";
@@ -419,7 +1136,7 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
             if (txtLabel != null) txtLabel.Text = "Antigravity IDE Open";
             if (iconAction != null)
             {
-                iconAction.Data = System.Windows.Media.Geometry.Parse("M19,19 H5 V5 H12 V3 H5 C3.89,3 3,3.9 3,5 V19 C3,20.1 3.89,21 5,21 H19 C20.1,21 21,20.1 21,19 V12 H19 V19 Z M14,3 V5 H17.59 L7.76,14.83 L9.17,16.24 L19,6.41 V10 H21 V3 H14 Z");
+                iconAction.Data = Geometry.Parse("M19,19 H5 V5 H12 V3 H5 C3.89,3 3,3.9 3,5 V19 C3,20.1 3.89,21 5,21 H19 C20.1,21 21,20.1 21,19 V12 H19 V19 Z M14,3 V5 H17.59 L7.76,14.83 L9.17,16.24 L19,6.41 V10 H21 V3 H14 Z");
                 iconAction.Visibility = Visibility.Visible;
             }
             BtnAntigravityDropdown.ToolTip = "Switch to Antigravity IDE";
@@ -429,7 +1146,7 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
             if (txtLabel != null) txtLabel.Text = "Antigravity Open";
             if (iconAction != null)
             {
-                iconAction.Data = System.Windows.Media.Geometry.Parse("M19,19 H5 V5 H12 V3 H5 C3.89,3 3,3.9 3,5 V19 C3,20.1 3.89,21 5,21 H19 C20.1,21 21,20.1 21,19 V12 H19 V19 Z M14,3 V5 H17.59 L7.76,14.83 L9.17,16.24 L19,6.41 V10 H21 V3 H14 Z");
+                iconAction.Data = Geometry.Parse("M19,19 H5 V5 H12 V3 H5 C3.89,3 3,3.9 3,5 V19 C3,20.1 3.89,21 5,21 H19 C20.1,21 21,20.1 21,19 V12 H19 V19 Z M14,3 V5 H17.59 L7.76,14.83 L9.17,16.24 L19,6.41 V10 H21 V3 H14 Z");
                 iconAction.Visibility = Visibility.Visible;
             }
             BtnAntigravityDropdown.ToolTip = "Switch to Antigravity";
@@ -503,7 +1220,7 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
 
     #endregion
 
-    #region AI Messaging & Qwen Flow
+    #region AI Messaging & Flow
 
     private void OnChatInputTextChanged(object sender, TextChangedEventArgs e)
     {
@@ -518,7 +1235,6 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
         {
             if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0)
             {
-                // Shift + Enter: Insert a newline at caret position
                 int caret = TxtChatInput.CaretIndex;
                 TxtChatInput.SelectedText = Environment.NewLine;
                 TxtChatInput.CaretIndex = caret + Environment.NewLine.Length;
@@ -526,7 +1242,6 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
             }
             else
             {
-                // Enter: Send request!
                 e.Handled = true;
                 SendMessage();
             }
@@ -547,107 +1262,123 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
         SendMessage();
     }
 
-    private void SendMessage()
+    private void SendMessage(string? retryPrompt = null)
     {
-        string text = TxtChatInput.Text.Trim();
-        if (string.IsNullOrWhiteSpace(text)) return;
-
         if (_aiAssistantService != null && _aiAssistantService.IsGenerating)
         {
             _aiAssistantService.CancelActiveGeneration();
+            StopCurrentLoadingIndicator();
+            _currentPermissionCard?.MarkDenied("Cancelled by user.");
+            _pendingPermissionTcs?.TrySetResult("deny");
+            _pendingPermissionTcs = null;
+            _currentPermissionCard = null;
+            _currentAiResponseContainer = null;
+            UpdateSendButtonState(isGenerating: false);
             return;
         }
 
-        TxtChatInput.Text = string.Empty;
+        string text = retryPrompt ?? TxtChatInput.Text.Trim();
+        if (string.IsNullOrWhiteSpace(text)) return;
 
-        // 1. Ensure an active session exists
-        if (_currentSession == null)
+        if (retryPrompt == null)
         {
-            _currentSession = new AiChatSession
-            {
-                Id = Guid.NewGuid().ToString("N"),
-                Title = GenerateTitleFromPrompt(text),
-                CreatedAt = DateTime.Now,
-                LastUpdatedAt = DateTime.Now
-            };
-            _sessions.Insert(0, _currentSession);
-            RenderSidebarConversations();
-        }
-        else
-        {
-            _currentSession.LastUpdatedAt = DateTime.Now;
+            TxtChatInput.Text = string.Empty;
         }
 
-        // 2. Add User Message
-        var userMsg = new AiChatMessageItem
+        string backendId = CurrentBackendId;
+        string activeConvId = _currentConversationId ?? Guid.NewGuid().ToString("N");
+        bool isNewConv = string.IsNullOrEmpty(_currentConversationId);
+        _currentConversationId = activeConvId;
+
+        // 2. Add User Message if not a retry
+        if (retryPrompt == null)
         {
-            IsUser = true,
-            Content = text,
-            Timestamp = DateTime.Now
-        };
-        _currentSession.Messages.Add(userMsg);
-        RenderUserMessageBubble(text);
+            RenderUserMessageBubble(text);
+        }
 
         // 3. Prepare AI streaming bubble
         _currentAiStreamingTextBlock = null;
         _currentStreamingResponseText = string.Empty;
-        _currentAiCopyButton = null;
+        _currentAiCardContentStack = null;
         _currentAiLoadingIndicator = null;
         _currentAiActionToolbar = null;
-        RenderAiResponseBubble(string.Empty, isStreaming: true);
+        _currentAiResponseContainer = null;
+        _currentAiUserPrompt = text;
 
-        // 4. Dispatch to AI service
-        if (_aiAssistantService != null)
+        RenderAiResponseBubble(string.Empty, isStreaming: true, previousUserPrompt: text);
+
+        // 4. Dispatch to AI service with conversation-bound backend and SQLite persistence
+        _ = Task.Run(async () =>
         {
-            _ = Task.Run(async () =>
+            try
             {
-                try
+                EnsureRepository();
+                if (isNewConv && _conversationRepository != null)
                 {
-                    await _aiAssistantService.ProcessVoiceTranscriptionAsync(text).ConfigureAwait(false);
+                    var created = await _conversationRepository.CreateConversationAsync(new AiConversationEntity(
+                        activeConvId,
+                        GenerateTitleFromPrompt(text),
+                        backendId,
+                        null,
+                        DateTime.UtcNow,
+                        DateTime.UtcNow
+                    )).ConfigureAwait(false);
+
+                    _activeConversations.Insert(0, created);
+                    _ = Dispatcher.InvokeAsync(RenderSidebarConversations);
                 }
-                catch (Exception ex)
+
+                if (_aiAssistantService != null)
                 {
-                    OrbitLogger.Error(LogCategory, $"AI execution failed: {ex.Message}", ex);
-                    Dispatcher.Invoke(() => OnAiGenerationFailed($"Error: {ex.Message}"));
+                    await _aiAssistantService.ProcessVoiceTranscriptionAsync(
+                        text,
+                        preferredBackendId: backendId,
+                        conversationId: activeConvId
+                    ).ConfigureAwait(false);
                 }
-            });
-        }
-        else
-        {
-            _ = Task.Run(async () =>
+                else
+                {
+                    await Task.Delay(400);
+                    Dispatcher.Invoke(() =>
+                    {
+                        OnAiGenerationStarted();
+                        string mock = $"I received your query: \"{text}\". Backend '{backendId}' is standing by.";
+                        OnAiTokenReceived(mock);
+                        OnAiGenerationCompleted(mock);
+                    });
+                }
+            }
+            catch (Exception ex)
             {
-                await Task.Delay(400);
-                Dispatcher.Invoke(() =>
-                {
-                    OnAiGenerationStarted();
-                    string mock = $"I received your query: \"{text}\". Ollama engine is standing by.";
-                    OnAiTokenReceived(mock);
-                    OnAiGenerationCompleted(mock);
-                });
-            });
-        }
+                OrbitLogger.Error(LogCategory, $"AI execution failed: {ex.Message}", ex);
+                Dispatcher.Invoke(() => OnAiGenerationFailed($"Error: {ex.Message}"));
+            }
+        });
+    }
+
+    private void RegenerateResponse(string userPrompt)
+    {
+        if (string.IsNullOrWhiteSpace(userPrompt)) return;
+        SendMessage(retryPrompt: userPrompt);
     }
 
     private void RenderUserMessageBubble(string message)
     {
         var container = new Grid
         {
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(30, 6, 8, 6)
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(2, 6, 8, 6)
         };
-
-        var stack = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Right
-        };
+        container.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        container.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var bubbleBorder = new Border
         {
             Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E8DEF8")),
             CornerRadius = new CornerRadius(18),
             Padding = new Thickness(14, 8, 14, 8),
-            MaxWidth = 340,
+            MaxWidth = 520,
+            HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center
         };
 
@@ -662,7 +1393,8 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
         };
 
         bubbleBorder.Child = textBlock;
-        stack.Children.Add(bubbleBorder);
+        Grid.SetColumn(bubbleBorder, 0);
+        container.Children.Add(bubbleBorder);
 
         var avatarBorder = new Border
         {
@@ -672,31 +1404,92 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
             Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2E2838")),
             BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#483F57")),
             BorderThickness = new Thickness(1),
-            Margin = new Thickness(8, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center
+            Margin = new Thickness(8, 4, 0, 0),
+            VerticalAlignment = VerticalAlignment.Top
         };
 
         var avatarPath = new Path
         {
-            Data = System.Windows.Media.Geometry.Parse("M12,12 C14.21,12 16,10.21 16,8 C16,5.79 14.21,4 12,4 C9.79,4 8,5.79 8,8 C8,10.21 9.79,12 12,12 Z M12,14 C9.33,14 4,15.34 4,18 V20 H20 V18 C20,15.34 14.67,14 12,14 Z"),
+            Data = Geometry.Parse("M12,12 C14.21,12 16,10.21 16,8 C16,5.79 14.21,4 12,4 C9.79,4 8,5.79 8,8 C8,10.21 9.79,12 12,12 Z M12,14 C9.33,14 4,15.34 4,18 V20 H20 V18 C20,15.34 14.67,14 12,14 Z"),
             Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CAC4D0")),
             Width = 13,
             Height = 13,
-            Stretch = System.Windows.Media.Stretch.Uniform,
+            Stretch = Stretch.Uniform,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
 
         avatarBorder.Child = avatarPath;
-        stack.Children.Add(avatarBorder);
+        Grid.SetColumn(avatarBorder, 1);
+        container.Children.Add(avatarBorder);
 
-        container.Children.Add(stack);
         MessagesContainer.Children.Add(container);
 
         ScrollChatToBottom();
     }
 
-    private void RenderAiResponseBubble(string initialText, bool isStreaming, string? timestamp = null)
+    private FrameworkElement CreateLottieLoadingIndicator()
+    {
+        var container = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 2, 0, 4)
+        };
+
+        var lottieView = new LottieSharp.WPF.LottieAnimationView
+        {
+            Width = 26,
+            Height = 26,
+            AutoPlay = true,
+            RepeatCount = -1,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+
+        string localAsset = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "loading.json");
+        if (System.IO.File.Exists(localAsset))
+        {
+            lottieView.FileName = localAsset;
+        }
+        else
+        {
+            try
+            {
+                lottieView.ResourcePath = "pack://application:,,,/Assets/loading.json";
+            }
+            catch { }
+        }
+
+        var txtWorking = new TextBlock
+        {
+            Text = "Working...",
+            FontSize = 11,
+            Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#D0BCFF")),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0),
+            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI")
+        };
+
+        container.Children.Add(lottieView);
+        container.Children.Add(txtWorking);
+        return container;
+    }
+
+    private void StopCurrentLoadingIndicator()
+    {
+        if (_currentAiLoadingIndicator != null)
+        {
+            _currentAiLoadingIndicator.Visibility = Visibility.Collapsed;
+            if (_currentAiLoadingIndicator is StackPanel sp && sp.Children.Count > 0 && sp.Children[0] is LottieSharp.WPF.LottieAnimationView lottie)
+            {
+                try { lottie.StopAnimation(); } catch { }
+            }
+            _currentAiLoadingIndicator = null;
+        }
+    }
+
+    private void RenderAiResponseBubble(string initialText, bool isStreaming, string? timestamp = null, string? previousUserPrompt = null)
     {
         var container = new Grid
         {
@@ -706,7 +1499,7 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
         container.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         container.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        // Sparkle avatar circle
+        bool isAg = CurrentBackendId == "antigravity-acp";
         var avatarBorder = new Border
         {
             Width = 28,
@@ -721,11 +1514,11 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
 
         var sparklePath = new Path
         {
-            Data = System.Windows.Media.Geometry.Parse("M12,2 L14.5,9.5 L22,12 L14.5,14.5 L12,22 L9.5,14.5 L2,12 L9.5,9.5 Z"),
+            Data = isAg ? AntigravityIconGeometry : QwenIconGeometry,
             Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#D0BCFF")),
             Width = 13,
             Height = 13,
-            Stretch = System.Windows.Media.Stretch.Uniform,
+            Stretch = Stretch.Uniform,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -734,7 +1527,6 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
         Grid.SetColumn(avatarBorder, 0);
         container.Children.Add(avatarBorder);
 
-        // Charcoal AI Card Container
         var cardBorder = new Border
         {
             Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#25212D")),
@@ -742,59 +1534,19 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(18),
             Padding = new Thickness(14, 12, 14, 10),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            MaxWidth = 360
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            MaxWidth = 520
         };
         Grid.SetColumn(cardBorder, 1);
 
         var cardContentStack = new StackPanel();
 
-        // Google Material Symbols loading indicator (progress_activity spinner + "Thinking...")
-        var loadingContainer = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 2, 0, 2),
-            Visibility = isStreaming ? Visibility.Visible : Visibility.Collapsed
-        };
-
-        var spinnerPath = new Path
-        {
-            Data = System.Windows.Media.Geometry.Parse("M12,2 A10,10 0 0,1 22,12"),
-            Stroke = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#D0BCFF")),
-            StrokeThickness = 2.4,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-            Width = 16,
-            Height = 16,
-            Stretch = Stretch.Uniform,
-            VerticalAlignment = VerticalAlignment.Center,
-            RenderTransformOrigin = new Point(0.5, 0.5)
-        };
-
-        var rotateTransform = new RotateTransform();
-        spinnerPath.RenderTransform = rotateTransform;
-        var rotateAnim = new DoubleAnimation(0, 360, TimeSpan.FromSeconds(0.9))
-        {
-            RepeatBehavior = RepeatBehavior.Forever
-        };
-        rotateTransform.BeginAnimation(RotateTransform.AngleProperty, rotateAnim);
-
-        var txtThinking = new TextBlock
-        {
-            Text = "Thinking...",
-            FontSize = 11,
-            Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CAC4D0")),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 0, 0),
-            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI")
-        };
-
-        loadingContainer.Children.Add(spinnerPath);
-        loadingContainer.Children.Add(txtThinking);
+        // Lottie Loading Animation Indicator (lavender/purple accent)
+        var loadingContainer = CreateLottieLoadingIndicator();
+        loadingContainer.Visibility = isStreaming ? Visibility.Visible : Visibility.Collapsed;
         cardContentStack.Children.Add(loadingContainer);
 
-        // Message text
+        // Streaming text placeholder OR full rich markdown render
         var textBlock = new TextBlock
         {
             Text = initialText,
@@ -806,9 +1558,17 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
             Visibility = isStreaming ? Visibility.Collapsed : Visibility.Visible
         };
 
-        cardContentStack.Children.Add(textBlock);
+        if (!isStreaming)
+        {
+            var markdownPanel = MarkdownRenderer.RenderMarkdown(initialText);
+            cardContentStack.Children.Add(markdownPanel);
+        }
+        else
+        {
+            cardContentStack.Children.Add(textBlock);
+        }
 
-        // Action Toolbar: ONLY Copy to clipboard + Timestamp
+        // Action Toolbar: Copy to clipboard + Regenerate + Timestamp
         var actionToolbar = new Grid
         {
             Margin = new Thickness(0, 8, 0, 0),
@@ -818,7 +1578,9 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
         actionToolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         actionToolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        // Copy button with subtle Material 3 feedback
+        var buttonStack = new StackPanel { Orientation = Orientation.Horizontal };
+
+        // 1. Copy button with feedback
         var btnCopy = new Button
         {
             Style = (Style)Resources["MessageActionBtnStyle"],
@@ -827,11 +1589,11 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
 
         var copyPath = new Path
         {
-            Data = System.Windows.Media.Geometry.Parse("M16,1 H4 C2.9,1 2,1.9 2,3 V17 H4 V3 H16 V1 Z M19,5 H8 C6.9,5 6,5.9 6,7 V21 C6,22.1 6.9,23 8,23 H19 C20.1,23 21,22.1 21,21 V7 C21,5.9 20.1,5 19,5 Z M19,21 H8 V7 H19 V21 Z"),
+            Data = Geometry.Parse("M16,1 H4 C2.9,1 2,1.9 2,3 V17 H4 V3 H16 V1 Z M19,5 H8 C6.9,5 6,5.9 6,7 V21 C6,22.1 6.9,23 8,23 H19 C20.1,23 21,22.1 21,21 V7 C21,5.9 20.1,5 19,5 Z M19,21 H8 V7 H19 V21 Z"),
             Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#9E98A8")),
             Width = 12,
             Height = 12,
-            Stretch = System.Windows.Media.Stretch.Uniform,
+            Stretch = Stretch.Uniform,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -841,11 +1603,8 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
         {
             try
             {
-                string textToCopy = textBlock.Text;
-                Clipboard.SetText(textToCopy);
-
-                // Subtle Material 3 success feedback: change icon to green checkmark
-                copyPath.Data = System.Windows.Media.Geometry.Parse("M9,16.17 L4.83,12 L3.41,13.41 L9,19 L21,7 L19.59,5.59 Z");
+                Clipboard.SetText(initialText);
+                copyPath.Data = Geometry.Parse("M9,16.17 L4.83,12 L3.41,13.41 L9,19 L21,7 L19.59,5.59 Z");
                 copyPath.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#10B981"));
                 btnCopy.ToolTip = "Copied!";
 
@@ -853,7 +1612,7 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
                 timer.Tick += (ts, te) =>
                 {
                     timer.Stop();
-                    copyPath.Data = System.Windows.Media.Geometry.Parse("M16,1 H4 C2.9,1 2,1.9 2,3 V17 H4 V3 H16 V1 Z M19,5 H8 C6.9,5 6,5.9 6,7 V21 C6,22.1 6.9,23 8,23 H19 C20.1,23 21,22.1 21,21 V7 C21,5.9 20.1,5 19,5 Z M19,21 H8 V7 H19 V21 Z");
+                    copyPath.Data = Geometry.Parse("M16,1 H4 C2.9,1 2,1.9 2,3 V17 H4 V3 H16 V1 Z M19,5 H8 C6.9,5 6,5.9 6,7 V21 C6,22.1 6.9,23 8,23 H19 C20.1,23 21,22.1 21,21 V7 C21,5.9 20.1,5 19,5 Z M19,21 H8 V7 H19 V21 Z");
                     copyPath.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#9E98A8"));
                     btnCopy.ToolTip = "Copy response";
                 };
@@ -861,9 +1620,38 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
             }
             catch { }
         };
+        buttonStack.Children.Add(btnCopy);
 
-        Grid.SetColumn(btnCopy, 0);
-        actionToolbar.Children.Add(btnCopy);
+        // 2. Regenerate button
+        if (!string.IsNullOrWhiteSpace(previousUserPrompt))
+        {
+            var btnRegen = new Button
+            {
+                Style = (Style)Resources["MessageActionBtnStyle"],
+                ToolTip = "Regenerate response",
+                Margin = new Thickness(4, 0, 0, 0)
+            };
+            var regenPath = new Path
+            {
+                Data = Geometry.Parse("M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4.01,7.58 4.01,12 C4.01,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 H17.65 C16.83,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 H20 V4 L17.65,6.35 Z"),
+                Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#9E98A8")),
+                Width = 11,
+                Height = 11,
+                Stretch = Stretch.Uniform,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            btnRegen.Content = regenPath;
+            btnRegen.Click += (s, e) =>
+            {
+                if (_aiAssistantService != null && _aiAssistantService.IsGenerating) return;
+                RegenerateResponse(previousUserPrompt);
+            };
+            buttonStack.Children.Add(btnRegen);
+        }
+
+        Grid.SetColumn(buttonStack, 0);
+        actionToolbar.Children.Add(buttonStack);
 
         // Timestamp
         string timeStr = timestamp ?? DateTime.Now.ToString("h:mm tt");
@@ -886,9 +1674,10 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
 
         if (isStreaming)
         {
+            _currentAiResponseContainer = container;
             _currentAiStreamingTextBlock = textBlock;
             _currentStreamingResponseText = string.Empty;
-            _currentAiCopyButton = btnCopy;
+            _currentAiCardContentStack = cardContentStack;
             _currentAiLoadingIndicator = loadingContainer;
             _currentAiActionToolbar = actionToolbar;
         }
@@ -896,10 +1685,36 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
         ScrollChatToBottom();
     }
 
+    private void UpdateSendButtonState(bool isGenerating)
+    {
+        var icon = BtnSendMessage.Template?.FindName("IconSend", BtnSendMessage) as Path;
+        if (isGenerating)
+        {
+            BtnSendMessage.ToolTip = "Stop generation";
+            if (icon != null)
+            {
+                icon.Data = Geometry.Parse("M6,6 H18 V18 H6 Z");
+                icon.Width = 12;
+                icon.Height = 12;
+            }
+        }
+        else
+        {
+            BtnSendMessage.ToolTip = "Send message";
+            if (icon != null)
+            {
+                icon.Data = Geometry.Parse("M2.01,21 L23,12 L2.01,3 L2,10 L17,12 L2,14 Z");
+                icon.Width = 14;
+                icon.Height = 14;
+            }
+        }
+    }
+
     private void OnAiGenerationStarted()
     {
         Dispatcher.Invoke(() =>
         {
+            UpdateSendButtonState(isGenerating: true);
             if (_currentAiStreamingTextBlock != null)
             {
                 _currentAiStreamingTextBlock.Text = string.Empty;
@@ -912,10 +1727,7 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
     {
         Dispatcher.Invoke(() =>
         {
-            if (_currentAiLoadingIndicator != null && _currentAiLoadingIndicator.Visibility == Visibility.Visible)
-            {
-                _currentAiLoadingIndicator.Visibility = Visibility.Collapsed;
-            }
+            StopCurrentLoadingIndicator();
             if (_currentAiStreamingTextBlock != null)
             {
                 if (_currentAiStreamingTextBlock.Visibility != Visibility.Visible)
@@ -929,47 +1741,141 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
         });
     }
 
+    private void OnWorkingStateChanged(string state)
+    {
+        Dispatcher.Invoke(() =>
+        {
+            if (_currentAiLoadingIndicator is StackPanel sp && sp.Children.Count > 1 && sp.Children[1] is TextBlock tb)
+            {
+                tb.Text = state;
+            }
+        });
+    }
+
+    private void OnToolActivityUpdated(AiToolActivity activity)
+    {
+        Dispatcher.Invoke(() =>
+        {
+            if (_activeToolCards.TryGetValue(activity.ToolCallId, out var existingCard))
+            {
+                existingCard.UpdateStatus(activity.Status, activity.ArgumentsSummary);
+            }
+            else
+            {
+                var card = new AiToolActivityCard(activity.ToolCallId, activity.ToolName, activity.Description, activity.Status, activity.ArgumentsSummary);
+                _activeToolCards[activity.ToolCallId] = card;
+
+                if (_currentAiResponseContainer != null && MessagesContainer.Children.Contains(_currentAiResponseContainer))
+                {
+                    int idx = MessagesContainer.Children.IndexOf(_currentAiResponseContainer);
+                    MessagesContainer.Children.Insert(idx, card);
+                }
+                else
+                {
+                    MessagesContainer.Children.Add(card);
+                }
+                ScrollChatToBottom();
+            }
+        });
+    }
+
+    private Task<string> OnPermissionRequestedAsync(AcpPermissionRequest request)
+    {
+        return Dispatcher.InvokeAsync(() =>
+        {
+            var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _pendingPermissionTcs = tcs;
+
+            var card = new AiPermissionCard(request, optionId =>
+            {
+                _pendingPermissionTcs?.TrySetResult(optionId);
+                _pendingPermissionTcs = null;
+                _currentPermissionCard = null;
+            });
+
+            _currentPermissionCard = card;
+            if (_currentAiResponseContainer != null && MessagesContainer.Children.Contains(_currentAiResponseContainer))
+            {
+                int idx = MessagesContainer.Children.IndexOf(_currentAiResponseContainer);
+                MessagesContainer.Children.Insert(idx, card);
+            }
+            else
+            {
+                MessagesContainer.Children.Add(card);
+            }
+            ScrollChatToBottom();
+
+            return tcs.Task;
+        }).Task.Unwrap();
+    }
+
     private void OnAiGenerationCompleted(string fullResponse)
     {
         Dispatcher.Invoke(() =>
         {
-            if (_currentAiLoadingIndicator != null)
-            {
-                _currentAiLoadingIndicator.Visibility = Visibility.Collapsed;
-                _currentAiLoadingIndicator = null;
-            }
+            StopCurrentLoadingIndicator();
 
             string finalText = !string.IsNullOrWhiteSpace(fullResponse) ? fullResponse : _currentStreamingResponseText;
 
-            if (_currentAiStreamingTextBlock != null)
+            // Replace streaming plain TextBlock with rich Markdown View
+            if (_currentAiCardContentStack != null && _currentAiStreamingTextBlock != null)
             {
-                _currentAiStreamingTextBlock.Visibility = Visibility.Visible;
-                _currentAiStreamingTextBlock.Text = finalText;
+                int index = _currentAiCardContentStack.Children.IndexOf(_currentAiStreamingTextBlock);
+                if (index >= 0)
+                {
+                    _currentAiCardContentStack.Children.RemoveAt(index);
+                    var markdownElement = MarkdownRenderer.RenderMarkdown(finalText);
+                    _currentAiCardContentStack.Children.Insert(index, markdownElement);
+                }
                 _currentAiStreamingTextBlock = null;
             }
 
             if (_currentAiActionToolbar != null)
             {
                 _currentAiActionToolbar.Visibility = Visibility.Visible;
+
+                // Wire up Regenerate button for this completed message
+                if (!string.IsNullOrWhiteSpace(_currentAiUserPrompt) &&
+                    _currentAiActionToolbar.Children.Count > 0 &&
+                    _currentAiActionToolbar.Children[0] is StackPanel btnStack)
+                {
+                    var btnRegen = new Button
+                    {
+                        Style = (Style)Resources["MessageActionBtnStyle"],
+                        ToolTip = "Regenerate response",
+                        Margin = new Thickness(4, 0, 0, 0)
+                    };
+                    var regenPath = new Path
+                    {
+                        Data = Geometry.Parse("M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4.01,7.58 4.01,12 C4.01,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 H17.65 C16.83,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 H20 V4 L17.65,6.35 Z"),
+                        Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#9E98A8")),
+                        Width = 11,
+                        Height = 11,
+                        Stretch = Stretch.Uniform,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    btnRegen.Content = regenPath;
+                    string userPromptCopy = _currentAiUserPrompt;
+                    btnRegen.Click += (s, e) =>
+                    {
+                        if (_aiAssistantService != null && _aiAssistantService.IsGenerating) return;
+                        RegenerateResponse(userPromptCopy);
+                    };
+                    btnStack.Children.Add(btnRegen);
+                }
+
                 _currentAiActionToolbar = null;
             }
-            _currentAiCopyButton = null;
 
-            // Save completed AI response into active session
-            if (_currentSession != null && !string.IsNullOrWhiteSpace(finalText))
-            {
-                _currentSession.Messages.Add(new AiChatMessageItem
-                {
-                    IsUser = false,
-                    Content = finalText,
-                    Timestamp = DateTime.Now
-                });
-                _currentSession.LastUpdatedAt = DateTime.Now;
-                SaveConversationsToDisk();
-                RenderSidebarConversations();
-            }
+            _currentAiCardContentStack = null;
+            _currentAiUserPrompt = null;
+            _currentAiResponseContainer = null;
 
+            UpdateSendButtonState(isGenerating: false);
             ScrollChatToBottom();
+
+            _ = RefreshConversationListAsync();
         });
     }
 
@@ -977,11 +1883,13 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
     {
         Dispatcher.Invoke(() =>
         {
-            if (_currentAiLoadingIndicator != null)
-            {
-                _currentAiLoadingIndicator.Visibility = Visibility.Collapsed;
-                _currentAiLoadingIndicator = null;
-            }
+            UpdateSendButtonState(isGenerating: false);
+            StopCurrentLoadingIndicator();
+
+            _currentPermissionCard?.MarkDenied("Failed or cancelled.");
+            _pendingPermissionTcs?.TrySetResult("deny");
+            _pendingPermissionTcs = null;
+            _currentPermissionCard = null;
 
             string errMsg = $"Sorry, something went wrong: {error}";
             if (_currentAiStreamingTextBlock != null)
@@ -997,20 +1905,11 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
                 _currentAiActionToolbar.Visibility = Visibility.Visible;
                 _currentAiActionToolbar = null;
             }
-            _currentAiCopyButton = null;
 
-            if (_currentSession != null)
-            {
-                _currentSession.Messages.Add(new AiChatMessageItem
-                {
-                    IsUser = false,
-                    Content = errMsg,
-                    Timestamp = DateTime.Now
-                });
-                SaveConversationsToDisk();
-            }
+            _currentAiResponseContainer = null;
 
             ScrollChatToBottom();
+            _ = RefreshConversationListAsync();
         });
     }
 
@@ -1027,7 +1926,7 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
     {
         Dispatcher.Invoke(() =>
         {
-            TxtModelName.Text = status == OllamaServerStatus.Running ? "Qwen 2.5" : "Qwen 2.5 (Offline)";
+            UpdateBackendSelectorUI();
         });
     }
 
@@ -1037,6 +1936,9 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+
+        _pendingPermissionTcs?.TrySetResult("deny");
+        _pendingPermissionTcs = null;
 
         if (_stateManager != null)
         {
@@ -1054,6 +1956,30 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
             _aiAssistantService.TokenReceived -= OnAiTokenReceived;
             _aiAssistantService.GenerationCompleted -= OnAiGenerationCompleted;
             _aiAssistantService.GenerationFailed -= OnAiGenerationFailed;
+            _aiAssistantService.ToolActivityUpdated -= OnToolActivityUpdated;
+            _aiAssistantService.WorkingStateChanged -= OnWorkingStateChanged;
+            _aiAssistantService.PermissionRequested -= OnPermissionRequestedAsync;
+            _aiAssistantService.ClarificationRequested -= OnClarificationRequested;
+
+            var agp = _aiAssistantService.BackendRegistry?.GetProvider("antigravity-acp");
+            if (agp != null) agp.StatusChanged -= OnBackendProviderStatusChanged;
+
+            var qp = _aiAssistantService.BackendRegistry?.GetProvider("ollama-qwen");
+            if (qp != null) qp.StatusChanged -= OnBackendProviderStatusChanged;
         }
+    }
+
+    private void OnBackendProviderStatusChanged(AiBackendStatus status)
+    {
+        Dispatcher.Invoke(UpdateBackendSelectorUI);
+    }
+
+    private void OnClarificationRequested(CommandIntent intent)
+    {
+        Dispatcher.Invoke(() =>
+        {
+            UpdateSendButtonState(isGenerating: false);
+            StopCurrentLoadingIndicator();
+        });
     }
 }

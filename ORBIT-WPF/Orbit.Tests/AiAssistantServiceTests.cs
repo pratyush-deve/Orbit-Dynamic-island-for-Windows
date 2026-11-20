@@ -252,6 +252,34 @@ public class AiAssistantServiceTests
         Assert.Equal("What is the weather?", fakeClient.LastMessages[1].Content);
     }
 
+    [Fact]
+    public async Task AiAssistantService_HidesFilesystemFenceAndStreamsRemainingText()
+    {
+        var fakeClient = new FakeOllamaClient();
+        var fakeMonitor = new FakeSystemMonitorService();
+        using var lifecycle = new ModelLifecycleManager(fakeClient, fakeMonitor);
+        var appRegistry = new AppRegistry();
+        using var aiService = new AiAssistantService(fakeClient, lifecycle, appRegistry);
+
+        fakeClient.StreamChunks = new()
+        {
+            "Here is the result: ",
+            "```filesystem\n{\n  \"operations\": [\n    { \"action\": \"ListDirectory\", \"location\": \"Desktop\", \"path\": \"\" }\n  ]\n}\n```\n",
+            "I have listed the files for you!"
+        };
+
+        var streamedTokens = new List<string>();
+        aiService.TokenReceived += chunk => streamedTokens.Add(chunk);
+
+        string result = await aiService.ProcessVoiceTranscriptionAsync("List files on desktop");
+
+        string fullStreamed = string.Join("", streamedTokens);
+        Assert.DoesNotContain("```filesystem", fullStreamed);
+        Assert.Contains("Here is the result: ", fullStreamed);
+        Assert.Contains("I have listed the files for you!", fullStreamed);
+        Assert.Contains("Contents of", result);
+    }
+
     private sealed class FakeCommandExecutor : IVoiceCommandExecutor
     {
         private readonly Func<CommandIntent, Task<CommandResult>> _executeFunc;

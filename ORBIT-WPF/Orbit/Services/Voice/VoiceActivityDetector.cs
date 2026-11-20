@@ -85,6 +85,20 @@ public sealed class VoiceActivityDetector
         _silenceStopwatch.Stop();
     }
 
+    /// <summary>
+    /// Marks speech as active when an external streaming recognizer decodes speech tokens
+    /// below the RMS onset threshold, preventing premature initial-silence timeout.
+    /// </summary>
+    public void MarkSpeechDetected()
+    {
+        if (!_isActive || _hasSpeechStarted) return;
+        _isCalibrating = false;
+        _hasSpeechStarted = true;
+        _silenceStopwatch.Reset();
+        OrbitLogger.Info(LogCategory, "Speech marked active by streaming ASR partial result.");
+        SpeechStarted?.Invoke(this, EventArgs.Empty);
+    }
+
     private void CheckTimeouts()
     {
         if (!_isActive) return;

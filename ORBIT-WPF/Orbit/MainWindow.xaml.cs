@@ -93,6 +93,7 @@ public partial class MainWindow : Window
 
     // AI Response Bubble & Generation state management
     public const double AiResponseBubbleWidth = 380.0;
+    public const int AiAutoCollapseDelayMs = 5000;
     private bool _isAiGenerating = false;
     private bool _isAiResponseBubbleOpen = false;
     private bool _isClarificationActive = false;
@@ -100,7 +101,7 @@ public partial class MainWindow : Window
     private DispatcherTimer? _aiDismissTimer;
     private DispatcherTimer? _dialogTimeoutTimer;
     private DateTime _aiDismissTargetUtc;
-    private int _aiDismissRemainingMs = 6000;
+    private int _aiDismissRemainingMs = AiAutoCollapseDelayMs;
     public bool IsAiGenerating => _isAiGenerating;
     public bool IsAiResponseBubbleOpen => _isAiResponseBubbleOpen;
 
@@ -497,10 +498,21 @@ public partial class MainWindow : Window
         };
 
         // Initialize active apps manager, system controls, dev workspace, AI agent monitor, social/work hubs, and responsive height changes
-        IslandPanel.Initialize(_windowManager, _systemControlsService, _devWorkspaceService, _agentStateManager, _attentionManager, _socialHubService, _workHubService, _notesService, _systemMonitorService, _ollamaServerManager, _aiAssistantService);
+        IslandPanel.Initialize(_windowManager, _systemControlsService, _devWorkspaceService, _agentStateManager, _attentionManager, _socialHubService, _workHubService, _notesService, _systemMonitorService, _ollamaServerManager, _aiAssistantService, _settingsService);
         IslandPanel.DesiredHeightChanged += OnIslandDesiredHeightChanged;
         IslandPanel.NotesModeChanged += OnNotesModeChanged;
         IslandPanel.AiModeChanged += OnAiModeChanged;
+        IslandPanel.NotesActivityDetected += OnNotesUserActivityDetected;
+        IslandPanel.NotesTranslucencySettingsChanged += OnNotesTranslucencySettingsChanged;
+
+        MouseEnter += OnWindowMouseEnterForNotes;
+        PreviewMouseMove += OnWindowPreviewMouseMoveForNotes;
+        PreviewMouseDown += OnWindowPreviewMouseInputForNotes;
+        PreviewMouseUp += OnWindowPreviewMouseInputForNotes;
+        PreviewMouseWheel += OnWindowPreviewMouseInputForNotes;
+        PreviewKeyDown += OnWindowPreviewKeyInputForNotes;
+        PreviewKeyUp += OnWindowPreviewKeyInputForNotes;
+        PreviewTextInput += OnWindowPreviewTextInputForNotes;
 
         if (_aiAssistantService != null)
         {
@@ -589,6 +601,15 @@ public partial class MainWindow : Window
 
     private void OnNotesModeChanged(bool isActive)
     {
+        if (isActive)
+        {
+            StartNotesTranslucencyMonitoring();
+        }
+        else
+        {
+            StopNotesTranslucencyAndRestore(immediate: false);
+        }
+
         if (_lifecycleService.CurrentState != CompanionState.Expanded) return;
 
         var primary = _monitorService.GetPrimaryMonitor();
@@ -788,49 +809,13 @@ public partial class MainWindow : Window
 
     private void ShowQwenTaskIndicatorWorking()
     {
-        if (QwenTaskStatusIndicator == null) return;
-        QwenTaskStatusIndicator.BeginAnimation(OpacityProperty, null);
-        QwenTaskStatusIndicator.Background = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#8A2BE2"));
-        if (QwenTaskIndicatorGlow != null)
-        {
-            QwenTaskIndicatorGlow.Color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#A855F7");
-        }
-        QwenTaskStatusIndicator.Visibility = Visibility.Visible;
-        QwenTaskStatusIndicator.Opacity = 1.0;
+        // Bottom indicator line suppressed; existing green working-state mascot and binary stream colors convey AI activity.
+        HideQwenTaskIndicator();
     }
 
     private void ShowQwenTaskIndicatorCompleted()
     {
-        if (QwenTaskStatusIndicator == null) return;
-        QwenTaskStatusIndicator.Background = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#10B981"));
-        if (QwenTaskIndicatorGlow != null)
-        {
-            QwenTaskIndicatorGlow.Color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#10B981");
-        }
-        QwenTaskStatusIndicator.Visibility = Visibility.Visible;
-        QwenTaskStatusIndicator.Opacity = 1.0;
-
-        _qwenTaskCompletionTimer?.Stop();
-        _qwenTaskCompletionTimer = new DispatcherTimer
-        {
-            Interval = TimeSpan.FromSeconds(3.5)
-        };
-        _qwenTaskCompletionTimer.Tick += (s, e) =>
-        {
-            _qwenTaskCompletionTimer.Stop();
-            var fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(400))
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
-            fadeOut.Completed += (s2, e2) =>
-            {
-                QwenTaskStatusIndicator.BeginAnimation(OpacityProperty, null);
-                QwenTaskStatusIndicator.Visibility = Visibility.Collapsed;
-                QwenTaskStatusIndicator.Opacity = 0.0;
-            };
-            QwenTaskStatusIndicator.BeginAnimation(OpacityProperty, fadeOut);
-        };
-        _qwenTaskCompletionTimer.Start();
+        HideQwenTaskIndicator();
     }
 
     private void HideQwenTaskIndicator()
@@ -1140,6 +1125,11 @@ public partial class MainWindow : Window
 
     private void OnWindowMouseMove(object sender, MouseEventArgs e)
     {
+        if (_isAiResponseBubbleOpen)
+        {
+            PauseAiDismissTimer();
+        }
+
         if (_isFileDockOpen || _isQuickActionsOpen)
         {
             CancelCollapseDelay();
@@ -1154,6 +1144,11 @@ public partial class MainWindow : Window
     private void OnWindowMouseLeave(object sender, MouseEventArgs e)
     {
         PillMascot.OnWindowMouseLeave();
+
+        if (_isAiResponseBubbleOpen)
+        {
+            ResumeAiDismissTimerIfCursorOutside();
+        }
 
         if (_isHovering && !_isQuickActionsOpen && !_isFileDockOpen)
         {
@@ -1200,6 +1195,16 @@ public partial class MainWindow : Window
         // Always mark handled so clicking the left eye never bubbles into general mascot expansion
         e.Handled = true;
 
+        if (_isAiResponseBubbleOpen)
+        {
+            if (_isAiGenerating)
+            {
+                _aiAssistantService?.CancelActiveGeneration();
+            }
+            DismissAiResponseBubble();
+            return;
+        }
+
         // Tray activation only permitted in idle collapsed mascot form
         if (_lifecycleService.CurrentState != CompanionState.Collapsed)
         {
@@ -1224,17 +1229,21 @@ public partial class MainWindow : Window
     {
         if (e.ChangedButton == MouseButton.Left)
         {
-            // Lock mascot interactions during active AI generation
-            if (_isAiGenerating)
+            // If response bubble is open, clicking the mascot always collapses it immediately
+            if (_isAiResponseBubbleOpen)
             {
-                OrbitLogger.Debug(LogCategory, "Mascot click locked during AI generation.");
+                if (_isAiGenerating)
+                {
+                    _aiAssistantService?.CancelActiveGeneration();
+                }
+                DismissAiResponseBubble();
                 return;
             }
 
-            // If response bubble is open after generation, clicking mascot dismisses it immediately
-            if (_isAiResponseBubbleOpen)
+            // Lock mascot interactions during active AI generation when bubble is not open
+            if (_isAiGenerating)
             {
-                DismissAiResponseBubble();
+                OrbitLogger.Debug(LogCategory, "Mascot click locked during AI generation.");
                 return;
             }
 
@@ -1292,11 +1301,20 @@ public partial class MainWindow : Window
 
     private void OnMascotMouseEnter(object sender, MouseEventArgs e)
     {
+        if (_isAiResponseBubbleOpen)
+        {
+            PauseAiDismissTimer();
+        }
         // Hover-based activation removed; Quick Actions tray expansion is now triggered specifically by clicking the left eye.
     }
 
     private void OnMascotMouseLeave(object sender, MouseEventArgs e)
     {
+        if (_isAiResponseBubbleOpen)
+        {
+            ResumeAiDismissTimerIfCursorOutside();
+        }
+
         if (_isHovering && !_isQuickActionsOpen && !_isHoverExpanding)
         {
             var pos = e.GetPosition(this);
@@ -2877,16 +2895,16 @@ public partial class MainWindow : Window
             if (_isAwaitingVoiceReply)
             {
                 if (AiVoiceReplyPanel != null) AiVoiceReplyPanel.Visibility = Visibility.Visible;
-                _aiDismissTimer?.Stop(); // Auto-dismiss timer paused while awaiting user input!
                 AiResponseBubble.UpdateLayout();
                 double desiredHeight = Math.Min(260.0, Math.Max(175.0, AiResponseBubble.ActualHeight + 52.0));
                 Height = desiredHeight;
                 UpdateUnifiedIslandGeometry(Width, Height);
+                StartAiDismissTimer(AiAutoCollapseDelayMs);
             }
             else
             {
                 if (AiVoiceReplyPanel != null) AiVoiceReplyPanel.Visibility = Visibility.Collapsed;
-                StartAiDismissTimer();
+                StartAiDismissTimer(AiAutoCollapseDelayMs);
             }
         }
     }
@@ -2909,12 +2927,11 @@ public partial class MainWindow : Window
         {
             if (AiVoiceReplyPanel != null) AiVoiceReplyPanel.Visibility = Visibility.Visible;
             if (ClarificationActionPanel != null) ClarificationActionPanel.Visibility = Visibility.Collapsed;
-            _aiDismissTimer?.Stop();
-            StartDialogTimeoutTimer();
             AiResponseBubble.UpdateLayout();
             double desiredHeight = Math.Min(260.0, Math.Max(175.0, AiResponseBubble.ActualHeight + 52.0));
             Height = desiredHeight;
             UpdateUnifiedIslandGeometry(Width, Height);
+            StartAiDismissTimer(AiAutoCollapseDelayMs);
         }
     }
 
@@ -3138,12 +3155,42 @@ public partial class MainWindow : Window
         EnterVoiceMode();
     }
 
-    private void StartAiDismissTimer(int durationMs = 6000)
+    private bool IsCursorInOrbitArea()
     {
-        if (_isClarificationActive || _isAwaitingVoiceReply) return;
+        return IsMouseOver ||
+               (AiResponseBubble != null && AiResponseBubble.IsMouseOver) ||
+               (MascotContainerGrid != null && MascotContainerGrid.IsMouseOver) ||
+               (CollapsedNotchBg != null && CollapsedNotchBg.IsMouseOver);
+    }
 
+    private void PauseAiDismissTimer()
+    {
+        if (_aiDismissTimer != null && _aiDismissTimer.IsEnabled)
+        {
+            _aiDismissTimer.Stop();
+        }
+        _aiDismissRemainingMs = AiAutoCollapseDelayMs;
+    }
+
+    private void ResumeAiDismissTimerIfCursorOutside()
+    {
+        if (!_isAiGenerating && _isAiResponseBubbleOpen && !IsCursorInOrbitArea())
+        {
+            StartAiDismissTimer(AiAutoCollapseDelayMs);
+        }
+    }
+
+    private void StartAiDismissTimer(int durationMs = AiAutoCollapseDelayMs)
+    {
+        _dialogTimeoutTimer?.Stop();
         _aiDismissTimer?.Stop();
         _aiDismissRemainingMs = durationMs;
+
+        if (IsCursorInOrbitArea())
+        {
+            return;
+        }
+
         _aiDismissTargetUtc = DateTime.UtcNow.AddMilliseconds(durationMs);
 
         _aiDismissTimer = new DispatcherTimer
@@ -3158,23 +3205,9 @@ public partial class MainWindow : Window
         _aiDismissTimer.Start();
     }
 
-    private void StartDialogTimeoutTimer(int timeoutSeconds = 15)
+    private void StartDialogTimeoutTimer(int timeoutSeconds = 5)
     {
-        _dialogTimeoutTimer?.Stop();
-        _dialogTimeoutTimer = new DispatcherTimer
-        {
-            Interval = TimeSpan.FromSeconds(timeoutSeconds)
-        };
-        _dialogTimeoutTimer.Tick += (s, e) =>
-        {
-            _dialogTimeoutTimer.Stop();
-            OrbitLogger.Info(LogCategory, "Dialog timeout reached without user input. Forgetting pending request.");
-            _isClarificationActive = false;
-            _isAwaitingVoiceReply = false;
-            _aiAssistantService?.RejectClarification();
-            DismissAiResponseBubble();
-        };
-        _dialogTimeoutTimer.Start();
+        StartAiDismissTimer(timeoutSeconds * 1000);
     }
 
     private void StopDialogTimeoutTimer()
@@ -3185,20 +3218,12 @@ public partial class MainWindow : Window
     private void OnAiResponseBubbleMouseEnter(object sender, MouseEventArgs e)
     {
         FlushTypewriterQueue();
-        if (_aiDismissTimer != null && _aiDismissTimer.IsEnabled)
-        {
-            _aiDismissTimer.Stop();
-            var remaining = (_aiDismissTargetUtc - DateTime.UtcNow).TotalMilliseconds;
-            _aiDismissRemainingMs = Math.Max(1000, (int)remaining);
-        }
+        PauseAiDismissTimer();
     }
 
     private void OnAiResponseBubbleMouseLeave(object sender, MouseEventArgs e)
     {
-        if (!_isAiGenerating && _isAiResponseBubbleOpen && !_isClarificationActive && !_isAwaitingVoiceReply)
-        {
-            StartAiDismissTimer(_aiDismissRemainingMs);
-        }
+        ResumeAiDismissTimerIfCursorOutside();
     }
 
     public void DismissAiResponseBubble()
@@ -4815,6 +4840,7 @@ public partial class MainWindow : Window
     {
         OrbitLogger.Info(LogCategory, "Starting continuous two-stage collapse.");
 
+        StopNotesTranslucencyAndRestore(immediate: true);
         PillMascot.IsExpanded = false;
         IslandPanel.ResetToHomeView();
 
@@ -5387,6 +5413,7 @@ public partial class MainWindow : Window
 
     private void OnHideRequested()
     {
+        StopNotesTranslucencyAndRestore(immediate: true);
         _lifecycleService.Hide();
     }
 
@@ -5398,6 +5425,23 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        StopNotesTranslucencyAndRestore(immediate: true);
+
+        if (IslandPanel != null)
+        {
+            IslandPanel.NotesActivityDetected -= OnNotesUserActivityDetected;
+            IslandPanel.NotesTranslucencySettingsChanged -= OnNotesTranslucencySettingsChanged;
+        }
+
+        MouseEnter -= OnWindowMouseEnterForNotes;
+        PreviewMouseMove -= OnWindowPreviewMouseMoveForNotes;
+        PreviewMouseDown -= OnWindowPreviewMouseInputForNotes;
+        PreviewMouseUp -= OnWindowPreviewMouseInputForNotes;
+        PreviewMouseWheel -= OnWindowPreviewMouseInputForNotes;
+        PreviewKeyDown -= OnWindowPreviewKeyInputForNotes;
+        PreviewKeyUp -= OnWindowPreviewKeyInputForNotes;
+        PreviewTextInput -= OnWindowPreviewTextInputForNotes;
+
         if (_foregroundWinEventHook != IntPtr.Zero)
         {
             NativeMethods.UnhookWinEvent(_foregroundWinEventHook);
@@ -5417,6 +5461,270 @@ public partial class MainWindow : Window
         }
 
         base.OnClosed(e);
+    }
+
+    #endregion
+
+    #region Quick Notes Auto-Translucency
+
+    private DispatcherTimer? _notesInactivityTimer;
+    private bool _isNotesTranslucent;
+    private double _currentNotesTargetOpacity = 1.0;
+    private Point _lastNotesMousePosition = new(-9999, -9999);
+    private const int NotesFadeToTranslucentMs = 500;
+    private const int NotesRestoreOpacityMs = 240;
+
+    private bool IsQuickNotesActiveForTranslucency()
+    {
+        return IslandPanel != null &&
+               IslandPanel.IsNotesModeActive &&
+               _lifecycleService != null &&
+               _lifecycleService.CurrentState != CompanionState.Collapsed &&
+               _lifecycleService.CurrentState != CompanionState.Hidden;
+    }
+
+    private void StartNotesTranslucencyMonitoring()
+    {
+        _lastNotesMousePosition = new Point(-9999, -9999);
+        RegisterNotesActivity();
+    }
+
+    private void OnWindowMouseEnterForNotes(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (!IsQuickNotesActiveForTranslucency()) return;
+        _lastNotesMousePosition = e.GetPosition(this);
+        RegisterNotesActivity();
+    }
+
+    private void OnWindowPreviewMouseMoveForNotes(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (!IsQuickNotesActiveForTranslucency()) return;
+        var pos = e.GetPosition(this);
+        if ((pos - _lastNotesMousePosition).LengthSquared < 1.0)
+        {
+            return;
+        }
+        _lastNotesMousePosition = pos;
+        RegisterNotesActivity();
+    }
+
+    private void OnWindowPreviewMouseInputForNotes(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (!IsQuickNotesActiveForTranslucency()) return;
+        RegisterNotesActivity();
+    }
+
+    private void OnWindowPreviewKeyInputForNotes(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (!IsQuickNotesActiveForTranslucency()) return;
+        RegisterNotesActivity();
+    }
+
+    private void OnWindowPreviewTextInputForNotes(object sender, System.Windows.Input.TextCompositionEventArgs e)
+    {
+        if (!IsQuickNotesActiveForTranslucency()) return;
+        RegisterNotesActivity();
+    }
+
+    private void OnNotesUserActivityDetected()
+    {
+        if (!IsQuickNotesActiveForTranslucency()) return;
+        RegisterNotesActivity();
+    }
+
+    private void OnNotesTranslucencySettingsChanged()
+    {
+        if (!IsQuickNotesActiveForTranslucency()) return;
+
+        if (!_settingsService.CurrentSettings.QuickNotesAutoTranslucency)
+        {
+            StopNotesTranslucencyAndRestore(immediate: false);
+            return;
+        }
+
+        RegisterNotesActivity();
+    }
+
+    private void RegisterNotesActivity()
+    {
+        if (!IsQuickNotesActiveForTranslucency()) return;
+
+        var settings = _settingsService.CurrentSettings;
+        if (!settings.QuickNotesAutoTranslucency)
+        {
+            StopNotesTranslucencyAndRestore(immediate: false);
+            return;
+        }
+
+        EnsureNotesInactivityTimer();
+        int delaySeconds = Math.Clamp(settings.QuickNotesIdleDelaySeconds, 2, 30);
+        _notesInactivityTimer!.Interval = TimeSpan.FromSeconds(delaySeconds);
+        _notesInactivityTimer.Stop();
+        _notesInactivityTimer.Start();
+
+        if (_isNotesTranslucent || _currentNotesTargetOpacity < 0.999)
+        {
+            RestoreNotesFullOpacity(immediate: false);
+        }
+    }
+
+    private void EnsureNotesInactivityTimer()
+    {
+        if (_notesInactivityTimer != null) return;
+
+        _notesInactivityTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
+        _notesInactivityTimer.Tick += OnNotesInactivityTimerTick;
+    }
+
+    private void OnNotesInactivityTimerTick(object? sender, EventArgs e)
+    {
+        _notesInactivityTimer?.Stop();
+
+        if (!IsQuickNotesActiveForTranslucency()) return;
+
+        var settings = _settingsService.CurrentSettings;
+        if (!settings.QuickNotesAutoTranslucency) return;
+
+        // Defer translucency while user is dragging settings sliders or using the Export dialog
+        if (IslandPanel.IsNotesInteractionHolding)
+        {
+            RegisterNotesActivity();
+            return;
+        }
+
+        double targetOpacity = Math.Clamp(settings.QuickNotesTranslucentOpacityPercent / 100.0, 0.10, 0.80);
+        AnimateNotesOpacity(targetOpacity, NotesFadeToTranslucentMs);
+    }
+
+    private void StopNotesTranslucencyAndRestore(bool immediate)
+    {
+        if (_notesInactivityTimer != null)
+        {
+            _notesInactivityTimer.Stop();
+        }
+
+        RestoreNotesFullOpacity(immediate);
+    }
+
+    private void RestoreNotesFullOpacity(bool immediate)
+    {
+        _isNotesTranslucent = false;
+        _currentNotesTargetOpacity = 1.0;
+
+        if (immediate)
+        {
+            if (RootLayout != null)
+            {
+                RootLayout.BeginAnimation(OpacityProperty, null);
+                RootLayout.Opacity = 1.0;
+            }
+            if (CollapsedNotchOutline != null)
+            {
+                CollapsedNotchOutline.BeginAnimation(OpacityProperty, null);
+                CollapsedNotchOutline.Opacity = 1.0;
+            }
+            if (MascotNotchBoundaryIndicator != null)
+            {
+                MascotNotchBoundaryIndicator.BeginAnimation(OpacityProperty, null);
+                MascotNotchBoundaryIndicator.Opacity = 1.0;
+            }
+            return;
+        }
+
+        if (RootLayout == null) return;
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var duration = TimeSpan.FromMilliseconds(NotesRestoreOpacityMs);
+
+        var rootAnim = new DoubleAnimation(1.0, duration) { EasingFunction = ease };
+        rootAnim.Completed += (s, ev) =>
+        {
+            if (!_isNotesTranslucent && _currentNotesTargetOpacity >= 0.999)
+            {
+                RootLayout.BeginAnimation(OpacityProperty, null);
+                RootLayout.Opacity = 1.0;
+            }
+        };
+        RootLayout.BeginAnimation(OpacityProperty, rootAnim);
+
+        if (CollapsedNotchOutline != null)
+        {
+            var outlineAnim = new DoubleAnimation(1.0, duration) { EasingFunction = ease };
+            outlineAnim.Completed += (s, ev) =>
+            {
+                if (!_isNotesTranslucent && _currentNotesTargetOpacity >= 0.999)
+                {
+                    CollapsedNotchOutline.BeginAnimation(OpacityProperty, null);
+                    CollapsedNotchOutline.Opacity = 1.0;
+                }
+            };
+            CollapsedNotchOutline.BeginAnimation(OpacityProperty, outlineAnim);
+        }
+
+        if (MascotNotchBoundaryIndicator != null)
+        {
+            var shelfAnim = new DoubleAnimation(1.0, duration) { EasingFunction = ease };
+            shelfAnim.Completed += (s, ev) =>
+            {
+                if (!_isNotesTranslucent && _currentNotesTargetOpacity >= 0.999)
+                {
+                    MascotNotchBoundaryIndicator.BeginAnimation(OpacityProperty, null);
+                    MascotNotchBoundaryIndicator.Opacity = 1.0;
+                }
+            };
+            MascotNotchBoundaryIndicator.BeginAnimation(OpacityProperty, shelfAnim);
+        }
+    }
+
+    private void AnimateNotesOpacity(double targetOpacity, int durationMs)
+    {
+        if (RootLayout == null) return;
+
+        _isNotesTranslucent = true;
+        _currentNotesTargetOpacity = targetOpacity;
+
+        double borderOpacity = Math.Max(targetOpacity, 0.75);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
+        var duration = TimeSpan.FromMilliseconds(durationMs);
+
+        var rootAnim = new DoubleAnimation(targetOpacity, duration) { EasingFunction = ease };
+        rootAnim.Completed += (s, ev) =>
+        {
+            if (_isNotesTranslucent && Math.Abs(_currentNotesTargetOpacity - targetOpacity) < 0.001)
+            {
+                RootLayout.BeginAnimation(OpacityProperty, null);
+                RootLayout.Opacity = targetOpacity;
+            }
+        };
+        RootLayout.BeginAnimation(OpacityProperty, rootAnim);
+
+        if (CollapsedNotchOutline != null)
+        {
+            var outlineAnim = new DoubleAnimation(borderOpacity, duration) { EasingFunction = ease };
+            outlineAnim.Completed += (s, ev) =>
+            {
+                if (_isNotesTranslucent && Math.Abs(_currentNotesTargetOpacity - targetOpacity) < 0.001)
+                {
+                    CollapsedNotchOutline.BeginAnimation(OpacityProperty, null);
+                    CollapsedNotchOutline.Opacity = borderOpacity;
+                }
+            };
+            CollapsedNotchOutline.BeginAnimation(OpacityProperty, outlineAnim);
+        }
+
+        if (MascotNotchBoundaryIndicator != null)
+        {
+            var shelfAnim = new DoubleAnimation(borderOpacity, duration) { EasingFunction = ease };
+            shelfAnim.Completed += (s, ev) =>
+            {
+                if (_isNotesTranslucent && Math.Abs(_currentNotesTargetOpacity - targetOpacity) < 0.001)
+                {
+                    MascotNotchBoundaryIndicator.BeginAnimation(OpacityProperty, null);
+                    MascotNotchBoundaryIndicator.Opacity = borderOpacity;
+                }
+            };
+            MascotNotchBoundaryIndicator.BeginAnimation(OpacityProperty, shelfAnim);
+        }
     }
 
     #endregion

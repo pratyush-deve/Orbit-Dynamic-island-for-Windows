@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using Microsoft.Extensions.DependencyInjection;
 using Orbit.Core;
 
 namespace Orbit.Services.Voice;
@@ -14,6 +16,7 @@ public interface IVoiceSessionManager : IDisposable
     event EventHandler<VoiceSessionState>? StateChanged;
     event EventHandler<float>? AudioLevelUpdated;
     event EventHandler<byte[]>? UtteranceCompleted;
+    event EventHandler<string>? PartialTranscriptionReceived;
     event EventHandler<string>? TranscriptionReceived;
 
     bool StartSession();
@@ -26,6 +29,7 @@ public sealed class VoiceSessionManager : IVoiceSessionManager
     private const string LogCategory = "VOICE_SESSION";
 
     private readonly IAudioCaptureService _captureService;
+    private readonly ISherpaTranscriptionService? _sherpaService;
     private readonly IWhisperTranscriptionService? _transcriptionService;
     private readonly VoiceActivityDetector _vad;
     private readonly object _stateLock = new();
@@ -70,19 +74,42 @@ public sealed class VoiceSessionManager : IVoiceSessionManager
     public event EventHandler<VoiceSessionState>? StateChanged;
     public event EventHandler<float>? AudioLevelUpdated;
     public event EventHandler<byte[]>? UtteranceCompleted;
+    public event EventHandler<string>? PartialTranscriptionReceived;
     public event EventHandler<string>? TranscriptionReceived;
 
-    public VoiceSessionManager(IAudioCaptureService captureService, IWhisperTranscriptionService? transcriptionService = null)
+    [ActivatorUtilitiesConstructor]
+    public VoiceSessionManager(
+        IAudioCaptureService captureService,
+        ISherpaTranscriptionService? sherpaService = null,
+        IWhisperTranscriptionService? transcriptionService = null)
     {
         _captureService = captureService ?? throw new ArgumentNullException(nameof(captureService));
+        _sherpaService = sherpaService;
         _transcriptionService = transcriptionService;
         _vad = new VoiceActivityDetector();
+
+        if (_sherpaService != null)
+        {
+            // Allow Sherpa's acoustic endpoint detector (Rule2 = 1.2s) to finalize active speech first;
+            // keep VAD trailing silence as a higher fallback for non-speech background noise.
+            _vad.TrailingSilenceTimeoutSeconds = 2.4;
+            _captureService.AudioSamplesCaptured += OnAudioSamplesCaptured;
+            _sherpaService.PartialTranscriptUpdated += OnSherpaPartialTranscriptUpdated;
+            _sherpaService.EndpointDetected += OnSherpaEndpointDetected;
+        }
 
         _captureService.AudioLevelUpdated += OnAudioLevelUpdated;
         _captureService.CaptureErrorOccurred += OnCaptureErrorOccurred;
 
         _vad.SpeechStarted += OnVadSpeechStarted;
         _vad.UtteranceCompleted += OnVadUtteranceCompleted;
+    }
+
+    public VoiceSessionManager(
+        IAudioCaptureService captureService,
+        IWhisperTranscriptionService? transcriptionService)
+        : this(captureService, null, transcriptionService)
+    {
     }
 
     public bool StartSession()
@@ -100,13 +127,23 @@ public sealed class VoiceSessionManager : IVoiceSessionManager
             Interlocked.Increment(ref _sessionCounter);
             _transcriptionCts?.Cancel();
             _transcriptionCts?.Dispose();
-            _transcriptionCts = null;
+            _transcriptionCts = new CancellationTokenSource();
 
             _vad.Reset();
             _vad.Start();
 
+            if (_sherpaService != null)
+            {
+                _ = _sherpaService.StartStreamingSessionAsync(_transcriptionCts.Token);
+            }
+
             if (!_captureService.StartCapture())
             {
+                _vad.Stop();
+                _transcriptionCts.Cancel();
+                _transcriptionCts.Dispose();
+                _transcriptionCts = null;
+                _sherpaService?.CancelStreamingSession();
                 CurrentState = VoiceSessionState.Error;
                 return false;
             }
@@ -120,6 +157,8 @@ public sealed class VoiceSessionManager : IVoiceSessionManager
     {
         byte[] recordedPcm;
         int sessionId;
+        CancellationToken token;
+        bool useSherpa;
 
         lock (_stateLock)
         {
@@ -129,11 +168,28 @@ public sealed class VoiceSessionManager : IVoiceSessionManager
             _vad.Stop();
             recordedPcm = _captureService.StopCapture();
             sessionId = _sessionCounter;
+            useSherpa = _sherpaService != null;
 
             UtteranceCompleted?.Invoke(this, recordedPcm);
 
-            // If initial silence timeout (no speech detected) or audio is too short, complete immediately without wasting 6+ seconds of CPU on Whisper!
-            if (reason == "InitialSilenceTimeout" || _transcriptionService == null || recordedPcm.Length < 3200)
+            if (useSherpa)
+            {
+                bool noSpeechCaptured = reason == "InitialSilenceTimeout" &&
+                                        string.IsNullOrWhiteSpace(_sherpaService!.CurrentPartialTranscript);
+                bool tooShortAndEmpty = reason != "SherpaEndpoint" &&
+                                        recordedPcm.Length < 3200 &&
+                                        string.IsNullOrWhiteSpace(_sherpaService!.CurrentPartialTranscript);
+
+                if (noSpeechCaptured || tooShortAndEmpty)
+                {
+                    OrbitLogger.Info(LogCategory, $"Skipping Sherpa finalization (no speech captured: reason='{reason}', bytes={recordedPcm.Length}).");
+                    _sherpaService!.CancelStreamingSession();
+                    CurrentState = VoiceSessionState.Completed;
+                    CurrentState = VoiceSessionState.Idle;
+                    return;
+                }
+            }
+            else if (reason == "InitialSilenceTimeout" || _transcriptionService == null || recordedPcm.Length < 3200)
             {
                 OrbitLogger.Info(LogCategory, $"Skipping Whisper transcription (initial silence timeout or short buffer: reason='{reason}', bytes={recordedPcm.Length}).");
                 CurrentState = VoiceSessionState.Completed;
@@ -143,20 +199,22 @@ public sealed class VoiceSessionManager : IVoiceSessionManager
 
             CurrentState = VoiceSessionState.Processing;
 
-            _transcriptionCts?.Cancel();
-            _transcriptionCts?.Dispose();
-            _transcriptionCts = new CancellationTokenSource();
+            if (_transcriptionCts == null || _transcriptionCts.IsCancellationRequested)
+            {
+                _transcriptionCts?.Dispose();
+                _transcriptionCts = new CancellationTokenSource();
+            }
+            token = _transcriptionCts.Token;
         }
 
-        var cts = _transcriptionCts;
-        var token = cts.Token;
-
-        // Run Whisper inference off the UI thread
+        // Run STT finalization/inference off the UI thread
         _ = System.Threading.Tasks.Task.Run(async () =>
         {
             try
             {
-                string recognized = await _transcriptionService.TranscribePcm16Async(recordedPcm, token).ConfigureAwait(false);
+                string recognized = useSherpa
+                    ? await _sherpaService!.FinalizeStreamingSessionAsync(token).ConfigureAwait(false)
+                    : await _transcriptionService!.TranscribePcm16Async(recordedPcm, token).ConfigureAwait(false);
 
                 lock (_stateLock)
                 {
@@ -205,6 +263,7 @@ public sealed class VoiceSessionManager : IVoiceSessionManager
 
             _vad.Stop();
             _captureService.CancelCapture();
+            _sherpaService?.CancelStreamingSession();
 
             CurrentState = VoiceSessionState.Cancelled;
             CurrentState = VoiceSessionState.Idle;
@@ -219,12 +278,39 @@ public sealed class VoiceSessionManager : IVoiceSessionManager
         AudioLevelUpdated?.Invoke(this, intensity);
     }
 
+    private void OnAudioSamplesCaptured(object? sender, float[] samples)
+    {
+        if (CurrentState != VoiceSessionState.Listening || _sherpaService == null) return;
+
+        _sherpaService.EnqueueAudioChunk(samples);
+    }
+
+    private void OnSherpaPartialTranscriptUpdated(object? sender, string partialText)
+    {
+        if (CurrentState != VoiceSessionState.Listening) return;
+
+        if (!string.IsNullOrWhiteSpace(partialText))
+        {
+            _vad.MarkSpeechDetected();
+        }
+
+        // Informational only: never triggers commands or Qwen
+        PartialTranscriptionReceived?.Invoke(this, partialText);
+    }
+
+    private void OnSherpaEndpointDetected(object? sender, string finalText)
+    {
+        OrbitLogger.Info(LogCategory, "Sherpa-ONNX endpoint detected. Finalizing active voice session.");
+        StopSession("SherpaEndpoint");
+    }
+
     private void OnCaptureErrorOccurred(object? sender, string errorMessage)
     {
         OrbitLogger.Error(LogCategory, $"Capture error encountered: {errorMessage}");
         lock (_stateLock)
         {
             _vad.Stop();
+            _sherpaService?.CancelStreamingSession();
             CurrentState = VoiceSessionState.Error;
         }
     }
@@ -250,8 +336,20 @@ public sealed class VoiceSessionManager : IVoiceSessionManager
             _captureService.AudioLevelUpdated -= OnAudioLevelUpdated;
             _captureService.CaptureErrorOccurred -= OnCaptureErrorOccurred;
 
+            if (_sherpaService != null)
+            {
+                _captureService.AudioSamplesCaptured -= OnAudioSamplesCaptured;
+                _sherpaService.PartialTranscriptUpdated -= OnSherpaPartialTranscriptUpdated;
+                _sherpaService.EndpointDetected -= OnSherpaEndpointDetected;
+                _sherpaService.CancelStreamingSession();
+            }
+
             _vad.SpeechStarted -= OnVadSpeechStarted;
             _vad.UtteranceCompleted -= OnVadUtteranceCompleted;
+
+            _transcriptionCts?.Cancel();
+            _transcriptionCts?.Dispose();
+            _transcriptionCts = null;
 
             _vad.Stop();
             _captureService.Dispose();

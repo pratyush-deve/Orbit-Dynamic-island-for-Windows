@@ -100,17 +100,17 @@ public partial class App : Application
         var trayService = _orbitApp.GetService<ISystemTrayService>();
         var mainWindow = _orbitApp.GetService<MainWindow>();
 
-        // Preload and warm up the Whisper model in background so first voice interaction has zero inference lag
+        // Preload and warm up the Sherpa-ONNX streaming model in background so first voice interaction has zero lag
         _ = Task.Run(async () =>
         {
             try
             {
-                var whisperService = _orbitApp.GetService<IWhisperTranscriptionService>();
-                await whisperService.InitializeAsync().ConfigureAwait(false);
+                var sherpaService = _orbitApp.GetService<ISherpaTranscriptionService>();
+                await sherpaService.InitializeAsync().ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                OrbitLogger.Warn(LogCategory, $"Background Whisper model initialization deferred: {ex.Message}");
+                OrbitLogger.Warn(LogCategory, $"Background Sherpa-ONNX model initialization deferred: {ex.Message}");
             }
         });
 

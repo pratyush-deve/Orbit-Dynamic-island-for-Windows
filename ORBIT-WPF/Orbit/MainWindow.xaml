@@ -31,7 +31,8 @@
         Drop="OnWindowDrop"
         PreviewKeyDown="OnMainWindowPreviewKeyDown">
 
-    <Grid x:Name="RootLayout" Background="{x:Null}">
+    <Grid x:Name="WindowOuterGrid" Background="{x:Null}">
+        <Grid x:Name="RootLayout" Background="{x:Null}">
         
         <!-- 0. Dedicated Solid Signature Black Background for the Mascot Notch (Always opaque in both collapsed & expanded forms) -->
         <Path x:Name="MascotNotchPermanentBg"
@@ -216,61 +217,6 @@
                     <Run Text="0" Foreground="#7C3AED" />
                 </TextBlock>
         </Canvas>
-
-            <!-- 3. Subtle, Minimal Perimeter Outline (soft gradient descending from top bezel) -->
-            <Path x:Name="CollapsedNotchOutline"
-                  StrokeThickness="1.0"
-                  StrokeStartLineCap="Round"
-                  StrokeEndLineCap="Round"
-                  StrokeLineJoin="Round"
-                  HorizontalAlignment="Stretch"
-                  VerticalAlignment="Stretch"
-                  IsHitTestVisible="False"
-                  Data="M 0,0 L 18,0 C 25,0 33,7 36,14 C 39,21 46,30 54,30 L 106,30 C 114,30 121,21 124,14 C 127,7 135,0 142,0 L 160,0">
-                <Path.Stroke>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Color="#00A855F7" Offset="0.0"/>
-                        <GradientStop Color="#00A855F7" Offset="0.10"/>
-                        <GradientStop Color="#25A855F7" Offset="0.45"/>
-                        <GradientStop Color="#60A855F7" Offset="0.80"/>
-                        <GradientStop Color="#90C084FC" Offset="1.0"/>
-                    </LinearGradientBrush>
-                </Path.Stroke>
-                <Path.Effect>
-                    <DropShadowEffect x:Name="CollapsedNotchGlow"
-                                      Color="{DynamicResource Color.Accent.PurpleLight}"
-                                      BlurRadius="5"
-                                      ShadowDepth="0"
-                                      Opacity="0.18"/>
-                </Path.Effect>
-            </Path>
-
-            <!-- 3.5 Faint Indication of the Mascot Notch Boundary (Shelf line separating notch from dashboard) -->
-            <Path x:Name="MascotNotchBoundaryIndicator"
-                  StrokeThickness="1.0"
-                  StrokeStartLineCap="Round"
-                  StrokeEndLineCap="Round"
-                  StrokeLineJoin="Round"
-                  HorizontalAlignment="Stretch"
-                  VerticalAlignment="Stretch"
-                  IsHitTestVisible="False"
-                  Data="M 18,0 C 25,0 33,7 36,14 C 39,21 46,30 54,30 L 106,30 C 114,30 121,21 124,14 C 127,7 135,0 142,0">
-                <Path.Stroke>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Color="#00A855F7" Offset="0.0"/>
-                        <GradientStop Color="#15A855F7" Offset="0.25"/>
-                        <GradientStop Color="#32A855F7" Offset="0.65"/>
-                        <GradientStop Color="#4FC084FC" Offset="1.0"/>
-                    </LinearGradientBrush>
-                </Path.Stroke>
-                <Path.Effect>
-                    <DropShadowEffect x:Name="MascotNotchBoundaryGlow"
-                                      Color="#A855F7"
-                                      BlurRadius="4"
-                                      ShadowDepth="0"
-                                      Opacity="0.20"/>
-                </Path.Effect>
-            </Path>
 
             <!-- 3.6 Qwen Background Task Status Indicator (Immediately below Mascot Notch) -->
             <Border x:Name="QwenTaskStatusIndicator"
@@ -1749,4 +1695,59 @@
             <!-- Compatibility element -->
             <Grid x:Name="CollapsedView" Visibility="Collapsed" IsHitTestVisible="False"/>
         </Grid>
+
+        <!-- Perimeter outline & notch shelf overlay (remains subtly visible during Quick Notes auto-translucency) -->
+        <Path x:Name="CollapsedNotchOutline"
+              StrokeThickness="1.0"
+              StrokeStartLineCap="Round"
+              StrokeEndLineCap="Round"
+              StrokeLineJoin="Round"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Stretch"
+              IsHitTestVisible="False"
+              Data="M 0,0 L 18,0 C 25,0 33,7 36,14 C 39,21 46,30 54,30 L 106,30 C 114,30 121,21 124,14 C 127,7 135,0 142,0 L 160,0">
+            <Path.Stroke>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Color="#00A855F7" Offset="0.0"/>
+                    <GradientStop Color="#00A855F7" Offset="0.10"/>
+                    <GradientStop Color="#25A855F7" Offset="0.45"/>
+                    <GradientStop Color="#60A855F7" Offset="0.80"/>
+                    <GradientStop Color="#90C084FC" Offset="1.0"/>
+                </LinearGradientBrush>
+            </Path.Stroke>
+            <Path.Effect>
+                <DropShadowEffect x:Name="CollapsedNotchGlow"
+                                  Color="{DynamicResource Color.Accent.PurpleLight}"
+                                  BlurRadius="5"
+                                  ShadowDepth="0"
+                                  Opacity="0.18"/>
+            </Path.Effect>
+        </Path>
+
+        <Path x:Name="MascotNotchBoundaryIndicator"
+              StrokeThickness="1.0"
+              StrokeStartLineCap="Round"
+              StrokeEndLineCap="Round"
+              StrokeLineJoin="Round"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Stretch"
+              IsHitTestVisible="False"
+              Data="M 18,0 C 25,0 33,7 36,14 C 39,21 46,30 54,30 L 106,30 C 114,30 121,21 124,14 C 127,7 135,0 142,0">
+            <Path.Stroke>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Color="#00A855F7" Offset="0.0"/>
+                    <GradientStop Color="#15A855F7" Offset="0.25"/>
+                    <GradientStop Color="#32A855F7" Offset="0.65"/>
+                    <GradientStop Color="#4FC084FC" Offset="1.0"/>
+                </LinearGradientBrush>
+            </Path.Stroke>
+            <Path.Effect>
+                <DropShadowEffect x:Name="MascotNotchBoundaryGlow"
+                                  Color="#A855F7"
+                                  BlurRadius="4"
+                                  ShadowDepth="0"
+                                  Opacity="0.20"/>
+            </Path.Effect>
+        </Path>
+    </Grid>
 </Window>

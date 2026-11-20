@@ -16,7 +16,8 @@ public enum CommandType
     Clarification,
     SystemMetrics,
     GenerateCode,
-    FileSystem
+    FileSystem,
+    ActivateWorkspace
 }
 
 /// <summary>

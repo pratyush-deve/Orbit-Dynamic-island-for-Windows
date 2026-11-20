@@ -31,6 +31,15 @@ public sealed class OrbitSettings
     [JsonPropertyName("lastMonitorDeviceName")]
     public string? LastMonitorDeviceName { get; set; }
 
+    [JsonPropertyName("quickNotesAutoTranslucency")]
+    public bool QuickNotesAutoTranslucency { get; set; } = true;
+
+    [JsonPropertyName("quickNotesIdleDelaySeconds")]
+    public int QuickNotesIdleDelaySeconds { get; set; } = 5;
+
+    [JsonPropertyName("quickNotesTranslucentOpacityPercent")]
+    public int QuickNotesTranslucentOpacityPercent { get; set; } = 30;
+
     [JsonPropertyName("lastSavedUtc")]
     public DateTime? LastSavedUtc { get; set; }
 
@@ -49,6 +58,9 @@ public sealed class OrbitSettings
             StayOnTop = StayOnTop,
             BlinkIntervalSeconds = BlinkIntervalSeconds,
             LastMonitorDeviceName = LastMonitorDeviceName,
+            QuickNotesAutoTranslucency = QuickNotesAutoTranslucency,
+            QuickNotesIdleDelaySeconds = QuickNotesIdleDelaySeconds,
+            QuickNotesTranslucentOpacityPercent = QuickNotesTranslucentOpacityPercent,
             LastSavedUtc = LastSavedUtc
         };
     }

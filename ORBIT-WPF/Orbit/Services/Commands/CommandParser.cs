@@ -53,11 +53,25 @@ public sealed class CommandParser : ICommandParser
             return metricsIntent;
         }
 
+        // 2c. DEV Workspace Activation ("Activate workspace", "Activate my workspace", "Activate DEV workspace", "Launch dev workspace", "Start my workspace", "Open my workspace")
+        var workspaceIntent = TryParseActivateWorkspace(normalized, rawText) ?? TryParseActivateWorkspace(stripped, rawText);
+        if (workspaceIntent != null)
+        {
+            return workspaceIntent;
+        }
+
         // 3. Notes (Note taking)
         var noteIntent = TryParseNotes(normalized, rawText) ?? TryParseNotes(stripped, rawText);
         if (noteIntent != null)
         {
             return noteIntent;
+        }
+
+        // 3a. Deterministic Filesystem Operations (Checked before Code Generation & File Search)
+        var fileSystemIntent = TryParseFileSystem(normalized, rawText) ?? TryParseFileSystem(stripped, rawText);
+        if (fileSystemIntent != null)
+        {
+            return fileSystemIntent;
         }
 
         // 3b. Code Generation & File Creation (Checked before File Search & Web Search)
@@ -259,6 +273,37 @@ public sealed class CommandParser : ICommandParser
         return null;
     }
 
+    private static CommandIntent? TryParseActivateWorkspace(string normalized, string rawText)
+    {
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            return null;
+        }
+
+        // Matches natural voice commands such as:
+        // "activate workspace", "activate my workspace", "activate dev workspace",
+        // "activate my dev workspace", "activate the dev workspace", "activate developer workspace",
+        // "launch dev workspace", "launch my workspace", "launch workspace",
+        // "start my workspace", "start dev workspace", "start workspace",
+        // "open my workspace", "open dev workspace", "open workspace",
+        // "run my workspace", "run dev workspace"
+        var match = Regex.Match(
+            normalized,
+            @"^(?:please\s+)?(?:activate|launch|start|open|run|boot(?:\s+up)?|fire\s+up|turn\s+on|load)\s+(?:my\s+|the\s+|our\s+)?(?:(?:dev|developer|development)\s+)?workspace(?:\s+mode|\s+apps|\s+applications)?(?:\s+now|\s+please)?$",
+            RegexOptions.IgnoreCase);
+
+        if (match.Success)
+        {
+            return new CommandIntent(
+                CommandType.ActivateWorkspace,
+                rawText,
+                0.95f,
+                Target: "DEV Workspace");
+        }
+
+        return null;
+    }
+
     private static CommandIntent? TryParseNotes(string normalized, string rawText)
     {
         // "create a note saying finish my project", "take a note that...", "take a note: buy groceries", "add note saying..."
@@ -343,12 +388,17 @@ public sealed class CommandParser : ICommandParser
 
         // 3. Create File
         // "create file on desktop named test.txt with content ..."
-        var fileMatchA = Regex.Match(candidate, @"^(?:please\s+)?(?:create|make|add)\s+(?:(?:a|an|new|a\s+new)\s+)?(?:empty\s+)?(?:text\s+file|txt\s+file|file|document)\s+(?:in|on|at|inside)\s+(?:my\s+|the\s+)?(desktop|documents|docs)\s+(?:(?:named|called|by\s+the\s+name\s+of|with\s+name)\s+)?['""]?([a-zA-Z0-9_\-\.\s]+?\.[a-zA-Z0-9]+)['""]?(?:\s+with\s+(?:the\s+)?(?:content|text)\s+(.+))?$", RegexOptions.IgnoreCase);
+        var fileMatchA = Regex.Match(candidate, @"^(?:please\s+)?(?:create|make|add)\s+(?:(?:a|an|new|a\s+new)\s+)?(?:empty\s+)?(?:text\s+file|txt\s+file|file|document)\s+(?:in|on|at|inside)\s+(?:my\s+|the\s+)?(desktop|documents|docs)\s+(?:(?:named|called|by\s+the\s+name\s+of|with\s+name)\s+)?['""]?([a-zA-Z0-9_\-\.\s]+?)['""]?(?:\s+with\s+(?:the\s+)?(?:content|text)\s+(.+))?$", RegexOptions.IgnoreCase);
         if (fileMatchA.Success)
         {
             string loc = fileMatchA.Groups[1].Value.Trim();
             string filename = fileMatchA.Groups[2].Value.Trim();
             string? content = fileMatchA.Groups[3].Success ? fileMatchA.Groups[3].Value.Trim() : null;
+
+            if (string.IsNullOrEmpty(System.IO.Path.GetExtension(filename)) && (candidate.Contains("text file", StringComparison.OrdinalIgnoreCase) || candidate.Contains("txt file", StringComparison.OrdinalIgnoreCase)))
+            {
+                filename += ".txt";
+            }
 
             var action = new Orbit.Services.FileSystem.FileSystemAction(
                 Orbit.Services.FileSystem.FileSystemOperationType.CreateFile,
@@ -360,12 +410,17 @@ public sealed class CommandParser : ICommandParser
         }
 
         // "create a text file hellow_world.txt on desktop with content ..."
-        var fileMatchB = Regex.Match(candidate, @"^(?:please\s+)?(?:create|make|add)\s+(?:(?:a|an|new|a\s+new)\s+)?(?:empty\s+)?(?:text\s+file|txt\s+file|file|document)\s+(?:(?:named|called|by\s+the\s+name\s+of|with\s+name)\s+)?['""]?([a-zA-Z0-9_\-\.\s]+?\.[a-zA-Z0-9]+)['""]?(?:\s+(?:in|on|at|inside)\s+(?:my\s+|the\s+)?(desktop|documents|docs))?(?:\s+with\s+(?:the\s+)?(?:content|text)\s+(.+))?$", RegexOptions.IgnoreCase);
+        var fileMatchB = Regex.Match(candidate, @"^(?:please\s+)?(?:create|make|add)\s+(?:(?:a|an|new|a\s+new)\s+)?(?:empty\s+)?(?:text\s+file|txt\s+file|file|document)\s+(?:(?:named|called|by\s+the\s+name\s+of|with\s+name)\s+)?['""]?([a-zA-Z0-9_\-\.\s]+?)['""]?\s+(?:in|on|at|inside)\s+(?:my\s+|the\s+)?(desktop|documents|docs)(?:\s+with\s+(?:the\s+)?(?:content|text)\s+(.+))?$", RegexOptions.IgnoreCase);
         if (fileMatchB.Success)
         {
             string filename = fileMatchB.Groups[1].Value.Trim();
             string loc = fileMatchB.Groups[2].Success ? fileMatchB.Groups[2].Value.Trim() : "desktop";
             string? content = fileMatchB.Groups[3].Success ? fileMatchB.Groups[3].Value.Trim() : null;
+
+            if (string.IsNullOrEmpty(System.IO.Path.GetExtension(filename)) && (candidate.Contains("text file", StringComparison.OrdinalIgnoreCase) || candidate.Contains("txt file", StringComparison.OrdinalIgnoreCase)))
+            {
+                filename += ".txt";
+            }
 
             var action = new Orbit.Services.FileSystem.FileSystemAction(
                 Orbit.Services.FileSystem.FileSystemOperationType.CreateFile,
@@ -374,6 +429,27 @@ public sealed class CommandParser : ICommandParser
                 Content: content
             );
             return new CommandIntent(CommandType.FileSystem, rawText, 0.95f, Target: filename, Scope: loc, FileSystemData: action);
+        }
+
+        // "create an empty text file named notes" (defaults to desktop)
+        var fileMatchC = Regex.Match(candidate, @"^(?:please\s+)?(?:create|make|add)\s+(?:(?:a|an|new|a\s+new)\s+)?(?:empty\s+)?(?:text\s+file|txt\s+file|file|document)\s+(?:(?:named|called|by\s+the\s+name\s+of|with\s+name)\s+)['""]?([a-zA-Z0-9_\-\.\s]+?)['""]?(?:\s+with\s+(?:the\s+)?(?:content|text)\s+(.+))?$", RegexOptions.IgnoreCase);
+        if (fileMatchC.Success)
+        {
+            string filename = fileMatchC.Groups[1].Value.Trim();
+            string? content = fileMatchC.Groups[2].Success ? fileMatchC.Groups[2].Value.Trim() : null;
+
+            if (string.IsNullOrEmpty(System.IO.Path.GetExtension(filename)) && (candidate.Contains("text file", StringComparison.OrdinalIgnoreCase) || candidate.Contains("txt file", StringComparison.OrdinalIgnoreCase)))
+            {
+                filename += ".txt";
+            }
+
+            var action = new Orbit.Services.FileSystem.FileSystemAction(
+                Orbit.Services.FileSystem.FileSystemOperationType.CreateFile,
+                Location: "desktop",
+                Path: filename,
+                Content: content
+            );
+            return new CommandIntent(CommandType.FileSystem, rawText, 0.90f, Target: filename, Scope: "desktop", FileSystemData: action);
         }
 
         // 4. Read File
@@ -411,15 +487,15 @@ public sealed class CommandParser : ICommandParser
         }
 
         // 6. List Directory
-        // "list files on desktop"
-        var listMatch = Regex.Match(candidate, @"^(?:please\s+)?(?:list|show)\s+(?:all\s+)?(?:files|folders|items|contents)\s+(?:in|on|inside)\s+(?:my\s+|the\s+)?(desktop|documents|docs)$", RegexOptions.IgnoreCase);
+        // "list files on desktop", "list all files and folders on desktop", "show files in documents"
+        var listMatch = Regex.Match(candidate, @"^(?:please\s+)?(?:list|show)\s+(?:all\s+)?(?:files\s+and\s+folders|folders\s+and\s+files|files|folders|items|contents)\s+(?:in|on|inside|from)\s+(?:my\s+|the\s+)?(desktop|documents|docs)$", RegexOptions.IgnoreCase);
         if (listMatch.Success)
         {
             string loc = listMatch.Groups[1].Value.Trim();
             var action = new Orbit.Services.FileSystem.FileSystemAction(
                 Orbit.Services.FileSystem.FileSystemOperationType.ListDirectory,
                 Location: loc,
-                Path: string.Empty
+                Path: loc
             );
             return new CommandIntent(CommandType.FileSystem, rawText, 0.95f, Target: loc, Scope: loc, FileSystemData: action);
         }

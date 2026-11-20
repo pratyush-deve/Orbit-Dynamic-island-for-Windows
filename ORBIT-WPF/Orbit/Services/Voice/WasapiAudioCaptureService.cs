@@ -49,6 +49,7 @@ public sealed class WasapiAudioCaptureService : IAudioCaptureService
     }
 
     public event EventHandler<float>? AudioLevelUpdated;
+    public event EventHandler<float[]>? AudioSamplesCaptured;
     public event EventHandler<string>? CaptureErrorOccurred;
 
     public bool StartCapture()
@@ -222,6 +223,13 @@ public sealed class WasapiAudioCaptureService : IAudioCaptureService
                         if ((flags & AudioClientBufferFlags.Silent) != 0)
                         {
                             AudioLevelUpdated?.Invoke(this, 0.0f);
+                            var samplesHandler = AudioSamplesCaptured;
+                            if (samplesHandler != null && numFramesToRead > 0)
+                            {
+                                int inRate = Math.Max(1, (int)_mixFormat.nSamplesPerSec);
+                                int silentSamples = Math.Max(160, (int)((long)numFramesToRead * TargetSampleRate / inRate));
+                                samplesHandler.Invoke(this, new float[silentSamples]);
+                            }
                         }
                         else
                         {
@@ -310,19 +318,28 @@ public sealed class WasapiAudioCaptureService : IAudioCaptureService
     {
         if (inRate <= 0) inRate = TargetSampleRate;
 
+        var samplesHandler = AudioSamplesCaptured;
+
         if (inRate == TargetSampleRate)
         {
+            float[]? chunk = samplesHandler != null && monoFrames.Length > 0 ? new float[monoFrames.Length] : null;
             for (int i = 0; i < monoFrames.Length; i++)
             {
-                short pcm = (short)(Math.Clamp(monoFrames[i], -1.0f, 1.0f) * 32767f);
-                bw.Write(pcm);
+                float clamped = Math.Clamp(monoFrames[i], -1.0f, 1.0f);
+                if (chunk != null) chunk[i] = clamped;
+                bw.Write((short)(clamped * 32767f));
             }
+            if (chunk != null) samplesHandler!.Invoke(this, chunk);
             return;
         }
 
         if (inRate == 48000)
         {
             // 3:1 decimation with box-car anti-aliasing filter
+            int outCount = (monoFrames.Length + _resamplePhase) / 3;
+            float[]? chunk = samplesHandler != null && outCount > 0 ? new float[outCount] : null;
+            int outIdx = 0;
+
             int i = 0;
             while (_resamplePhase > 0 && i < monoFrames.Length)
             {
@@ -330,8 +347,9 @@ public sealed class WasapiAudioCaptureService : IAudioCaptureService
                 _resamplePhase++;
                 if (_resamplePhase == 3)
                 {
-                    float avg = _resampleSum / 3.0f;
-                    bw.Write((short)(Math.Clamp(avg, -1.0f, 1.0f) * 32767f));
+                    float avg = Math.Clamp(_resampleSum / 3.0f, -1.0f, 1.0f);
+                    if (chunk != null && outIdx < chunk.Length) chunk[outIdx++] = avg;
+                    bw.Write((short)(avg * 32767f));
                     _resamplePhase = 0;
                     _resampleSum = 0f;
                 }
@@ -339,8 +357,9 @@ public sealed class WasapiAudioCaptureService : IAudioCaptureService
 
             while (i + 2 < monoFrames.Length)
             {
-                float avg = (monoFrames[i] + monoFrames[i + 1] + monoFrames[i + 2]) / 3.0f;
-                bw.Write((short)(Math.Clamp(avg, -1.0f, 1.0f) * 32767f));
+                float avg = Math.Clamp((monoFrames[i] + monoFrames[i + 1] + monoFrames[i + 2]) / 3.0f, -1.0f, 1.0f);
+                if (chunk != null && outIdx < chunk.Length) chunk[outIdx++] = avg;
+                bw.Write((short)(avg * 32767f));
                 i += 3;
             }
 
@@ -349,11 +368,17 @@ public sealed class WasapiAudioCaptureService : IAudioCaptureService
                 _resampleSum += monoFrames[i++];
                 _resamplePhase++;
             }
+
+            if (chunk != null && outIdx > 0)
+            {
+                samplesHandler!.Invoke(this, outIdx == chunk.Length ? chunk : chunk[..outIdx]);
+            }
             return;
         }
 
         // General linear interpolation fallback for any other sample rate (e.g. 44100, 96000)
         double step = (double)inRate / TargetSampleRate;
+        var fallbackChunk = samplesHandler != null ? new System.Collections.Generic.List<float>((int)(monoFrames.Length / step) + 2) : null;
         while (_resamplePos < monoFrames.Length)
         {
             int idx = (int)_resamplePos;
@@ -361,15 +386,20 @@ public sealed class WasapiAudioCaptureService : IAudioCaptureService
 
             float s0 = monoFrames[idx];
             float s1 = (idx + 1 < monoFrames.Length) ? monoFrames[idx + 1] : s0;
-            float sample = (float)(s0 + (s1 - s0) * frac);
+            float sample = Math.Clamp((float)(s0 + (s1 - s0) * frac), -1.0f, 1.0f);
 
-            short pcm = (short)(Math.Clamp(sample, -1.0f, 1.0f) * 32767f);
-            bw.Write(pcm);
+            fallbackChunk?.Add(sample);
+            bw.Write((short)(sample * 32767f));
 
             _resamplePos += step;
         }
 
         _resamplePos -= monoFrames.Length;
+
+        if (fallbackChunk != null && fallbackChunk.Count > 0)
+        {
+            samplesHandler!.Invoke(this, fallbackChunk.ToArray());
+        }
     }
 
     public byte[] StopCapture()
