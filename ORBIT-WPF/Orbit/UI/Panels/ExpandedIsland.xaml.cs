@@ -44,9 +44,12 @@ public partial class ExpandedIsland : UserControl
     public bool IsNotesModeActive => IsInNotesView;
     public bool IsNotesInteractionHolding => IsInNotesView && (NotesPanel.IsExportDialogOpen || NotesPanel.IsSliderDragging);
     public bool IsInSystemMonitorView { get; private set; }
+    public bool IsInMobileView { get; private set; }
+    public bool IsMobileModeActive => IsInMobileView;
 
     public event Action<bool>? NotesModeChanged;
     public event Action<bool>? AiModeChanged;
+    public event Action<bool>? MobileModeChanged;
     public event Action? NotesActivityDetected;
     public event Action? NotesTranslucencySettingsChanged;
 
@@ -168,7 +171,8 @@ public partial class ExpandedIsland : UserControl
         ISystemMonitorService? systemMonitorService = null,
         Orbit.Services.Ai.IOllamaServerManager? ollamaServerManager = null,
         Orbit.Services.Ai.IAiAssistantService? aiAssistantService = null,
-        ISettingsService? settingsService = null)
+        ISettingsService? settingsService = null,
+        MobileDeviceViewModel? mobileViewModel = null)
     {
         ActiveAppsPanel.Initialize(windowManager);
         if (controlsService != null)
@@ -202,6 +206,10 @@ public partial class ExpandedIsland : UserControl
         {
             _systemMonitorService = systemMonitorService;
             SystemMonitorPanel.Initialize(systemMonitorService);
+        }
+        if (mobileViewModel != null)
+        {
+            MobilePanel.Initialize(mobileViewModel);
         }
         if (attentionManager != null)
         {
@@ -407,10 +415,11 @@ public partial class ExpandedIsland : UserControl
         IslandBodyContent.BeginAnimation(OpacityProperty, anim);
     }
 
-    public void ResetToHomeView()
+    public void ResetToHomeView(bool notifyModeChange = true)
     {
         bool wasInNotes = IsInNotesView;
         bool wasInAi = IsInAiMonitorView;
+        bool wasInMobile = IsInMobileView;
         if (IsInNotesView)
         {
             NotesPanel.CloseSettingsPanel(immediate: true);
@@ -427,6 +436,7 @@ public partial class ExpandedIsland : UserControl
         IsInWorkHubView = false;
         IsInManageWorkAppsView = false;
         IsInNotesView = false;
+        IsInMobileView = false;
 
         if (IsInSystemMonitorView)
         {
@@ -478,6 +488,10 @@ public partial class ExpandedIsland : UserControl
         SystemMonitorContainer.Visibility = Visibility.Collapsed;
         SystemMonitorContainer.Opacity = 0.0;
 
+        MobileContainer.BeginAnimation(OpacityProperty, null);
+        MobileContainer.Visibility = Visibility.Collapsed;
+        MobileContainer.Opacity = 0.0;
+
         HomeContentView.BeginAnimation(OpacityProperty, null);
         HomeContentView.Visibility = Visibility.Visible;
         HomeContentView.Opacity = 1.0;
@@ -492,24 +506,31 @@ public partial class ExpandedIsland : UserControl
         HomeCardsScrollViewer?.ScrollToHorizontalOffset(0);
         UpdateHomeCardsScrollProgress();
 
-        if (wasInNotes)
+        if (notifyModeChange)
         {
-            NotesModeChanged?.Invoke(false);
-        }
-        else if (wasInAi)
-        {
-            AiModeChanged?.Invoke(false);
-        }
-        else
-        {
-            DesiredHeightChanged?.Invoke(CalculateHomeDesiredHeight());
+            if (wasInNotes)
+            {
+                NotesModeChanged?.Invoke(false);
+            }
+            else if (wasInAi)
+            {
+                AiModeChanged?.Invoke(false);
+            }
+            else if (wasInMobile)
+            {
+                MobileModeChanged?.Invoke(false);
+            }
+            else
+            {
+                DesiredHeightChanged?.Invoke(CalculateHomeDesiredHeight());
+            }
         }
     }
 
     private void OnActiveAppsDismissAndCollapseRequested()
     {
         OrbitLogger.Info(LogCategory, "Application action handled. Navigating back to Home and requesting collapse.");
-        ResetToHomeView();
+        ResetToHomeView(notifyModeChange: false);
         CollapseRequested?.Invoke();
     }
 
@@ -830,7 +851,7 @@ public partial class ExpandedIsland : UserControl
     public void NavigateToAiMonitor()
     {
         if (IsInAiMonitorView) return;
-        ResetToHomeView();
+        ResetToHomeView(notifyModeChange: false);
         OnCardAiAgentClicked(this, new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
     }
 
@@ -1258,6 +1279,41 @@ public partial class ExpandedIsland : UserControl
                 OnNotesBackRequested();
                 return;
             }
+            if (IsInMobileView)
+            {
+                OnMobileBackRequested();
+                return;
+            }
+            if (IsInAiMonitorView)
+            {
+                OnAiMonitorBackRequested();
+                return;
+            }
+            if (IsInControlsView)
+            {
+                OnControlsBackRequested();
+                return;
+            }
+            if (IsInDevModeView)
+            {
+                OnDevModeBackRequested();
+                return;
+            }
+            if (IsInSystemMonitorView)
+            {
+                OnSystemMonitorBackRequested();
+                return;
+            }
+            if (IsInSocialHubView)
+            {
+                OnSocialHubBackRequested();
+                return;
+            }
+            if (IsInWorkHubView)
+            {
+                OnWorkHubBackRequested();
+                return;
+            }
             CollapseRequested?.Invoke();
         }
     }
@@ -1282,9 +1338,9 @@ public partial class ExpandedIsland : UserControl
         // Cleanly exit any active workspace or hub before entering Notes mode
         if (IsInActiveAppsView || IsInControlsView || IsInDevModeView || IsInManageAppsView ||
             IsInAiMonitorView || IsInSocialHubView || IsInManageSocialAppsView ||
-            IsInWorkHubView || IsInManageWorkAppsView || IsInSystemMonitorView)
+            IsInWorkHubView || IsInManageWorkAppsView || IsInSystemMonitorView || IsInMobileView)
         {
-            ResetToHomeView();
+            ResetToHomeView(notifyModeChange: false);
         }
 
         IsInNotesView = true;
@@ -1360,6 +1416,87 @@ public partial class ExpandedIsland : UserControl
         HomeContentView.BeginAnimation(OpacityProperty, fadeIn);
     }
 
+    private void OnMobileButtonClicked(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (IsInMobileView) return;
+        OrbitLogger.Info(LogCategory, "Mobile button clicked. Switching to ORBIT Mobile view.");
+
+        if (IsInActiveAppsView || IsInControlsView || IsInDevModeView || IsInManageAppsView ||
+            IsInAiMonitorView || IsInSocialHubView || IsInManageSocialAppsView ||
+            IsInWorkHubView || IsInManageWorkAppsView || IsInSystemMonitorView || IsInNotesView)
+        {
+            ResetToHomeView(notifyModeChange: false);
+        }
+
+        IsInMobileView = true;
+        SetTopLeftShortcutsVisible(false);
+        MobileModeChanged?.Invoke(true);
+
+        var fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(150))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        fadeOut.Completed += (s, ev) =>
+        {
+            HomeContentView.BeginAnimation(OpacityProperty, null);
+            HomeContentView.Visibility = Visibility.Collapsed;
+
+            MobileContainer.Visibility = Visibility.Visible;
+
+            var fadeIn = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(200))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            fadeIn.Completed += (s2, ev2) =>
+            {
+                MobileContainer.BeginAnimation(OpacityProperty, null);
+                MobileContainer.Opacity = 1.0;
+            };
+            MobileContainer.BeginAnimation(OpacityProperty, fadeIn);
+        };
+        HomeContentView.BeginAnimation(OpacityProperty, fadeOut);
+    }
+
+    private void OnMobileBackRequested()
+    {
+        OrbitLogger.Info(LogCategory, "Back clicked in Mobile view. Returning to Home.");
+
+        IsInMobileView = false;
+        SetTopLeftShortcutsVisible(true);
+
+        HomeContentView.Visibility = Visibility.Visible;
+        HomeContentView.Opacity = 0.0;
+        HomeCardsScrollViewer?.ScrollToHorizontalOffset(0);
+        UpdateHomeCardsScrollProgress();
+        HomeContentView.InvalidateMeasure();
+
+        MobileModeChanged?.Invoke(false);
+
+        var fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(160))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        fadeOut.Completed += (s, ev) =>
+        {
+            MobileContainer.BeginAnimation(OpacityProperty, null);
+            MobileContainer.Visibility = Visibility.Collapsed;
+            MobileContainer.Opacity = 0.0;
+        };
+        MobileContainer.BeginAnimation(OpacityProperty, fadeOut);
+
+        var fadeIn = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(200))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        fadeIn.Completed += (s2, ev2) =>
+        {
+            HomeContentView.BeginAnimation(OpacityProperty, null);
+            HomeContentView.Opacity = 1.0;
+        };
+        HomeContentView.BeginAnimation(OpacityProperty, fadeIn);
+    }
+
     private void OnHideButtonClicked(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
@@ -1383,9 +1520,9 @@ public partial class ExpandedIsland : UserControl
         // Cleanly exit any active workspace, hub, or notes mode
         if (IsInActiveAppsView || IsInControlsView || IsInDevModeView || IsInManageAppsView ||
             IsInAiMonitorView || IsInSocialHubView || IsInManageSocialAppsView ||
-            IsInWorkHubView || IsInManageWorkAppsView || IsInNotesView)
+            IsInWorkHubView || IsInManageWorkAppsView || IsInNotesView || IsInMobileView)
         {
-            ResetToHomeView();
+            ResetToHomeView(notifyModeChange: false);
         }
 
         IsInSystemMonitorView = true;

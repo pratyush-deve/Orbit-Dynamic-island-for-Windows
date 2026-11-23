@@ -41,6 +41,21 @@ public interface IAiConversationRepository : IAsyncDisposable, IDisposable
     Task<IReadOnlyList<AiConversationEntity>> GetActiveConversationsAsync(int limit = 50, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Retrieves active (non-deleted) conversations optionally filtered by origin ('Desktop' or 'Mobile').
+    /// </summary>
+    Task<IReadOnlyList<AiConversationEntity>> GetActiveConversationsAsync(string? origin, int limit = 50, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves active conversations strictly originated from Windows Desktop.
+    /// </summary>
+    Task<IReadOnlyList<AiConversationEntity>> GetDesktopConversationsAsync(int limit = 50, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves active conversations strictly originated from Mobile.
+    /// </summary>
+    Task<IReadOnlyList<AiConversationEntity>> GetMobileConversationsAsync(int limit = 50, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Searches active conversations by title (case-insensitive).
     /// </summary>
     Task<IReadOnlyList<AiConversationEntity>> SearchConversationsAsync(string query, int limit = 50, CancellationToken cancellationToken = default);

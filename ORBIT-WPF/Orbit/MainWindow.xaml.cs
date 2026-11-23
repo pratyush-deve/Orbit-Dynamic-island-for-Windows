@@ -67,6 +67,8 @@ public partial class MainWindow : Window
     public const double NotesHeight = 280.0;
     public const double AiModeWidth = 720.0;
     public const double AiModeHeight = 460.0;
+    public const double MobileModeWidth = 740.0;
+    public const double MobileModeHeight = 415.0;
     public const double TopMargin = 0.0;
 
     private readonly IMonitorService _monitorService;
@@ -90,6 +92,8 @@ public partial class MainWindow : Window
     private readonly IVoiceCommandExecutor? _commandExecutor;
     private readonly IAiAssistantService? _aiAssistantService;
     private readonly IOllamaServerManager? _ollamaServerManager;
+    private readonly Orbit.UI.Panels.MobileDeviceViewModel? _mobileDeviceViewModel;
+    private readonly Orbit.Services.Mobile.IWindowsClipboardMonitorService? _windowsClipboardMonitor;
 
     // AI Response Bubble & Generation state management
     public const double AiResponseBubbleWidth = 380.0;
@@ -258,7 +262,9 @@ public partial class MainWindow : Window
         ICommandParser? commandParser = null,
         IVoiceCommandExecutor? commandExecutor = null,
         IAiAssistantService? aiAssistantService = null,
-        Orbit.Services.Ai.IOllamaServerManager? ollamaServerManager = null)
+        Orbit.Services.Ai.IOllamaServerManager? ollamaServerManager = null,
+        Orbit.UI.Panels.MobileDeviceViewModel? mobileDeviceViewModel = null,
+        Orbit.Services.Mobile.IWindowsClipboardMonitorService? windowsClipboardMonitor = null)
     {
         InitializeComponent();
 
@@ -283,6 +289,8 @@ public partial class MainWindow : Window
         _commandExecutor = commandExecutor;
         _aiAssistantService = aiAssistantService;
         _ollamaServerManager = ollamaServerManager;
+        _mobileDeviceViewModel = mobileDeviceViewModel;
+        _windowsClipboardMonitor = windowsClipboardMonitor;
 
         // Wire AI Assistant events
         if (_aiAssistantService != null)
@@ -387,6 +395,12 @@ public partial class MainWindow : Window
             0,
             NativeMethods.WINEVENT_OUTOFCONTEXT | NativeMethods.WINEVENT_SKIPOWNPROCESS);
 
+        if (PresentationSource.FromVisual(this) is HwndSource source)
+        {
+            source.AddHook(ClipboardWndProc);
+        }
+        _windowsClipboardMonitor?.Initialize(_hwnd);
+
         try
         {
             var iconUri = new Uri("pack://application:,,,/Assets/ORBIT.png", UriKind.Absolute);
@@ -396,6 +410,15 @@ public partial class MainWindow : Window
         {
             OrbitLogger.Warn(LogCategory, $"Could not assign window icon: {ex.Message}");
         }
+    }
+
+    private IntPtr ClipboardWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == Orbit.Services.Mobile.WindowsClipboardMonitorService.WM_CLIPBOARDUPDATE)
+        {
+            _windowsClipboardMonitor?.OnClipboardUpdate();
+        }
+        return IntPtr.Zero;
     }
 
     private void EnsureOverlayZOrder()
@@ -498,10 +521,11 @@ public partial class MainWindow : Window
         };
 
         // Initialize active apps manager, system controls, dev workspace, AI agent monitor, social/work hubs, and responsive height changes
-        IslandPanel.Initialize(_windowManager, _systemControlsService, _devWorkspaceService, _agentStateManager, _attentionManager, _socialHubService, _workHubService, _notesService, _systemMonitorService, _ollamaServerManager, _aiAssistantService, _settingsService);
+        IslandPanel.Initialize(_windowManager, _systemControlsService, _devWorkspaceService, _agentStateManager, _attentionManager, _socialHubService, _workHubService, _notesService, _systemMonitorService, _ollamaServerManager, _aiAssistantService, _settingsService, _mobileDeviceViewModel);
         IslandPanel.DesiredHeightChanged += OnIslandDesiredHeightChanged;
         IslandPanel.NotesModeChanged += OnNotesModeChanged;
         IslandPanel.AiModeChanged += OnAiModeChanged;
+        IslandPanel.MobileModeChanged += OnMobileModeChanged;
         IslandPanel.NotesActivityDetected += OnNotesUserActivityDetected;
         IslandPanel.NotesTranslucencySettingsChanged += OnNotesTranslucencySettingsChanged;
 
@@ -586,7 +610,7 @@ public partial class MainWindow : Window
     private void OnIslandDesiredHeightChanged(double targetHeight)
     {
         if (_lifecycleService.CurrentState != CompanionState.Expanded) return;
-        if (IslandPanel.IsNotesModeActive) return;
+        if (IslandPanel.IsNotesModeActive || IslandPanel.IsInMobileView || IslandPanel.IsInAiMonitorView) return;
 
         var primary = _monitorService.GetPrimaryMonitor();
         double maxAvailable = Math.Max(200, primary.WorkArea.Height - Top - 20);
@@ -630,6 +654,9 @@ public partial class MainWindow : Window
 
         widthAnim.Completed += (s, e) =>
         {
+            if (_lifecycleService.CurrentState != CompanionState.Expanded &&
+                _lifecycleService.CurrentState != CompanionState.Expanding) return;
+
             // Assign target values before detaching animations to prevent base-value snap-back
             Width = targetWidth;
             Left = targetLeft;
@@ -639,6 +666,7 @@ public partial class MainWindow : Window
             BeginAnimation(LeftProperty, null);
             BeginAnimation(HeightProperty, null);
 
+            UpdateUnifiedIslandGeometry(targetWidth, targetHeight);
             _overlayService.ReapplyTopmost(_hwnd);
         };
 
@@ -654,7 +682,8 @@ public partial class MainWindow : Window
             HideQwenTaskIndicator();
         }
 
-        if (_lifecycleService.CurrentState != CompanionState.Expanded) return;
+        if (_lifecycleService.CurrentState != CompanionState.Expanded &&
+            _lifecycleService.CurrentState != CompanionState.Expanding) return;
 
         var primary = _monitorService.GetPrimaryMonitor();
         double targetWidth = isActive ? AiModeWidth : ExpandedWidth;
@@ -674,6 +703,9 @@ public partial class MainWindow : Window
 
         widthAnim.Completed += (s, e) =>
         {
+            if (_lifecycleService.CurrentState != CompanionState.Expanded &&
+                _lifecycleService.CurrentState != CompanionState.Expanding) return;
+
             Width = targetWidth;
             Left = targetLeft;
             Height = targetHeight;
@@ -682,6 +714,50 @@ public partial class MainWindow : Window
             BeginAnimation(LeftProperty, null);
             BeginAnimation(HeightProperty, null);
 
+            UpdateUnifiedIslandGeometry(targetWidth, targetHeight);
+            _overlayService.ReapplyTopmost(_hwnd);
+        };
+
+        BeginAnimation(WidthProperty, widthAnim);
+        BeginAnimation(LeftProperty, leftAnim);
+        BeginAnimation(HeightProperty, heightAnim);
+    }
+
+    private void OnMobileModeChanged(bool isActive)
+    {
+        if (_lifecycleService.CurrentState != CompanionState.Expanded &&
+            _lifecycleService.CurrentState != CompanionState.Expanding) return;
+
+        var primary = _monitorService.GetPrimaryMonitor();
+        double targetWidth = isActive ? MobileModeWidth : ExpandedWidth;
+        double targetHeight = isActive ? MobileModeHeight : ExpandedHeight;
+
+        var (targetLeft, topY) = _monitorService.GetTopCenterPosition(primary, targetWidth, TopMargin);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var duration = TimeSpan.FromMilliseconds(240);
+
+        if (double.IsNaN(Left)) Left = targetLeft;
+        if (double.IsNaN(Width)) Width = targetWidth;
+        if (double.IsNaN(Height)) Height = targetHeight;
+
+        var widthAnim = new DoubleAnimation(targetWidth, duration) { EasingFunction = ease };
+        var leftAnim = new DoubleAnimation(targetLeft, duration) { EasingFunction = ease };
+        var heightAnim = new DoubleAnimation(targetHeight, duration) { EasingFunction = ease };
+
+        widthAnim.Completed += (s, e) =>
+        {
+            if (_lifecycleService.CurrentState != CompanionState.Expanded &&
+                _lifecycleService.CurrentState != CompanionState.Expanding) return;
+
+            Width = targetWidth;
+            Left = targetLeft;
+            Height = targetHeight;
+
+            BeginAnimation(WidthProperty, null);
+            BeginAnimation(LeftProperty, null);
+            BeginAnimation(HeightProperty, null);
+
+            UpdateUnifiedIslandGeometry(targetWidth, targetHeight);
             _overlayService.ReapplyTopmost(_hwnd);
         };
 
@@ -741,7 +817,6 @@ public partial class MainWindow : Window
         // Only collapse full dashboard modal if explicitly in Expanded state
         if (_lifecycleService.CurrentState == CompanionState.Expanded)
         {
-            IslandPanel.ResetToHomeView();
             _lifecycleService.RequestCollapse();
         }
     }
@@ -753,13 +828,86 @@ public partial class MainWindow : Window
     {
         if (e.Key == Key.Escape)
         {
+            e.Handled = true;
             if (IslandPanel != null && IslandPanel.IsInAiMonitorView)
             {
-                e.Handled = true;
                 CollapseAiWindow();
                 return;
             }
+
+            if (IslandPanel != null && IslandPanel.IsInMobileView)
+            {
+                IslandPanel.ResetToHomeView();
+                return;
+            }
+
+            if (_isVoiceModeActive)
+            {
+                ExitVoiceMode(cancelCapture: true, returnToMascot: true, immediate: true);
+                return;
+            }
+
+            if (_isFileDockOpen)
+            {
+                CloseFileDock(toQuickActions: false);
+                return;
+            }
+
+            if (_isTransitioningToFullExpand || _isHoverCollapsing || _isHoverExpanding || _isQuickActionsOpen)
+            {
+                OrbitLogger.Info(LogCategory, "ESC pressed during transient hover/expand state. Forcing collapse to collapsed mascot.");
+                ForceCollapseToCollapsedMascot();
+                return;
+            }
+
+            if (_lifecycleService.CurrentState == CompanionState.Expanded)
+            {
+                _lifecycleService.RequestCollapse();
+                return;
+            }
         }
+    }
+
+    private void ForceCollapseToCollapsedMascot()
+    {
+        CancelHoverTimer();
+        CancelCollapseDelay();
+        _isHovering = false;
+        _isHoverExpanding = false;
+        _isHoverCollapsing = false;
+        _isQuickActionsOpen = false;
+        _isTransitioningToFullExpand = false;
+
+        BeginAnimation(WidthProperty, null);
+        BeginAnimation(HeightProperty, null);
+        BeginAnimation(LeftProperty, null);
+
+        var primary = _monitorService.GetPrimaryMonitor();
+        var (collapsedLeft, topY) = _monitorService.GetTopCenterPosition(primary, CollapsedWidth, TopMargin);
+        Width = CollapsedWidth;
+        Height = CollapsedHeight;
+        Left = collapsedLeft;
+        Top = topY;
+
+        QuickActionsBar.Visibility = Visibility.Collapsed;
+        QuickActionsBar.Opacity = 0.0;
+        QuickActionsBar.IsHitTestVisible = false;
+
+        ExpandedView.Visibility = Visibility.Collapsed;
+        ExpandedView.Opacity = 0.0;
+
+        MascotContainerGrid.Visibility = Visibility.Visible;
+        MascotContainerGrid.Opacity = 1.0;
+        MascotContainerGrid.IsHitTestVisible = true;
+        PillMascot.IsEmbeddedInNotch = true;
+        PillMascot.IsExpanded = false;
+        PillMascot.RestoreNormalEyes(TimeSpan.Zero);
+
+        UpdateUnifiedIslandGeometry(CollapsedWidth, CollapsedHeight);
+        UpdateCompactNotchGlow(_currentAgentState);
+
+        _lifecycleService.SetState(CompanionState.Collapsed);
+        _overlayService.ReapplyTopmost(_hwnd);
     }
 
     private void CollapseAiWindow()
@@ -1029,7 +1177,7 @@ public partial class MainWindow : Window
                     PillMascot.RestoreNormalEyes(TimeSpan.Zero);
 
                     Hide();
-                    IslandPanel.ResetToHomeView();
+                    IslandPanel.ResetToHomeView(notifyModeChange: false);
                     CollapsedView.Visibility = Visibility.Visible;
                     ExpandedView.Visibility = Visibility.Collapsed;
                     break;
@@ -1104,7 +1252,7 @@ public partial class MainWindow : Window
                     }
 
                     UpdateCompactNotchGlow(_currentAgentState);
-                    IslandPanel.ResetToHomeView();
+                    IslandPanel.ResetToHomeView(notifyModeChange: false);
                     if (_isQwenTaskRunning)
                     {
                         ShowQwenTaskIndicatorWorking();
@@ -1254,6 +1402,14 @@ public partial class MainWindow : Window
                 return;
             }
 
+            // If stuck in a transient transition or hover state with blank contents, recover immediately
+            if (_isTransitioningToFullExpand || _isHoverCollapsing || (_lifecycleService.CurrentState == CompanionState.Collapsed && (ExpandedView.Visibility == Visibility.Visible || Width > 165.0)))
+            {
+                OrbitLogger.Warn(LogCategory, "Mascot clicked while in stuck transient state. Forcing collapse to collapsed mascot.");
+                ForceCollapseToCollapsedMascot();
+                return;
+            }
+
             if (_lifecycleService.CurrentState == CompanionState.Collapsed)
             {
                 CancelHoverTimer();
@@ -1356,6 +1512,15 @@ public partial class MainWindow : Window
 
     private void ExecuteHoverExpansion()
     {
+        // Cancel any pending collapse animation safely
+        if (_isHoverCollapsing)
+        {
+            BeginAnimation(WidthProperty, null);
+            BeginAnimation(HeightProperty, null);
+            BeginAnimation(LeftProperty, null);
+            _isHoverCollapsing = false;
+        }
+
         _isHoverExpanding = true;
         _isQuickActionsOpen = true;
         OrbitLogger.Info(LogCategory, "Expanding Quick Actions tray horizontally.");
@@ -1400,6 +1565,34 @@ public partial class MainWindow : Window
         var duration = TimeSpan.FromMilliseconds(260);
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
 
+        // Fallback watchdog to guarantee expansion completes even if interrupted
+        var hoverExpandWatchdog = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+        hoverExpandWatchdog.Tick += (sw, ew) =>
+        {
+            hoverExpandWatchdog.Stop();
+            if (_isHoverExpanding)
+            {
+                _isHoverExpanding = false;
+                _isQuickActionsOpen = true;
+                BeginAnimation(WidthProperty, null);
+                BeginAnimation(HeightProperty, null);
+                BeginAnimation(LeftProperty, null);
+                Width = QuickActionsWidth;
+                Height = QuickActionsHeight;
+                Left = targetLeft;
+                QuickActionsBar.Width = QuickActionsWidth;
+                QuickActionsBar.Height = QuickActionsHeight;
+                ArrangeSemicircularToolbar(QuickActionsWidth, QuickActionsHeight);
+                UpdateUnifiedIslandGeometry(QuickActionsWidth, QuickActionsHeight);
+                MascotContainerGrid.Visibility = Visibility.Collapsed;
+                MascotContainerGrid.IsHitTestVisible = false;
+                QuickActionsBar.IsHitTestVisible = true;
+                QuickActionsBar.Opacity = 1.0;
+                _overlayService.ReapplyTopmost(_hwnd);
+            }
+        };
+        hoverExpandWatchdog.Start();
+
         // 2. Smoothly animate width expansion (160 -> 260), height (38 -> 134), and left position
         var widthAnim = new DoubleAnimation(QuickActionsWidth, duration) { EasingFunction = ease };
         var heightAnim = new DoubleAnimation(QuickActionsHeight, duration) { EasingFunction = ease };
@@ -1425,6 +1618,9 @@ public partial class MainWindow : Window
 
         widthAnim.Completed += (s, e) =>
         {
+            hoverExpandWatchdog.Stop();
+            if (!_isHoverExpanding) return;
+
             BeginAnimation(WidthProperty, null);
             BeginAnimation(HeightProperty, null);
             BeginAnimation(LeftProperty, null);
@@ -1574,7 +1770,16 @@ public partial class MainWindow : Window
     {
         CancelCollapseDelay();
         if (_isAiGenerating || _isAiResponseBubbleOpen) return;
-        if (_isTransitioningToFullExpand || _isHoverCollapsing || !_isQuickActionsOpen) return;
+        if (_isTransitioningToFullExpand || _isHoverCollapsing || (!_isQuickActionsOpen && !_isHoverExpanding)) return;
+
+        // Cancel any in-flight hover expansion immediately
+        if (_isHoverExpanding)
+        {
+            BeginAnimation(WidthProperty, null);
+            BeginAnimation(HeightProperty, null);
+            BeginAnimation(LeftProperty, null);
+            _isHoverExpanding = false;
+        }
 
         // CRITICAL: While Voice Mode or Annotation Mode is active, do not collapse
         if (_isVoiceModeActive || _isAnnotationModeActive) return;
@@ -1616,6 +1821,41 @@ public partial class MainWindow : Window
         var heightAnim = new DoubleAnimation(CollapsedHeight, duration) { EasingFunction = ease };
         var leftAnim = new DoubleAnimation(targetLeft, duration) { EasingFunction = ease };
 
+        // Fallback watchdog to guarantee collapse completes even if animation is preempted or window deactivates
+        var collapseWatchdog = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+        collapseWatchdog.Tick += (sWatch, eWatch) =>
+        {
+            collapseWatchdog.Stop();
+            if (_isHoverCollapsing)
+            {
+                OrbitLogger.Warn(LogCategory, "Hover collapse watchdog triggered. Forcing collapse completion.");
+                _isHoverCollapsing = false;
+                _isHovering = false;
+                _isQuickActionsOpen = false;
+
+                BeginAnimation(WidthProperty, null);
+                BeginAnimation(HeightProperty, null);
+                BeginAnimation(LeftProperty, null);
+                Width = CollapsedWidth;
+                Height = CollapsedHeight;
+                Left = targetLeft;
+
+                UpdateUnifiedIslandGeometry(CollapsedWidth, CollapsedHeight);
+                UpdateCompactNotchGlow(_currentAgentState);
+
+                QuickActionsBar.Visibility = Visibility.Collapsed;
+                QuickActionsBar.Opacity = 0.0;
+                QuickActionsBar.IsHitTestVisible = false;
+
+                MascotContainerGrid.Visibility = Visibility.Visible;
+                MascotContainerGrid.IsHitTestVisible = true;
+                MascotContainerGrid.Opacity = 1.0;
+
+                _overlayService.ReapplyTopmost(_hwnd);
+            }
+        };
+        collapseWatchdog.Start();
+
         // Restore mascot eyes & smile
         MascotContainerGrid.Visibility = Visibility.Visible;
         if (_currentAgentState == Orbit.Models.AgentState.Idle && !PillMascot.IsHoldingDoneState)
@@ -1631,6 +1871,8 @@ public partial class MainWindow : Window
 
         widthAnim.Completed += (s, e) =>
         {
+            collapseWatchdog.Stop();
+            if (!_isHoverCollapsing) return;
             _isHoverCollapsing = false;
             _isHovering = false;
             _isQuickActionsOpen = false;
@@ -2047,6 +2289,21 @@ public partial class MainWindow : Window
         var stage2Duration = TimeSpan.FromMilliseconds(240);
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
 
+        // Fallback watchdog to guarantee expansion completes even under high load or dropped animations
+        var fullExpandWatchdog = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+        fullExpandWatchdog.Tick += (sWatch, eWatch) =>
+        {
+            fullExpandWatchdog.Stop();
+            if (_isTransitioningToFullExpand)
+            {
+                OrbitLogger.Warn(LogCategory, "Full expand transition watchdog triggered. Finalizing expansion.");
+                double targetH = IslandPanel.CalculateHomeDesiredHeight();
+                FinalizeExpansion(ExpandedWidth, targetH > 50 ? targetH : 420.0, expandedLeft, topY);
+                _isTransitioningToFullExpand = false;
+            }
+        };
+        fullExpandWatchdog.Start();
+
         // STAGE 1: Width expands 310 -> 480
         var widthAnim = new DoubleAnimation(ExpandedWidth, stage1Duration) { EasingFunction = ease };
         var leftAnim = new DoubleAnimation(expandedLeft, stage1Duration) { EasingFunction = ease };
@@ -2054,6 +2311,7 @@ public partial class MainWindow : Window
         widthAnim.Completed += (s1, e1) =>
         {
             double targetExpandedHeight = IslandPanel.CalculateHomeDesiredHeight();
+            if (targetExpandedHeight < 50) targetExpandedHeight = 420.0;
 
             // STAGE 2: Height expands 38 -> targetExpandedHeight downwards
             var heightAnim = new DoubleAnimation(targetExpandedHeight, stage2Duration) { EasingFunction = ease };
@@ -2064,21 +2322,9 @@ public partial class MainWindow : Window
 
             heightAnim.Completed += (s2, e2) =>
             {
-                Width = ExpandedWidth;
-                Height = targetExpandedHeight;
-                Left = expandedLeft;
-                Top = topY;
-
-                BeginAnimation(WidthProperty, null);
-                BeginAnimation(HeightProperty, null);
-                BeginAnimation(LeftProperty, null);
-
-                UpdateUnifiedIslandGeometry(ExpandedWidth, targetExpandedHeight);
-
-                _lifecycleService.SetState(CompanionState.Expanded);
+                fullExpandWatchdog.Stop();
+                FinalizeExpansion(ExpandedWidth, targetExpandedHeight, expandedLeft, topY);
                 _isTransitioningToFullExpand = false;
-                Activate();
-                _overlayService.ReapplyTopmost(_hwnd);
                 OrbitLogger.Info(LogCategory, "Transition from Quick Actions to full ORBIT panel completed.");
             };
 
@@ -4764,9 +5010,39 @@ public partial class MainWindow : Window
 
     #region Two-Stage Expansion and Collapse
 
+    private void FinalizeExpansion(double expandedWidth, double targetExpandedHeight, double expandedLeft, double topY)
+    {
+        Width = expandedWidth;
+        Height = targetExpandedHeight;
+        Left = expandedLeft;
+        Top = topY;
+
+        BeginAnimation(WidthProperty, null);
+        BeginAnimation(HeightProperty, null);
+        BeginAnimation(LeftProperty, null);
+
+        ExpandedView.Opacity = 1.0;
+        IslandPanel.SetBodyOpacity(1.0);
+        UpdateUnifiedIslandGeometry(expandedWidth, targetExpandedHeight);
+
+        _isTransitioningToFullExpand = false;
+        _isHoverExpanding = false;
+        _isHoverCollapsing = false;
+        _isQuickActionsOpen = false;
+
+        _lifecycleService.SetState(CompanionState.Expanded);
+        Activate();
+        _overlayService.ReapplyTopmost(_hwnd);
+        OrbitLogger.Info(LogCategory, "Two-stage expansion completed.");
+    }
+
     private void ExecuteTwoStageExpansion()
     {
         OrbitLogger.Info(LogCategory, "Starting continuous two-stage expansion.");
+
+        BeginAnimation(WidthProperty, null);
+        BeginAnimation(HeightProperty, null);
+        BeginAnimation(LeftProperty, null);
 
         var primary = _monitorService.GetPrimaryMonitor();
         var (collapsedLeft, topY) = _monitorService.GetTopCenterPosition(primary, CollapsedWidth, TopMargin);
@@ -4794,16 +5070,29 @@ public partial class MainWindow : Window
         var stage2Duration = TimeSpan.FromMilliseconds(240);
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
 
+        // Fallback watchdog to guarantee expansion completes even under high load
+        var expandWatchdog = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
+        expandWatchdog.Tick += (sWatch, eWatch) =>
+        {
+            expandWatchdog.Stop();
+            if (_lifecycleService.CurrentState == CompanionState.Expanding)
+            {
+                OrbitLogger.Warn(LogCategory, "Two-stage expansion watchdog triggered. Finalizing expansion.");
+                FinalizeExpansion(ExpandedWidth, IslandPanel.CalculateHomeDesiredHeight(), expandedLeft, topY);
+            }
+        };
+        expandWatchdog.Start();
+
         // STAGE 1: Horizontal Expansion (Width expands 160 -> 480, Left shifts to maintain center)
-        var widthAnim = new DoubleAnimation(ExpandedWidth, stage1Duration) { EasingFunction = ease };
-        var leftAnim = new DoubleAnimation(expandedLeft, stage1Duration) { EasingFunction = ease };
+        var widthAnim = new DoubleAnimation(CollapsedWidth, ExpandedWidth, stage1Duration) { EasingFunction = ease };
+        var leftAnim = new DoubleAnimation(collapsedLeft, expandedLeft, stage1Duration) { EasingFunction = ease };
 
         widthAnim.Completed += (s, e) =>
         {
             double targetExpandedHeight = IslandPanel.CalculateHomeDesiredHeight();
 
             // STAGE 2: Vertical Expansion (Height expands 38 -> content height downwards)
-            var heightAnim = new DoubleAnimation(targetExpandedHeight, stage2Duration) { EasingFunction = ease };
+            var heightAnim = new DoubleAnimation(CollapsedHeight, targetExpandedHeight, stage2Duration) { EasingFunction = ease };
 
             // Content smoothly fades in during Stage 2
             var fadeIn = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease };
@@ -4812,21 +5101,8 @@ public partial class MainWindow : Window
 
             heightAnim.Completed += (s2, e2) =>
             {
-                Width = ExpandedWidth;
-                Height = targetExpandedHeight;
-                Left = expandedLeft;
-                Top = topY;
-
-                BeginAnimation(WidthProperty, null);
-                BeginAnimation(HeightProperty, null);
-                BeginAnimation(LeftProperty, null);
-
-                UpdateUnifiedIslandGeometry(ExpandedWidth, targetExpandedHeight);
-
-                _lifecycleService.SetState(CompanionState.Expanded);
-                Activate();
-                _overlayService.ReapplyTopmost(_hwnd);
-                OrbitLogger.Info(LogCategory, "Two-stage expansion completed.");
+                expandWatchdog.Stop();
+                FinalizeExpansion(ExpandedWidth, targetExpandedHeight, expandedLeft, topY);
             };
 
             BeginAnimation(HeightProperty, heightAnim);
@@ -4836,56 +5112,94 @@ public partial class MainWindow : Window
         BeginAnimation(LeftProperty, leftAnim);
     }
 
+    private void FinalizeCollapse(double collapsedLeft, double topY)
+    {
+        Width = CollapsedWidth;
+        Height = CollapsedHeight;
+        Left = collapsedLeft;
+        Top = topY;
+
+        BeginAnimation(WidthProperty, null);
+        BeginAnimation(HeightProperty, null);
+        BeginAnimation(LeftProperty, null);
+
+        ExpandedView.Visibility = Visibility.Collapsed;
+        UpdateUnifiedIslandGeometry(CollapsedWidth, CollapsedHeight);
+
+        PillMascot.IsEmbeddedInNotch = true;
+        UpdateCompactNotchGlow(_currentAgentState);
+
+        _isTransitioningToFullExpand = false;
+        _isHoverExpanding = false;
+        _isHoverCollapsing = false;
+        _isQuickActionsOpen = false;
+
+        _lifecycleService.SetState(CompanionState.Collapsed);
+        _overlayService.ReapplyTopmost(_hwnd);
+        OrbitLogger.Info(LogCategory, "Two-stage collapse completed.");
+    }
+
     private void ExecuteTwoStageCollapse()
     {
         OrbitLogger.Info(LogCategory, "Starting continuous two-stage collapse.");
-
-        StopNotesTranslucencyAndRestore(immediate: true);
-        PillMascot.IsExpanded = false;
-        IslandPanel.ResetToHomeView();
 
         var primary = _monitorService.GetPrimaryMonitor();
         var (collapsedLeft, topY) = _monitorService.GetTopCenterPosition(primary, CollapsedWidth, TopMargin);
         var (expandedLeft, _) = _monitorService.GetTopCenterPosition(primary, ExpandedWidth, TopMargin);
 
+        double startWidth = ActualWidth > 0 ? ActualWidth : (double.IsNaN(Width) ? ExpandedWidth : Width);
+        double startHeight = ActualHeight > 0 ? ActualHeight : (double.IsNaN(Height) ? ExpandedHeight : Height);
+        double startLeft = double.IsNaN(Left) ? expandedLeft : Left;
+
+        Width = startWidth;
+        Height = startHeight;
+        Left = startLeft;
+
+        // Clear any prior animations to avoid race conditions
+        BeginAnimation(WidthProperty, null);
+        BeginAnimation(HeightProperty, null);
+        BeginAnimation(LeftProperty, null);
+
+        StopNotesTranslucencyAndRestore(immediate: true);
+        PillMascot.IsExpanded = false;
+        IslandPanel.ResetToHomeView(notifyModeChange: false);
+
         var stage1Duration = TimeSpan.FromMilliseconds(180);
         var stage2Duration = TimeSpan.FromMilliseconds(200);
         var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
 
-        // STAGE 1: Vertical Collapse (Height reduces from expanded -> 38, cards fade out)
+        // Fallback watchdog to guarantee collapse completes and never freezes the companion
+        var collapseWatchdog = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) };
+        collapseWatchdog.Tick += (sWatch, eWatch) =>
+        {
+            collapseWatchdog.Stop();
+            if (_lifecycleService.CurrentState == CompanionState.Collapsing)
+            {
+                OrbitLogger.Warn(LogCategory, "Two-stage collapse watchdog triggered. Finalizing collapse.");
+                FinalizeCollapse(collapsedLeft, topY);
+            }
+        };
+        collapseWatchdog.Start();
+
+        // STAGE 1: Vertical Collapse (Height reduces from current expanded -> 38, cards fade out)
         var fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(120)) { EasingFunction = ease };
         ExpandedView.BeginAnimation(OpacityProperty, fadeOut);
         IslandPanel.AnimateBodyOpacity(0.0, TimeSpan.FromMilliseconds(120));
 
-        var heightAnim = new DoubleAnimation(CollapsedHeight, stage1Duration) { EasingFunction = ease };
+        var heightAnim = new DoubleAnimation(startHeight, CollapsedHeight, stage1Duration) { EasingFunction = ease };
 
         heightAnim.Completed += (s, e) =>
         {
             ExpandedView.Visibility = Visibility.Collapsed;
 
-            // STAGE 2: Horizontal Collapse (Width reduces 480 -> 160, Left shifts back to collapsed center)
-            var widthAnim = new DoubleAnimation(CollapsedWidth, stage2Duration) { EasingFunction = ease };
-            var leftAnim = new DoubleAnimation(collapsedLeft, stage2Duration) { EasingFunction = ease };
+            // STAGE 2: Horizontal Collapse (Width reduces from startWidth -> 160, Left shifts back to collapsed center)
+            var widthAnim = new DoubleAnimation(startWidth, CollapsedWidth, stage2Duration) { EasingFunction = ease };
+            var leftAnim = new DoubleAnimation(startLeft, collapsedLeft, stage2Duration) { EasingFunction = ease };
 
             widthAnim.Completed += (s2, e2) =>
             {
-                Width = CollapsedWidth;
-                Height = CollapsedHeight;
-                Left = collapsedLeft;
-                Top = topY;
-
-                BeginAnimation(WidthProperty, null);
-                BeginAnimation(HeightProperty, null);
-                BeginAnimation(LeftProperty, null);
-
-                UpdateUnifiedIslandGeometry(CollapsedWidth, CollapsedHeight);
-
-                PillMascot.IsEmbeddedInNotch = true;
-                UpdateCompactNotchGlow(_currentAgentState);
-
-                _lifecycleService.SetState(CompanionState.Collapsed);
-                _overlayService.ReapplyTopmost(_hwnd);
-                OrbitLogger.Info(LogCategory, "Two-stage collapse completed.");
+                collapseWatchdog.Stop();
+                FinalizeCollapse(collapsedLeft, topY);
             };
 
             BeginAnimation(WidthProperty, widthAnim);

@@ -143,10 +143,34 @@ public sealed class OrbitApplication : IDisposable
             );
         });
 
+        // 8.8 ORBIT Mobile Integration Services
+        services.AddSingleton<Orbit.Services.Mobile.IPairedDeviceRepository, Orbit.Services.Mobile.PairedDeviceRepository>();
+        services.AddSingleton<Orbit.Services.Mobile.IPairingQrService, Orbit.Services.Mobile.PairingQrService>();
+        services.AddSingleton<Orbit.Services.Mobile.IMobileDeviceInfoService, Orbit.Services.Mobile.MobileDeviceInfoService>();
+        services.AddSingleton<Orbit.Services.Mobile.IMobileClipboardService, Orbit.Services.Mobile.MobileClipboardService>();
+        services.AddSingleton<Orbit.Services.Mobile.IWindowsClipboardMonitorService, Orbit.Services.Mobile.WindowsClipboardMonitorService>();
+        services.AddSingleton<Orbit.Services.Mobile.IMobilePairingService, Orbit.Services.Mobile.MobilePairingService>();
+        services.AddSingleton<Orbit.Services.Mobile.IMobileConnectionManager, Orbit.Services.Mobile.MobileConnectionManager>();
+        services.AddSingleton<Orbit.Services.Mobile.ITrackpadInputService, Orbit.Services.Mobile.TrackpadInputService>();
+        services.AddSingleton<Orbit.Services.Mobile.IMobileAiService, Orbit.Services.Mobile.MobileAiService>();
+        services.AddSingleton<Orbit.Services.Mobile.IMobileFileTransferService, Orbit.Services.Mobile.MobileFileTransferService>();
+        services.AddSingleton<Orbit.Services.Mobile.IMobileLanServer, Orbit.Services.Mobile.MobileLanServer>();
+        services.AddSingleton<Orbit.UI.Panels.MobileDeviceViewModel>();
+
         // 9. Windows
         services.AddSingleton<MainWindow>();
 
         _serviceProvider = services.BuildServiceProvider();
+
+        // Start mobile LAN communication server
+        try
+        {
+            _serviceProvider.GetRequiredService<Orbit.Services.Mobile.IMobileLanServer>().Start(8765);
+        }
+        catch (Exception ex)
+        {
+            OrbitLogger.Warn("ORBIT_APP", $"Failed to auto-start Mobile LAN server: {ex.Message}");
+        }
     }
 
     public T GetService<T>() where T : notnull
@@ -178,6 +202,9 @@ public sealed class OrbitApplication : IDisposable
             _serviceProvider.GetService<IAiBackendRegistry>()?.Dispose();
             _serviceProvider.GetService<IVoiceSessionManager>()?.Dispose();
             _serviceProvider.GetService<ISherpaTranscriptionService>()?.Dispose();
+            _serviceProvider.GetService<Orbit.Services.Mobile.IWindowsClipboardMonitorService>()?.Dispose();
+            _serviceProvider.GetService<Orbit.Services.Mobile.ITrackpadInputService>()?.Dispose();
+            _serviceProvider.GetService<Orbit.Services.Mobile.IMobileLanServer>()?.Dispose();
             _serviceProvider.Dispose();
         }
         catch (Exception ex)

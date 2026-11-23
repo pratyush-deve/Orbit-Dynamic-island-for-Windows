@@ -62,32 +62,66 @@ public sealed class StartupRegistrationService : IStartupRegistrationService
     /// </summary>
     public static string GetTargetExecutablePath()
     {
-        // 1. Check current process path if running from a publish directory
+        // 1. Check current process path if running from a publish directory or is Orbit.exe
         string? currentPath = Environment.ProcessPath;
         if (!string.IsNullOrWhiteSpace(currentPath) && File.Exists(currentPath))
         {
-            if (currentPath.Contains("publish", StringComparison.OrdinalIgnoreCase))
+            if (currentPath.Contains("publish", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(Path.GetFileName(currentPath), "Orbit.exe", StringComparison.OrdinalIgnoreCase))
             {
                 return Path.GetFullPath(currentPath);
             }
         }
 
-        // 2. Check known stable release location in the ORBIT-WPF publish directory
-        string defaultRelease = @"C:\Users\KIIT\OneDrive\Desktop\Orbit 2\ORBIT-WPF\publish\Orbit.exe";
-        if (File.Exists(defaultRelease))
+        // 2. Check AppDomain base directory for publish or executable
+        string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+        string candidateInBase = Path.Combine(baseDir, "Orbit.exe");
+        if (File.Exists(candidateInBase))
         {
-            return Path.GetFullPath(defaultRelease);
+            return Path.GetFullPath(candidateInBase);
         }
 
-        // 3. Fallback to root publish directory if present
-        string rootRelease = @"C:\Users\KIIT\OneDrive\Desktop\Orbit 2\publish\Orbit.exe";
-        if (File.Exists(rootRelease))
+        // 3. Check known stable release locations in the ORBIT publish directory (Desktop\Orbit 2)
+        string orbit2WpfRelease = @"C:\Users\KIIT\OneDrive\Desktop\Orbit 2\ORBIT-WPF\publish\Orbit.exe";
+        if (File.Exists(orbit2WpfRelease))
         {
-            return Path.GetFullPath(rootRelease);
+            return Path.GetFullPath(orbit2WpfRelease);
         }
 
-        // 4. Fallback to current process path if available
-        return !string.IsNullOrWhiteSpace(currentPath) ? Path.GetFullPath(currentPath) : string.Empty;
+        string orbit2RootRelease = @"C:\Users\KIIT\OneDrive\Desktop\Orbit 2\publish\Orbit.exe";
+        if (File.Exists(orbit2RootRelease))
+        {
+            return Path.GetFullPath(orbit2RootRelease);
+        }
+
+        // 4. Fallback to Orbit publish directories if running from legacy Orbit directory
+        string orbitWpfRelease = @"C:\Users\KIIT\OneDrive\Desktop\Orbit\ORBIT-WPF\publish\Orbit.exe";
+        if (File.Exists(orbitWpfRelease))
+        {
+            return Path.GetFullPath(orbitWpfRelease);
+        }
+
+        string orbitRootRelease = @"C:\Users\KIIT\OneDrive\Desktop\Orbit\publish\Orbit.exe";
+        if (File.Exists(orbitRootRelease))
+        {
+            return Path.GetFullPath(orbitRootRelease);
+        }
+
+        // 5. Fallback to local build output directories (Release or Debug)
+        string orbit2BuildRelease = @"C:\Users\KIIT\OneDrive\Desktop\Orbit 2\ORBIT-WPF\Orbit\bin\Release\net10.0-windows10.0.19041.0\win-x64\Orbit.exe";
+        if (File.Exists(orbit2BuildRelease))
+        {
+            return Path.GetFullPath(orbit2BuildRelease);
+        }
+
+        string orbit2BuildDebug = @"C:\Users\KIIT\OneDrive\Desktop\Orbit 2\ORBIT-WPF\Orbit\bin\Debug\net10.0-windows10.0.19041.0\Orbit.exe";
+        if (File.Exists(orbit2BuildDebug))
+        {
+            return Path.GetFullPath(orbit2BuildDebug);
+        }
+
+        // 6. Default target path: Desktop\Orbit 2 publish location
+        return @"C:\Users\KIIT\OneDrive\Desktop\Orbit 2\ORBIT-WPF\publish\Orbit.exe";
     }
 
     /// <summary>

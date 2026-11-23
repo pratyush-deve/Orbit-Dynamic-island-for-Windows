@@ -29,7 +29,8 @@ public record AiConversationEntity(
     DateTime UpdatedAtUtc,
     bool IsPinned = false,
     bool IsArchived = false,
-    bool IsDeleted = false
+    bool IsDeleted = false,
+    string Origin = "Desktop"
 );
 
 /// <summary>

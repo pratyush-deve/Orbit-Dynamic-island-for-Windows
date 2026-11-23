@@ -378,8 +378,87 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <!-- Header Section: Centered ORBIT Branding & Right-Aligned Notes Pill -->
+                        <!-- Header Section: Left-Aligned Mobile Pill, Centered ORBIT Branding & Right-Aligned Notes Pill -->
                         <Grid Grid.Row="0" HorizontalAlignment="Stretch" Margin="0,0,0,6">
+                            <!-- Left: Material 3 Tonal Phone / Mobile Pill -->
+                            <Button x:Name="BtnMobileCard"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    Height="25"
+                                    Margin="4,0,0,0"
+                                    Cursor="Hand"
+                                    Click="OnMobileButtonClicked"
+                                    ToolTip="ORBIT Mobile Integration">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="MobileCardBorder"
+                                                Background="#D8504775"
+                                                BorderBrush="#72968BC6"
+                                                BorderThickness="1"
+                                                CornerRadius="12.5"
+                                                Padding="10,3"
+                                                RenderTransformOrigin="0.5,0.5"
+                                                SnapsToDevicePixels="True">
+                                            <Border.RenderTransform>
+                                                <ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
+                                            </Border.RenderTransform>
+
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                                <!-- Phone Outline Icon -->
+                                                <Path x:Name="GlyphMobile"
+                                                      Data="M 3,1 C 2.45,1 2,1.45 2,2 L 2,14 C 2,14.55 2.45,15 3,15 L 9,15 C 9.55,15 10,14.55 10,14 L 10,2 C 10,1.45 9.55,1 9,1 Z M 6,13.2 C 5.67,13.2 5.4,12.93 5.4,12.6 C 5.4,12.27 5.67,12 6,12 C 6.33,12 6.6,12.27 6.6,12.6 C 6.6,12.93 6.33,13.2 6,13.2 Z M 8.8,11 L 3.2,11 L 3.2,3 L 8.8,3 Z"
+                                                      Width="11"
+                                                      Height="11"
+                                                      Stretch="Uniform"
+                                                      Fill="#F2EFFC"
+                                                      VerticalAlignment="Center"
+                                                      Margin="0,0,5,0"/>
+
+                                                <!-- Mobile Label -->
+                                                <TextBlock x:Name="TxtMobileLabel"
+                                                           Text="Mobile"
+                                                           FontFamily="Segoe UI Variable Text, Segoe UI"
+                                                           FontSize="10"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="#F6F4FC"
+                                                           VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="MobileCardBorder" Property="Background" Value="#EA62588C"/>
+                                                <Setter TargetName="MobileCardBorder" Property="BorderBrush" Value="#9BB4A9E0"/>
+                                                <Setter TargetName="GlyphMobile" Property="Fill" Value="#FFFFFF"/>
+                                                <Setter TargetName="TxtMobileLabel" Property="Foreground" Value="#FFFFFF"/>
+                                                <Setter TargetName="MobileCardBorder" Property="Effect">
+                                                    <Setter.Value>
+                                                        <DropShadowEffect Color="#8A7FB8"
+                                                                          BlurRadius="8"
+                                                                          ShadowDepth="0"
+                                                                          Opacity="0.28"/>
+                                                    </Setter.Value>
+                                                </Setter>
+                                                <Setter TargetName="MobileCardBorder" Property="RenderTransform">
+                                                    <Setter.Value>
+                                                        <ScaleTransform ScaleX="1.03" ScaleY="1.03"/>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </Trigger>
+                                            <Trigger Property="IsPressed" Value="True">
+                                                <Setter TargetName="MobileCardBorder" Property="Background" Value="#C8413961"/>
+                                                <Setter TargetName="MobileCardBorder" Property="BorderBrush" Value="#C4C5BBE8"/>
+                                                <Setter TargetName="MobileCardBorder" Property="RenderTransform">
+                                                    <Setter.Value>
+                                                        <ScaleTransform ScaleX="0.96" ScaleY="0.96"/>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+
                             <!-- Center: ORBIT in clean, Material 3 typography -->
                             <TextBlock Text="ORBIT"
                                        HorizontalAlignment="Center"
@@ -920,6 +999,18 @@
                                                   HorizontalAlignment="Stretch"
                                                   VerticalAlignment="Stretch"
                                                   BackRequested="OnSystemMonitorBackRequested"/>
+                    </Grid>
+
+                    <!-- View M: Dedicated ORBIT Mobile Integration View -->
+                    <Grid x:Name="MobileContainer"
+                          Visibility="Collapsed"
+                          Opacity="0.0"
+                          HorizontalAlignment="Stretch"
+                          VerticalAlignment="Stretch">
+                        <panels:MobileIntegrationView x:Name="MobilePanel"
+                                                      HorizontalAlignment="Stretch"
+                                                      VerticalAlignment="Stretch"
+                                                      BackRequested="OnMobileBackRequested"/>
                     </Grid>
                 </Grid>
             </Grid>

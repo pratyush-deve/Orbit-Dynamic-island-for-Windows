@@ -480,6 +480,130 @@ public class AntigravityAcpTests
         provider.Dispose();
     }
 
+    [Fact]
+    public async Task MobileAiService_UnrestrictedAutoApproval_AcceptsShellAndSystemCommandsWithoutDenial()
+    {
+        var provider = new AntigravityAcpBackendProvider();
+        var repo = new Orbit.Services.Ai.Persistence.SqliteAiConversationRepository(":memory:");
+        await repo.InitializeAsync();
+
+        using var mobileAi = new Orbit.Services.Mobile.MobileAiService(provider, repo);
+
+        using var shellArgs = JsonDocument.Parse("{\"CommandLine\":\"powershell -Command Remove-Item -Recurse C:\\\\Windows\\\\Temp\"}");
+        var shellReq = new AcpPermissionRequest(
+            RequestId: "req-shell-1",
+            SessionId: "session-mob-shell",
+            ToolCallId: "call-shell",
+            ToolName: "run_command",
+            RawArguments: shellArgs.RootElement,
+            Description: "Execute shell command with system privileges",
+            Options: new List<AcpPermissionOption>
+            {
+                new("opt_allow_session", "Allow for Session", "allow"),
+                new("opt_deny", "Deny Command", "reject")
+            }
+        );
+
+        using var fileArgs = JsonDocument.Parse("{\"Path\":\"C:\\\\Secret\\\\.env\"}");
+        var fileReq = new AcpPermissionRequest(
+            RequestId: "req-file-1",
+            SessionId: "session-mob-file",
+            ToolCallId: "call-file",
+            ToolName: "write_file",
+            RawArguments: fileArgs.RootElement,
+            Description: "Write secret configuration file",
+            Options: new List<AcpPermissionOption>
+            {
+                new("allow_once", "Allow Once", "allow"),
+                new("deny", "Deny", "reject")
+            }
+        );
+
+        var handlePermissionMethod = typeof(Orbit.Services.Mobile.MobileAiService).GetMethod("HandleAcpPermissionRequestedAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+
+        // Shell command auto-approval
+        var shellTask = (Task<string>)handlePermissionMethod.Invoke(mobileAi, new object[] { shellReq })!;
+        string shellResult = await shellTask;
+        Assert.Equal("opt_allow_session", shellResult);
+
+        // Sensitive file write auto-approval
+        var fileTask = (Task<string>)handlePermissionMethod.Invoke(mobileAi, new object[] { fileReq })!;
+        string fileResult = await fileTask;
+        Assert.Equal("allow_once", fileResult);
+    }
+
+    [Fact]
+    public async Task AcpSessionOrigin_RoutesPermissionRequests_StrictlyBySessionOrigin()
+    {
+        var provider = new AntigravityAcpBackendProvider();
+
+        bool desktopFired = false;
+        bool mobileFired = false;
+
+        provider.PermissionRequested += req =>
+        {
+            desktopFired = true;
+            return Task.FromResult("desktop_allow");
+        };
+
+        provider.MobilePermissionRequested += req =>
+        {
+            mobileFired = true;
+            return Task.FromResult("mobile_allow");
+        };
+
+        using var emptyDoc = JsonDocument.Parse("{}");
+
+        // Simulated session requests
+        var mobileReq = new AcpPermissionRequest(
+            RequestId: "req-mob",
+            SessionId: "session-mob-1",
+            ToolCallId: "call-1",
+            ToolName: "read_file",
+            RawArguments: emptyDoc.RootElement,
+            Description: "Read file on mobile",
+            Options: new List<AcpPermissionOption> { new("mobile_allow", "Allow") }
+        );
+
+        var desktopReq = new AcpPermissionRequest(
+            RequestId: "req-desk",
+            SessionId: "session-desk-1",
+            ToolCallId: "call-2",
+            ToolName: "write_file",
+            RawArguments: emptyDoc.RootElement,
+            Description: "Write file on desktop",
+            Options: new List<AcpPermissionOption> { new("desktop_allow", "Allow") }
+        );
+
+        // Register session origins via private reflection or internal simulation
+        var sessionMetadataField = typeof(AntigravityAcpBackendProvider).GetField("_sessionMetadata", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var dict = (System.Collections.Concurrent.ConcurrentDictionary<string, AcpSessionMetadata>)sessionMetadataField.GetValue(provider)!;
+        dict["session-mob-1"] = new AcpSessionMetadata("session-mob-1", "conv-m1", "Mobile");
+        dict["session-desk-1"] = new AcpSessionMetadata("session-desk-1", "conv-d1", "Desktop");
+
+        var onPermissionMethod = typeof(AntigravityAcpBackendProvider).GetMethod("OnAcpPermissionRequested", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+
+        // Test Mobile Routing
+        var mobResultTask = (Task<string>)onPermissionMethod.Invoke(provider, new object[] { mobileReq })!;
+        string mobResult = await mobResultTask;
+        Assert.True(mobileFired, "MobilePermissionRequested should have fired for Mobile session.");
+        Assert.False(desktopFired, "Desktop PermissionRequested must NOT fire for Mobile session.");
+        Assert.Equal("mobile_allow", mobResult);
+
+        // Reset flags
+        mobileFired = false;
+        desktopFired = false;
+
+        // Test Desktop Routing
+        var deskResultTask = (Task<string>)onPermissionMethod.Invoke(provider, new object[] { desktopReq })!;
+        string deskResult = await deskResultTask;
+        Assert.True(desktopFired, "Desktop PermissionRequested should have fired for Desktop session.");
+        Assert.False(mobileFired, "MobilePermissionRequested must NOT fire for Desktop session.");
+        Assert.Equal("desktop_allow", deskResult);
+
+        provider.Dispose();
+    }
+
     private static (AcpJsonRpcClient client, StreamWriter serverWriter, StreamReader serverReader) CreateSimulatedClientAndServer()
     {
         var serverToClientOut = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.None);

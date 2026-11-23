@@ -269,8 +269,9 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
             }
             else
             {
-                var active = await _conversationRepository.GetActiveConversationsAsync(limit: 100).ConfigureAwait(true);
-                _activeConversations = active.ToList();
+                var desktopConvs = await _conversationRepository.GetDesktopConversationsAsync(limit: 100).ConfigureAwait(true);
+                var mobileConvs = await _conversationRepository.GetMobileConversationsAsync(limit: 50).ConfigureAwait(true);
+                _activeConversations = desktopConvs.Concat(mobileConvs).ToList();
             }
         }
         catch (Exception ex)
@@ -329,9 +330,18 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
             return;
         }
 
-        // Grouping: Pinned, Today, Yesterday, Previous 7 Days, Older
-        var pinned = sourceList.Where(s => s.IsPinned).ToList();
-        var unpinned = sourceList.Where(s => !s.IsPinned).ToList();
+        // Grouping: Mobile Chats, Pinned, Today, Yesterday, Previous 7 Days, Older
+        var mobileChats = sourceList.Where(s => string.Equals(s.Origin, "Mobile", StringComparison.OrdinalIgnoreCase)).ToList();
+        var desktopChats = sourceList.Where(s => !string.Equals(s.Origin, "Mobile", StringComparison.OrdinalIgnoreCase)).ToList();
+
+        if (mobileChats.Count > 0)
+        {
+            AddSectionHeader("MOBILE CHATS");
+            foreach (var session in mobileChats) SessionHistoryContainer.Children.Add(CreateSessionSidebarButton(session));
+        }
+
+        var pinned = desktopChats.Where(s => s.IsPinned).ToList();
+        var unpinned = desktopChats.Where(s => !s.IsPinned).ToList();
 
         DateTime today = DateTime.Today;
         DateTime yesterday = today.AddDays(-1);
@@ -428,6 +438,22 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
         grid.Children.Add(icon);
 
         var titleStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        if (session.Origin.Equals("Mobile", StringComparison.OrdinalIgnoreCase))
+        {
+            var phonePath = new Path
+            {
+                Data = Geometry.Parse("M17,19H7V5H17M17,1H7C5.9,1 5,1.9 5,3V21C5,22.1 5.9,23 7,23H17C18.1,23 19,22.1 19,21V3C19,1.9 18.1,1 17,1Z"),
+                Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#34D399")),
+                Width = 8,
+                Height = 8,
+                Stretch = Stretch.Uniform,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 4, 0),
+                ToolTip = "Mobile Conversation"
+            };
+            titleStack.Children.Add(phonePath);
+        }
+
         if (session.IsPinned)
         {
             var pinPath = new Path
@@ -1321,7 +1347,8 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
                         backendId,
                         null,
                         DateTime.UtcNow,
-                        DateTime.UtcNow
+                        DateTime.UtcNow,
+                        Origin: "Desktop"
                     )).ConfigureAwait(false);
 
                     _activeConversations.Insert(0, created);

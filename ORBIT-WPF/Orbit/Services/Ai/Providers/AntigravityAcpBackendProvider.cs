@@ -47,6 +47,15 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
     /// </summary>
     public event Func<AcpPermissionRequest, Task<string>>? PermissionRequested;
 
+    /// <summary>
+    /// Event invoked when an ACP tool requires mobile confirmation or auto-approval.
+    /// MobileAiService subscribes to evaluate mobile-originated requests according to its mobile safety profile.
+    /// Returns the selected optionId.
+    /// </summary>
+    public event Func<AcpPermissionRequest, Task<string>>? MobilePermissionRequested;
+
+    private readonly ConcurrentDictionary<string, AcpSessionMetadata> _sessionMetadata = new(StringComparer.OrdinalIgnoreCase);
+
     public AiBackendInfo Info { get; } = new(
         BackendId: ProviderId,
         DisplayName: "Google Antigravity",
@@ -226,19 +235,50 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
 
     private async Task<string> OnAcpPermissionRequested(AcpPermissionRequest request)
     {
-        if (PermissionRequested != null)
+        string origin = "Desktop";
+        if (!string.IsNullOrEmpty(request.SessionId) &&
+            _sessionMetadata.TryGetValue(request.SessionId, out var meta) &&
+            !string.IsNullOrEmpty(meta.Origin))
         {
-            try
+            origin = meta.Origin;
+        }
+
+        if (origin.Equals("Mobile", StringComparison.OrdinalIgnoreCase))
+        {
+            if (MobilePermissionRequested != null)
             {
-                return await PermissionRequested.Invoke(request).ConfigureAwait(false);
+                try
+                {
+                    return await MobilePermissionRequested.Invoke(request).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    OrbitLogger.Warn(LogCategory, $"Mobile permission delegate threw exception: {ex.Message}");
+                }
             }
-            catch (Exception ex)
+        }
+        else
+        {
+            // Desktop session: only invoke Desktop UI handler
+            if (PermissionRequested != null)
             {
-                OrbitLogger.Warn(LogCategory, $"UI permission delegate threw exception: {ex.Message}");
+                try
+                {
+                    return await PermissionRequested.Invoke(request).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    OrbitLogger.Warn(LogCategory, $"Desktop UI permission delegate threw exception: {ex.Message}");
+                }
             }
         }
 
         // Safe rejection fallback: find explicit deny option
+        return FindDenyOption(request);
+    }
+
+    private static string FindDenyOption(AcpPermissionRequest request)
+    {
         foreach (var opt in request.Options)
         {
             if (opt.OptionId.Equals("deny", StringComparison.OrdinalIgnoreCase) ||
@@ -248,7 +288,6 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
             }
         }
 
-        // If no explicit deny option is advertised, return empty to trigger safe JSON-RPC error termination
         return string.Empty;
     }
 
@@ -271,9 +310,9 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
     }
 
     /// <summary>
-    /// Creates a new ACP session with optional workspace directory.
+    /// Creates a new ACP session with optional workspace directory and caller origin.
     /// </summary>
-    public async Task<string> CreateSessionAsync(string? workspacePath = null, CancellationToken cancellationToken = default)
+    public async Task<string> CreateSessionAsync(string? workspacePath = null, string origin = "Desktop", CancellationToken cancellationToken = default)
     {
         await InitializeAsync(cancellationToken).ConfigureAwait(false);
 
@@ -287,7 +326,9 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
 
         if (resp.Result.HasValue && resp.Result.Value.TryGetProperty("sessionId", out var sidProp))
         {
-            return sidProp.GetString() ?? throw new InvalidOperationException("Session ID was null in ACP response.");
+            string sid = sidProp.GetString() ?? throw new InvalidOperationException("Session ID was null in ACP response.");
+            _sessionMetadata[sid] = new AcpSessionMetadata(sid, null, origin);
+            return sid;
         }
 
         throw new InvalidOperationException("Session creation returned unexpected schema.");
@@ -313,11 +354,23 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
         {
             _activeStreams.TryRemove(sessionId, out _);
             _sessionCts.TryRemove(sessionId, out _);
+            _sessionMetadata.TryRemove(sessionId, out _);
         }
     }
 
     public async IAsyncEnumerable<AiResponseChunk> StreamChatAsync(
         IEnumerable<AiChatMessage> messages,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        await foreach (var chunk in StreamChatAsync(messages, origin: "Desktop", cancellationToken).ConfigureAwait(false))
+        {
+            yield return chunk;
+        }
+    }
+
+    public async IAsyncEnumerable<AiResponseChunk> StreamChatAsync(
+        IEnumerable<AiChatMessage> messages,
+        string origin,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         await InitializeAsync(cancellationToken).ConfigureAwait(false);
@@ -365,16 +418,18 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
         {
             sessionId = existingSessionId;
             isReusingLiveSession = true;
-            OrbitLogger.Info(LogCategory, $"Reusing live ACP session '{sessionId}' for conversation '{conversationId}'.");
+            _sessionMetadata[sessionId] = new AcpSessionMetadata(sessionId, conversationId, origin);
+            OrbitLogger.Info(LogCategory, $"Reusing live ACP session '{sessionId}' for conversation '{conversationId}' (Origin: {origin}).");
         }
         else
         {
-            sessionId = await CreateSessionAsync(null, cancellationToken).ConfigureAwait(false);
+            sessionId = await CreateSessionAsync(null, origin, cancellationToken).ConfigureAwait(false);
             if (!string.IsNullOrEmpty(conversationId))
             {
                 _conversationToAcpSession[conversationId] = sessionId;
             }
-            OrbitLogger.Info(LogCategory, $"Created new ACP session '{sessionId}' for conversation '{conversationId ?? "ephemeral"}'.");
+            _sessionMetadata[sessionId] = new AcpSessionMetadata(sessionId, conversationId, origin);
+            OrbitLogger.Info(LogCategory, $"Created new ACP session '{sessionId}' for conversation '{conversationId ?? "ephemeral"}' (Origin: {origin}).");
         }
 
         // Construct prompt payload: if new session and prior history exists, format structured hydration preamble
@@ -471,6 +526,12 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
         return !string.IsNullOrEmpty(conversationId) && _conversationToAcpSession.ContainsKey(conversationId);
     }
 
+    public string? GetAcpSessionId(string conversationId)
+    {
+        if (string.IsNullOrEmpty(conversationId)) return null;
+        return _conversationToAcpSession.TryGetValue(conversationId, out var sId) ? sId : null;
+    }
+
     public async Task CloseConversationSessionAsync(string conversationId, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(conversationId)) return;
@@ -527,6 +588,11 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
         return sid;
     }
 
+    public AcpSessionMetadata? GetSessionMetadata(string sessionId)
+    {
+        return _sessionMetadata.TryGetValue(sessionId, out var meta) ? meta : null;
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -537,3 +603,9 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
         _processManager.Dispose();
     }
 }
+
+/// <summary>
+/// Origin and conversation tracking metadata for ACP sessions.
+/// Guarantees strict isolation between Windows Desktop and Mobile sessions and permissions.
+/// </summary>
+public sealed record AcpSessionMetadata(string SessionId, string? ConversationId, string Origin);

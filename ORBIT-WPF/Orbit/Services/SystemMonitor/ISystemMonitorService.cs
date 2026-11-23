@@ -1,7 +1,8 @@
 namespace Orbit.Services.SystemMonitor;
 
 /// <summary>
-/// Snapshot of live system performance metrics.
+/// Detailed snapshot of live system performance metrics matching ORBIT Mobile System Monitor.
+/// Retains full backwards-compatible positional parameters for existing unit tests.
 /// </summary>
 public record SystemMetrics(
     double CpuUsagePercent,
@@ -13,7 +14,20 @@ public record SystemMetrics(
     double GpuUsagePercent,
     int BatteryPercent = -1,
     bool IsCharging = false,
-    bool IsOnBattery = false);
+    bool IsOnBattery = false,
+    string CpuName = "Processor",
+    int CpuCores = 8,
+    int CpuThreads = 16,
+    float? CpuTemperature = null,
+    double RamAvailableGb = 0.0,
+    string RamSpec = "RAM",
+    string NetworkName = "LAN Direct Link",
+    int? WifiSignalDbm = null,
+    int? WifiLatencyMs = null,
+    string GpuName = "Graphics",
+    long? GpuVramMb = null,
+    float? GpuTemperature = null,
+    long TimestampMs = 0);
 
 /// <summary>
 /// Service providing high-performance, lightweight local system metrics (CPU, RAM, Wi-Fi, GPU).

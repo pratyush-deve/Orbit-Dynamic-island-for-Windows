@@ -1,0 +1,2163 @@
+<UserControl x:Class="Orbit.UI.Panels.MobileIntegrationView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+             xmlns:panels="clr-namespace:Orbit.UI.Panels"
+             mc:Ignorable="d" 
+             d:DesignHeight="500" d:DesignWidth="760">
+
+    <UserControl.Resources>
+        <!-- Common Charcoal Card Border Style -->
+        <Style x:Key="OrbitCharcoalCard" TargetType="Border">
+            <Setter Property="Background" Value="#13161A"/>
+            <Setter Property="BorderBrush" Value="#1F242C"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="16"/>
+        </Style>
+
+        <!-- Subtle Icon Squircle -->
+        <Style x:Key="SquircleIconContainer" TargetType="Border">
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Width" Value="30"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Background" Value="#1A1E24"/>
+            <Setter Property="BorderBrush" Value="#262C36"/>
+            <Setter Property="BorderThickness" Value="1"/>
+        </Style>
+
+        <!-- Rounded Pill ProgressBar Style -->
+        <Style x:Key="RoundedProgressBar" TargetType="ProgressBar">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="3" ClipToBounds="True">
+                            <Grid x:Name="PART_Track">
+                                <Border x:Name="PART_Indicator"
+                                        Background="{TemplateBinding Foreground}"
+                                        CornerRadius="3"
+                                        HorizontalAlignment="Left"/>
+                            </Grid>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Subtle Dark Scrollbar & ScrollViewer -->
+        <Style TargetType="{x:Type ScrollBar}">
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ScrollBar}">
+                        <Track x:Name="PART_Track" IsDirectionReversed="True">
+                            <Track.Thumb>
+                                <Thumb>
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="{x:Type Thumb}">
+                                            <Border Background="#2E3542" CornerRadius="2.5" Opacity="0.6"/>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                        </Track>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SubtleDarkScrollViewer" TargetType="{x:Type ScrollViewer}">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ScrollViewer}">
+                        <Grid>
+                            <ScrollContentPresenter />
+                            <ScrollBar x:Name="PART_VerticalScrollBar"
+                                       Value="{TemplateBinding VerticalOffset}"
+                                       Maximum="{TemplateBinding ScrollableHeight}"
+                                       ViewportSize="{TemplateBinding ViewportHeight}"
+                                       Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"
+                                       HorizontalAlignment="Right"
+                                       Width="5"
+                                       Margin="0,2,2,2"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Background="Transparent" ClipToBounds="False" Margin="6,2,6,6">
+        <Grid.RowDefinitions>
+            <!-- Row 0: Device Identity Row (Top bar with Orbit Mobile Integration removed) -->
+            <RowDefinition Height="Auto"/>
+            <!-- Row 1: Main Content Area -->
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- ========================================== -->
+        <!-- ROW 0: COMPACT DEVICE IDENTITY ROW         -->
+        <!-- ========================================== -->
+        <Border Grid.Row="0"
+                Background="#13161A"
+                BorderBrush="#1F242C"
+                BorderThickness="1"
+                CornerRadius="14"
+                Padding="10,6"
+                Margin="0,0,0,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <!-- Left: Back Navigation & Identity -->
+                    <ColumnDefinition Width="*"/>
+                    <!-- Right: Disconnect & Overflow Actions -->
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- State A Identity (Unpaired) -->
+                <StackPanel x:Name="HeaderStateA" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Visible">
+                    <!-- Subtle Back Button -->
+                    <Button x:Name="BtnBackUnpaired"
+                            Width="26"
+                            Height="26"
+                            VerticalAlignment="Center"
+                            Cursor="Hand"
+                            Click="OnBackClicked"
+                            ToolTip="Return to Orbit"
+                            Margin="0,0,8,0">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Bdr" Background="#181B21" BorderBrush="#262C36" BorderThickness="1" CornerRadius="8">
+                                    <Path Data="M14,6 L8,12 L14,18" Stroke="#94A3B8" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Bdr" Property="Background" Value="#222832"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+
+                    <Ellipse Width="8" Height="8" Fill="#F59E0B" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="Pair a New Device"
+                               FontFamily="Segoe UI Variable Display, Segoe UI"
+                               FontSize="13"
+                               FontWeight="Bold"
+                               Foreground="#FFFFFF"
+                               VerticalAlignment="Center"/>
+                    <TextBlock Text="Scan the QR code below using ORBIT Mobile to link your phone"
+                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                               FontSize="11"
+                               Foreground="#94A3B8"
+                               Margin="12,0,0,0"
+                               VerticalAlignment="Center"/>
+                </StackPanel>
+
+                <!-- State B Identity (Connected / Paired Device Dashboard) -->
+                <StackPanel x:Name="HeaderStateB" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+                    <!-- Subtle Back Button -->
+                    <Button x:Name="BtnBack"
+                            Width="26"
+                            Height="26"
+                            VerticalAlignment="Center"
+                            Cursor="Hand"
+                            Click="OnBackClicked"
+                            ToolTip="Return to Orbit"
+                            Margin="0,0,8,0">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Bdr" Background="#181B21" BorderBrush="#262C36" BorderThickness="1" CornerRadius="8">
+                                    <Path Data="M14,6 L8,12 L14,18" Stroke="#94A3B8" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Bdr" Property="Background" Value="#222832"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+
+                    <!-- Dynamic Connection Status Indicator -->
+                    <Ellipse x:Name="DotHeaderStatus" Width="8" Height="8" Fill="#22C55E" Margin="0,0,8,0" VerticalAlignment="Center">
+                        <Ellipse.Effect>
+                            <DropShadowEffect x:Name="GlowHeaderStatus" Color="#22C55E" BlurRadius="8" ShadowDepth="0" Opacity="0.8"/>
+                        </Ellipse.Effect>
+                    </Ellipse>
+
+                    <!-- Device Name -->
+                    <TextBlock x:Name="TxtHeaderDeviceName"
+                               Text="OPPO CPH2519"
+                               FontFamily="Segoe UI Variable Display, Segoe UI"
+                               FontSize="13.5"
+                               FontWeight="Bold"
+                               Foreground="#FFFFFF"
+                               VerticalAlignment="Center"/>
+
+                    <!-- Status Badge (Connected / Offline / Reconnecting) -->
+                    <Border x:Name="BdrHeaderStatusBadge"
+                            Background="#181B21"
+                            BorderBrush="#262C36"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="6,1"
+                            Margin="8,0,0,0"
+                            VerticalAlignment="Center">
+                        <TextBlock x:Name="TxtHeaderStatusBadge"
+                                   Text="Connected"
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                   FontSize="10"
+                                   FontWeight="SemiBold"
+                                   Foreground="#22C55E"/>
+                    </Border>
+
+                    <!-- Android Version -->
+                    <TextBlock x:Name="TxtHeaderAndroidVersion"
+                               Text="Android 16"
+                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                               FontSize="11.5"
+                               Foreground="#94A3B8"
+                               Margin="10,0,0,0"
+                               VerticalAlignment="Center"/>
+
+                    <!-- Divider -->
+                    <TextBlock Text="|"
+                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                               FontSize="11.5"
+                               Foreground="#2D333D"
+                               Margin="8,0,8,0"
+                               VerticalAlignment="Center"/>
+
+                    <!-- ORBIT Mobile Version -->
+                    <TextBlock x:Name="TxtHeaderAppVersion"
+                               Text="ORBIT Mobile v1.0"
+                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                               FontSize="11.5"
+                               Foreground="#94A3B8"
+                               VerticalAlignment="Center"/>
+
+                    <!-- Last Seen / Timestamp -->
+                    <TextBlock x:Name="TxtHeaderLastSeen"
+                               Text="Live"
+                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                               FontSize="10.5"
+                               Foreground="#64748B"
+                               Margin="10,0,0,0"
+                               VerticalAlignment="Center"/>
+
+                    <!-- Backward compatibility container -->
+                    <TextBlock x:Name="TxtHeaderDeviceSubtitle" Visibility="Collapsed"/>
+                </StackPanel>
+
+                <!-- Right Actions: Disconnect / Reconnect & Overflow Menu -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- Disconnect / Reconnect Button -->
+                    <Button x:Name="BtnDisconnectPhone"
+                            Height="28"
+                            Padding="12,0"
+                            Cursor="Hand"
+                            Visibility="Collapsed"
+                            Click="OnDisconnectPhoneClicked"
+                            ToolTip="Connection action">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="DiscBorder"
+                                        Background="#181B21"
+                                        BorderBrush="#2A303A"
+                                        BorderThickness="1"
+                                        CornerRadius="14">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0">
+                                        <Viewbox Width="12" Height="12" Margin="0,0,6,0" VerticalAlignment="Center">
+                                            <Canvas Width="24" Height="24">
+                                                <Path x:Name="IconDisconnectPath"
+                                                      Data="M17,7 H20 C21.66,7 23,8.34 23,10 C23,11.66 21.66,13 20,13 H17 M7,17 H4 C2.34,17 1,15.66 1,14 C1,12.34 2.34,11 4,11 H7 M8,12 H16"
+                                                      Stroke="#F87171"
+                                                      StrokeThickness="2"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                        <TextBlock x:Name="TxtDisconnectButton"
+                                                   Text="Disconnect"
+                                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#FFFFFF"
+                                                   VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="DiscBorder" Property="Background" Value="#2D1518"/>
+                                        <Setter TargetName="DiscBorder" Property="BorderBrush" Value="#7F1D1D"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+
+                    <!-- Overflow Menu Button -->
+                    <Button x:Name="BtnOverflowMenu"
+                            Width="28"
+                            Height="28"
+                            Margin="6,0,0,0"
+                            Cursor="Hand"
+                            Click="OnOverflowMenuClicked"
+                            ToolTip="Options">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="OverBorder"
+                                        Background="#181B21"
+                                        BorderBrush="#2A303A"
+                                        BorderThickness="1"
+                                        CornerRadius="14">
+                                    <TextBlock Text="⋮"
+                                               FontFamily="Segoe UI Variable Display, Segoe UI"
+                                               FontSize="15"
+                                               FontWeight="Bold"
+                                               Foreground="#FFFFFF"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               Margin="0,-2,0,0"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="OverBorder" Property="Background" Value="#222832"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ========================================== -->
+        <!-- ROW 1: MAIN CONTENT AREA                   -->
+        <!-- ========================================== -->
+
+        <!-- STATE A: UNPAIRED VIEW (QR + PAIRED LIST)  -->
+        <Grid x:Name="UnpairedLayoutGrid" Grid.Row="1" Visibility="Visible">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="470"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- LEFT CARD: PAIR A NEW DEVICE -->
+            <Border Grid.Column="0" Style="{StaticResource OrbitCharcoalCard}" Margin="0,0,6,0" Padding="14,10">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Header -->
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+                        <Border Style="{StaticResource SquircleIconContainer}" Margin="0,0,8,0">
+                            <Viewbox Width="14" Height="14">
+                                <Canvas Width="24" Height="24">
+                                    <Path Data="M3,11 L11,11 L11,3 L3,3 L3,11 Z M5,5 L9,5 L9,9 L5,9 L5,5 Z M3,21 L11,21 L11,13 L3,13 L3,21 Z M5,15 L9,15 L9,19 L5,19 L5,15 Z M13,3 L21,3 L21,11 L13,11 L13,3 Z M15,5 L19,5 L19,9 L15,9 L15,5 Z M13,13 L15,13 L15,15 L13,15 L13,13 Z M19,13 L21,13 L21,15 L19,15 L19,13 Z M17,15 L19,15 L19,17 L17,17 L17,15 Z M15,17 L17,17 L17,19 L15,19 L15,17 Z M13,19 L15,19 L15,21 L13,21 L13,19 Z M17,19 L19,19 L19,21 L17,21 L17,19 Z M19,17 L21,17 L21,19 L19,19 L19,17 Z M15,13 L17,13 L17,15 L15,15 L15,13 Z" Fill="#22C55E"/>
+                                </Canvas>
+                            </Viewbox>
+                        </Border>
+                        <StackPanel Orientation="Vertical" VerticalAlignment="Center">
+                            <TextBlock Text="Pair a New Device"
+                                       FontFamily="Segoe UI Variable Display, Segoe UI"
+                                       FontSize="12.5"
+                                       FontWeight="Bold"
+                                       Foreground="#FFFFFF"/>
+                            <TextBlock Text="Scan this QR code with ORBIT Mobile to link your phone."
+                                       FontFamily="Segoe UI Variable Text, Segoe UI"
+                                       FontSize="9.5"
+                                       Foreground="#94A3B8"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Body -->
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Square 280 DIP QR Container -->
+                        <Border Grid.Column="0"
+                                Width="280" Height="280"
+                                Background="#FFFFFF"
+                                CornerRadius="16"
+                                Padding="10"
+                                VerticalAlignment="Center"
+                                HorizontalAlignment="Left">
+                            <Grid>
+                                <Image x:Name="ImgQrCode"
+                                       Stretch="Uniform"
+                                       RenderOptions.BitmapScalingMode="NearestNeighbor"
+                                       RenderOptions.EdgeMode="Aliased"/>
+
+                                <!-- QR Expired Overlay -->
+                                <Border x:Name="OverlayQrExpired"
+                                        Background="#E60F1115"
+                                        CornerRadius="14"
+                                        Visibility="Collapsed">
+                                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                        <TextBlock Text="QR Expired"
+                                                   FontFamily="Segoe UI Variable Display, Segoe UI"
+                                                   FontSize="13"
+                                                   FontWeight="Bold"
+                                                   Foreground="#F87171"
+                                                   HorizontalAlignment="Center"/>
+                                        <Button Height="28"
+                                                Margin="0,8,0,0"
+                                                Padding="14,0"
+                                                Cursor="Hand"
+                                                Click="OnRegenerateQrClicked">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Background="#22C55E" CornerRadius="14" Padding="12,4">
+                                                        <TextBlock Text="Regenerate" FontSize="10" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <!-- Right Info & Countdown Column -->
+                        <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                            <!-- Bullet 1: LAN -->
+                            <StackPanel Margin="0,0,0,10">
+                                <TextBlock Text="Same Wi-Fi network"
+                                           FontFamily="Segoe UI Variable Text, Segoe UI"
+                                           FontSize="10.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="#FFFFFF"/>
+                                <TextBlock Text="Both devices must be connected to the same Wi-Fi network."
+                                           FontFamily="Segoe UI Variable Text, Segoe UI"
+                                           FontSize="9"
+                                           Foreground="#94A3B8"/>
+                            </StackPanel>
+
+                            <!-- Bullet 2: Encryption -->
+                            <StackPanel Margin="0,0,0,10">
+                                <TextBlock Text="Encrypted pairing"
+                                           FontFamily="Segoe UI Variable Text, Segoe UI"
+                                           FontSize="10.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="#FFFFFF"/>
+                                <TextBlock Text="Authenticated session with SHA-256 fingerprint validation."
+                                           FontFamily="Segoe UI Variable Text, Segoe UI"
+                                           FontSize="9"
+                                           Foreground="#94A3B8"/>
+                            </StackPanel>
+
+                            <!-- Bullet 3: Timer -->
+                            <StackPanel Margin="0,0,0,10">
+                                <TextBlock x:Name="TxtExpirationCountdown"
+                                           Text="Expires in 02:00"
+                                           FontFamily="Segoe UI Variable Text, Segoe UI"
+                                           FontSize="10"
+                                           FontWeight="SemiBold"
+                                           Foreground="#FFFFFF"/>
+                                <ProgressBar x:Name="PbExpiration"
+                                             Height="4"
+                                             Margin="0,4,0,0"
+                                             Value="100"
+                                             Maximum="100"
+                                             Background="#1E232B"
+                                             Foreground="#22C55E"
+                                             BorderThickness="0"/>
+                            </StackPanel>
+
+                            <!-- Actions -->
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                <Button Height="26"
+                                        Padding="10,0"
+                                        Cursor="Hand"
+                                        Click="OnRegenerateQrClicked">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border Background="#181B21" BorderBrush="#262C36" BorderThickness="1" CornerRadius="12" Padding="10,3">
+                                                <TextBlock Text="Refresh QR" FontSize="9.5" FontWeight="SemiBold" Foreground="#FFFFFF"/>
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                                <Button Height="26"
+                                        Margin="8,0,0,0"
+                                        Padding="10,0"
+                                        Cursor="Hand"
+                                        Click="OnCancelPairingClicked">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border Background="#181B21" BorderBrush="#262C36" BorderThickness="1" CornerRadius="12" Padding="10,3">
+                                                <TextBlock Text="Cancel" FontSize="9.5" FontWeight="SemiBold" Foreground="#94A3B8"/>
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- INCOMING PAIRING REQUEST APPROVAL POPUP -->
+                    <Border x:Name="PopupPairingApproval"
+                            Grid.Row="1"
+                            Background="#F013161A"
+                            BorderBrush="#22C55E"
+                            BorderThickness="1.2"
+                            CornerRadius="16"
+                            Padding="16"
+                            Margin="4"
+                            Visibility="Collapsed">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Incoming Pairing Request"
+                                       FontFamily="Segoe UI Variable Display, Segoe UI"
+                                       FontSize="13"
+                                       FontWeight="Bold"
+                                       Foreground="#FFFFFF"/>
+                            <TextBlock x:Name="TxtIncomingDevicePrompt"
+                                       Text="A phone identified as 'OPPO CPH2519' wants to pair with ORBIT."
+                                       FontFamily="Segoe UI Variable Text, Segoe UI"
+                                       FontSize="10.5"
+                                       Foreground="#94A3B8"
+                                       TextWrapping="Wrap"
+                                       Margin="0,6,0,14"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Height="28"
+                                        Margin="0,0,8,0"
+                                        Cursor="Hand"
+                                        Click="OnRejectPairingRequestClicked">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border Background="#2D1518" BorderBrush="#7F1D1D" BorderThickness="1" CornerRadius="14" Padding="14,4">
+                                                <TextBlock Text="Reject" FontSize="10.5" FontWeight="SemiBold" Foreground="#F87171"/>
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                                <Button Height="28"
+                                        Cursor="Hand"
+                                        Click="OnApprovePairingRequestClicked">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border Background="#22C55E" CornerRadius="14" Padding="16,4">
+                                                <TextBlock Text="Approve &amp; Connect" FontSize="10.5" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- RIGHT CARD: PREVIOUSLY CONNECTED -->
+            <Border Grid.Column="1" Style="{StaticResource OrbitCharcoalCard}" Margin="6,0,0,0" Padding="14,10">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+                        <Border Style="{StaticResource SquircleIconContainer}" Margin="0,0,8,0">
+                            <Viewbox Width="14" Height="14">
+                                <Canvas Width="24" Height="24">
+                                    <Path Data="M13,3 C8.03,3 4,7.03 4,12 H1 L4.89,15.89 L4.96,16.03 L9,12 H6 C6,8.13 9.13,5 13,5 C16.87,5 20,8.13 20,12 C20,15.87 16.87,19 13,19 C11.07,19 9.32,18.21 8.06,16.94 L6.64,18.36 C8.27,19.99 10.51,21 13,21 C17.97,21 22,16.97 22,12 C22,7.03 17.97,3 13,3 Z M12,8 V13 L16.28,15.54 L17,14.33 L13.5,12.25 V8 H12 Z" Fill="#22C55E"/>
+                                </Canvas>
+                            </Viewbox>
+                        </Border>
+                        <StackPanel Orientation="Vertical" VerticalAlignment="Center">
+                            <TextBlock Text="Previously Connected"
+                                       FontFamily="Segoe UI Variable Display, Segoe UI"
+                                       FontSize="12.5"
+                                       FontWeight="Bold"
+                                       Foreground="#FFFFFF"/>
+                            <TextBlock Text="Saved paired devices"
+                                       FontFamily="Segoe UI Variable Text, Segoe UI"
+                                       FontSize="9"
+                                       Foreground="#94A3B8"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <ScrollViewer Grid.Row="1" Style="{StaticResource SubtleDarkScrollViewer}" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="PairedDevicesListPanel" Orientation="Vertical"/>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- ========================================== -->
+        <!-- STATE B: PHONE CONNECTED DASHBOARD          -->
+        <!-- ========================================== -->
+        <Grid x:Name="ConnectedLayoutGrid" Grid.Row="1" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <!-- Col 0: Phone Preview Mockup Panel -->
+                <ColumnDefinition Width="164"/>
+                <!-- Col 1: Files & Battery Stacked Column -->
+                <ColumnDefinition Width="150"/>
+                <!-- Col 2: Top Telemetry & Large Clipboard Workspace -->
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- ========================================== -->
+            <!-- COL 0: PHONE PREVIEW MOCKUP PANEL          -->
+            <!-- ========================================== -->
+            <Border Grid.Column="0" Style="{StaticResource OrbitCharcoalCard}" Margin="0,0,8,0" Padding="12,10">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Realistic Phone Frame -->
+                    <Border x:Name="PhoneFrameBorder"
+                            Grid.Row="0"
+                            Width="132" Height="246"
+                            Background="#000000"
+                            BorderBrush="#2C323D"
+                            BorderThickness="2"
+                            CornerRadius="22"
+                            ClipToBounds="True"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Center">
+                        <Grid>
+                            <!-- Wallpaper: Sleek dark emerald curved wallpaper matching reference -->
+                            <Border>
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                        <GradientStop Color="#04150E" Offset="0.0"/>
+                                        <GradientStop Color="#0A2F1E" Offset="0.5"/>
+                                        <GradientStop Color="#04140D" Offset="1.0"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+
+                            <!-- Subtle green curved accent shapes -->
+                            <Path Data="M0,50 C40,20 85,90 140,55 L140,256 L0,256 Z"
+                                  Fill="#0E4B33"
+                                  Opacity="0.55"/>
+                            <Path Data="M0,110 C50,70 80,160 140,120 L140,256 L0,256 Z"
+                                  Fill="#156545"
+                                  Opacity="0.65"/>
+                            <Path Data="M0,170 C35,140 90,210 140,180 L140,256 L0,256 Z"
+                                  Fill="#1C7D57"
+                                  Opacity="0.40"/>
+
+                            <!-- Punch-Hole Camera -->
+                            <Ellipse Width="6" Height="6"
+                                     Fill="#000000"
+                                     HorizontalAlignment="Center"
+                                     VerticalAlignment="Top"
+                                     Margin="0,7,0,0"/>
+
+                            <!-- Center Phone Preview Content -->
+                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <!-- Device Name on Phone Screen -->
+                                <TextBlock x:Name="TxtPhoneScreenDeviceName"
+                                           Text="OPPO&#x0a;CPH2519"
+                                           FontFamily="Segoe UI Variable Display, Segoe UI"
+                                           FontSize="13"
+                                           FontWeight="Bold"
+                                           Foreground="#FFFFFF"
+                                           HorizontalAlignment="Center"
+                                           TextAlignment="Center"
+                                           Margin="0,0,0,6"/>
+
+                                <!-- Connected / Offline Pill Badge -->
+                                <Border x:Name="BdrPhoneScreenBadge"
+                                        Background="#0D2B1C"
+                                        BorderBrush="#166534"
+                                        BorderThickness="1"
+                                        CornerRadius="10"
+                                        Padding="8,3"
+                                        HorizontalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Ellipse x:Name="DotPhoneScreenBadge" Width="5" Height="5" Fill="#4ADE80" Margin="0,0,4,0"/>
+                                        <TextBlock x:Name="TxtPhoneScreenBadge"
+                                                   Text="Connected"
+                                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                                   FontSize="9.5"
+                                                   FontWeight="Bold"
+                                                   Foreground="#4ADE80"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Bottom: Device Info Button -->
+                    <Button x:Name="BtnDeviceInfo"
+                            Grid.Row="1"
+                            Height="26"
+                            Margin="0,8,0,0"
+                            Padding="12,0"
+                            Cursor="Hand"
+                            HorizontalAlignment="Center"
+                            Click="OnDeviceInfoClicked"
+                            ToolTip="View complete device specifications and real storage">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="InfoBorder"
+                                        Background="#181B21"
+                                        BorderBrush="#262C36"
+                                        BorderThickness="1"
+                                        CornerRadius="13">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0">
+                                        <TextBlock Text="ⓘ"
+                                                   FontFamily="Segoe UI Variable Display, Segoe UI"
+                                                   FontSize="11"
+                                                   Foreground="#94A3B8"
+                                                   Margin="0,0,5,0"
+                                                   VerticalAlignment="Center"/>
+                                        <TextBlock Text="Device Info"
+                                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                                   FontSize="10.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#FFFFFF"
+                                                   VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="InfoBorder" Property="Background" Value="#222832"/>
+                                        <Setter TargetName="InfoBorder" Property="BorderBrush" Value="#3B4454"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                </Grid>
+            </Border>
+
+            <!-- ========================================== -->
+            <!-- COL 1: FILES & BATTERY STACKED COLUMN      -->
+            <!-- ========================================== -->
+            <Grid Grid.Column="1" Margin="0,0,8,0">
+                <Grid.RowDefinitions>
+                    <!-- Top: Files Card -->
+                    <RowDefinition Height="102"/>
+                    <!-- Bottom: Battery Card -->
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- CARD 1: FILES CARD -->
+                <Border x:Name="CardFiles"
+                        Grid.Row="0"
+                        Background="#0B1526"
+                        BorderBrush="#1D4ED8"
+                        BorderThickness="1"
+                        CornerRadius="14"
+                        Margin="0,0,0,8"
+                        ClipToBounds="True"
+                        Cursor="Hand"
+                        MouseLeftButtonUp="OnFilesCardClicked"
+                        ToolTip="Send files to your laptop">
+                    <Grid>
+                        <!-- Organic Waves Decoration at Bottom-Right -->
+                        <Canvas HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="110" Height="75" IsHitTestVisible="False">
+                            <Path Data="M0,75 C30,35 65,70 110,25 L110,75 Z" Fill="#1E3A8A" Opacity="0.45"/>
+                            <Path Data="M25,75 C55,50 80,65 110,40 L110,75 Z" Fill="#2563EB" Opacity="0.35"/>
+                        </Canvas>
+
+                        <!-- Content -->
+                        <Grid Margin="10,8">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Top: Folder Icon Badge & Chevron -->
+                            <Grid Grid.Row="0">
+                                <Border Width="26" Height="26"
+                                        CornerRadius="8"
+                                        Background="#1E3A8A"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Center">
+                                    <Viewbox Width="13" Height="13">
+                                        <Canvas Width="24" Height="24">
+                                            <Path Data="M10,4 H4 C2.89,4 2.01,4.89 2.01,6 L2,18 C2,19.1 2.89,20 4,20 H20 C21.1,20 22,19.1 22,18 V8 C22,6.9 21.1,6 20,6 H12 L10,4 Z"
+                                                  Fill="#93C5FD"/>
+                                        </Canvas>
+                                    </Viewbox>
+                                </Border>
+                                <TextBlock Text="›"
+                                           FontFamily="Segoe UI Variable Display, Segoe UI"
+                                           FontSize="16"
+                                           FontWeight="Bold"
+                                           Foreground="#60A5FA"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Top"
+                                           Margin="0,-3,2,0"/>
+                            </Grid>
+
+                            <!-- Heading -->
+                            <TextBlock Grid.Row="1"
+                                       Text="Files"
+                                       FontFamily="Segoe UI Variable Display, Segoe UI"
+                                       FontSize="13.5"
+                                       FontWeight="Bold"
+                                       Foreground="#FFFFFF"
+                                       Margin="0,6,0,1"/>
+
+                            <!-- Subtitle -->
+                            <TextBlock Grid.Row="2"
+                                       Text="Send files to your laptop"
+                                       FontFamily="Segoe UI Variable Text, Segoe UI"
+                                       FontSize="9.5"
+                                       Foreground="#94A3B8"
+                                       TextWrapping="Wrap"/>
+                        </Grid>
+                    </Grid>
+                </Border>
+
+                <!-- CARD 2: BATTERY CARD -->
+                <Border x:Name="CardBattery"
+                        Grid.Row="1"
+                        Background="#081E14"
+                        BorderBrush="#16A34A"
+                        BorderThickness="1"
+                        CornerRadius="14"
+                        ClipToBounds="True">
+                    <Grid>
+                        <!-- Organic Waves Decoration at Bottom-Right -->
+                        <Canvas HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="110" Height="85" IsHitTestVisible="False">
+                            <Path Data="M0,85 C30,40 65,75 110,30 L110,85 Z" Fill="#14532D" Opacity="0.45"/>
+                            <Path Data="M25,85 C55,55 80,72 110,48 L110,85 Z" Fill="#16A34A" Opacity="0.30"/>
+                        </Canvas>
+
+                        <!-- Content -->
+                        <Grid Margin="10,8">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Header -->
+                            <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Width="22" Height="22"
+                                        CornerRadius="7"
+                                        Background="#14532D"
+                                        Margin="0,0,6,0"
+                                        VerticalAlignment="Center">
+                                    <Viewbox Width="11" Height="11">
+                                        <Canvas Width="24" Height="24">
+                                            <Path x:Name="IconBatteryPath"
+                                                  Data="M15.67,4 H14 V2 H10 V4 H8.33 C7.6,4 7,4.6 7,5.33 V20.67 C7,21.4 7.6,22 8.33,22 H15.67 C16.4,22 17,21.4 17,20.67 V5.33 C17,4.6 16.4,4 15.67,4 Z"
+                                                  Fill="#4ADE80"/>
+                                        </Canvas>
+                                    </Viewbox>
+                                </Border>
+                                <TextBlock Text="Battery"
+                                           FontFamily="Segoe UI Variable Text, Segoe UI"
+                                           FontSize="11.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="#FFFFFF"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+
+                            <!-- Big Percentage Value -->
+                            <TextBlock x:Name="TxtBatteryPercent"
+                                       Grid.Row="1"
+                                       Text="93%"
+                                       FontFamily="Segoe UI Variable Display, Segoe UI"
+                                       FontSize="28"
+                                       FontWeight="Bold"
+                                       Foreground="#FFFFFF"
+                                       Margin="0,4,0,0"/>
+
+                            <!-- Charging / State Subtitle -->
+                            <TextBlock x:Name="TxtBatteryChargingState"
+                                       Grid.Row="2"
+                                       Text="⚡ Not charging"
+                                       FontFamily="Segoe UI Variable Text, Segoe UI"
+                                       FontSize="9.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="#4ADE80"
+                                       Margin="0,0,0,6"/>
+
+                            <!-- Rounded Progress Bar -->
+                            <ProgressBar x:Name="PbBattery"
+                                         Grid.Row="3"
+                                         Style="{StaticResource RoundedProgressBar}"
+                                         Height="7"
+                                         Value="93"
+                                         Maximum="100"
+                                         Background="#143322"
+                                         Foreground="#22C55E"
+                                         Margin="0,0,0,10"/>
+
+                            <!-- Detail Rows Stacked -->
+                            <StackPanel Grid.Row="4" VerticalAlignment="Bottom" Margin="0,0,0,2">
+                                <!-- Status Row -->
+                                <Grid Margin="0,0,0,5">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Viewbox Width="10" Height="10" Margin="0,0,5,0">
+                                            <Canvas Width="24" Height="24">
+                                                <Path Data="M12,21.35 L10.55,20.03 C5.4,15.36 2,12.28 2,8.5 C2,5.42 4.42,3 7.5,3 C9.24,3 10.91,3.81 12,5.09 C13.09,3.81 14.76,3 16.5,3 C19.58,3 22,5.42 22,8.5 C22,12.28 18.6,15.36 13.45,20.04 L12,21.35 Z"
+                                                      Fill="#94A3B8"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                        <TextBlock Text="Status"
+                                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                                   FontSize="9.5"
+                                                   Foreground="#94A3B8"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="TxtBatteryStatusValue"
+                                               Text="Discharging"
+                                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                                               FontSize="9.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="#FFFFFF"
+                                               HorizontalAlignment="Right"/>
+                                </Grid>
+
+                                <!-- Health Row -->
+                                <Grid Margin="0,0,0,5">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Viewbox Width="10" Height="10" Margin="0,0,5,0">
+                                            <Canvas Width="24" Height="24">
+                                                <Path Data="M19,3 H14.82 C14.4,1.84 13.3,1 12,1 C10.7,1 9.6,1.84 9.18,3 H5 C3.9,3 3,3.9 3,5 V19 C3,20.1 3.9,21 5,21 H19 C20.1,21 21,20.1 21,19 V5 C21,3.9 20.1,3 19,3 Z M12,17 L7,12 L8.41,10.59 L12,14.17 L17.59,8.59 L19,10 L12,17 Z"
+                                                      Fill="#94A3B8"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                        <TextBlock Text="Health"
+                                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                                   FontSize="9.5"
+                                                   Foreground="#94A3B8"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="TxtBatteryHealthValue"
+                                               Text="Good"
+                                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                                               FontSize="9.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="#FFFFFF"
+                                               HorizontalAlignment="Right"/>
+                                </Grid>
+
+                                <!-- Temperature Row -->
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Viewbox Width="10" Height="10" Margin="0,0,5,0">
+                                            <Canvas Width="24" Height="24">
+                                                <Path Data="M15,13 V5 C15,3.34 13.66,2 12,2 C10.34,2 9,3.34 9,5 V13 C7.79,14.11 7,15.7 7,17.5 C7,20.54 9.46,23 12.5,23 C15.54,23 18,20.54 18,17.5 C18,15.7 17.21,14.11 16,13 Z M12,4 C12.55,4 13,4.45 13,5 V8 H11 V5 C11,4.45 11.45,4 12,4 Z"
+                                                      Fill="#94A3B8"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                        <TextBlock Text="Temperature"
+                                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                                   FontSize="9.5"
+                                                   Foreground="#94A3B8"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="TxtBatteryTempValue"
+                                               Text="32 °C"
+                                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                                               FontSize="9.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="#FFFFFF"
+                                               HorizontalAlignment="Right"/>
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- ========================================== -->
+            <!-- COL 2: TOP TELEMETRY ROW & CLIPBOARD       -->
+            <!-- ========================================== -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <!-- Upper Section: 3 Telemetry Cards (Wi-Fi, Bluetooth, Storage) -->
+                    <RowDefinition Height="102"/>
+                    <!-- Lower Section: Clipboard Workspace -->
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- TOP ROW: WI-FI, BLUETOOTH, STORAGE -->
+                <Grid Grid.Row="0" Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- CARD A: WI-FI -->
+                    <Border x:Name="CardWifi"
+                            Grid.Column="0"
+                            Background="#091A2A"
+                            BorderBrush="#0284C7"
+                            BorderThickness="1"
+                            CornerRadius="14"
+                            Margin="0,0,4,0"
+                            ClipToBounds="True">
+                        <Grid>
+                            <!-- Organic Waves Decoration at Bottom-Right -->
+                            <Canvas HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="95" Height="65" IsHitTestVisible="False">
+                                <Path Data="M0,65 C25,30 55,60 95,20 L95,65 Z" Fill="#0369A1" Opacity="0.45"/>
+                                <Path Data="M20,65 C45,40 70,55 95,35 L95,65 Z" Fill="#0284C7" Opacity="0.30"/>
+                            </Canvas>
+
+                            <!-- Content -->
+                            <Grid Margin="10,8">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- Header -->
+                                <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border Width="22" Height="22"
+                                            CornerRadius="7"
+                                            Background="#0369A1"
+                                            Margin="0,0,6,0"
+                                            VerticalAlignment="Center">
+                                        <Viewbox Width="12" Height="12">
+                                            <Canvas Width="24" Height="24">
+                                                <Path x:Name="IconWifiPath"
+                                                      Data="M12,4 C7.31,4 3.07,5.9 0,8.98 L12,21 L24,8.98 C20.93,5.9 16.69,4 12,4 Z"
+                                                      Fill="#38BDF8"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                    </Border>
+                                    <TextBlock Text="Wi-Fi"
+                                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="#94A3B8"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+
+                                <!-- SSID -->
+                                <TextBlock x:Name="TxtWifiSsid"
+                                           Grid.Row="1"
+                                           Text="tuktuk jio"
+                                           FontFamily="Segoe UI Variable Display, Segoe UI"
+                                           FontSize="13.5"
+                                           FontWeight="Bold"
+                                           Foreground="#FFFFFF"
+                                           TextTrimming="CharacterEllipsis"
+                                           Margin="0,4,0,1"/>
+
+                                <!-- Frequency & Speed -->
+                                <TextBlock x:Name="TxtWifiFrequency"
+                                           Grid.Row="2"
+                                           Text="2.4 GHz • 108 Mbps"
+                                           FontFamily="Segoe UI Variable Text, Segoe UI"
+                                           FontSize="9.5"
+                                           Foreground="#94A3B8"
+                                           TextTrimming="CharacterEllipsis"
+                                           Margin="0,0,0,3"/>
+
+                                <!-- Status -->
+                                <StackPanel Grid.Row="3" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Ellipse x:Name="DotWifi" Width="5" Height="5" Fill="#22C55E" Margin="0,0,4,0"/>
+                                    <TextBlock x:Name="TxtWifiStatus"
+                                               Text="Connected"
+                                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                                               FontSize="9.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="#22C55E"/>
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
+                    </Border>
+
+                    <!-- CARD B: BLUETOOTH -->
+                    <Border x:Name="CardBluetooth"
+                            Grid.Column="1"
+                            Background="#180C2A"
+                            BorderBrush="#7C3AED"
+                            BorderThickness="1"
+                            CornerRadius="14"
+                            Margin="2,0,2,0"
+                            ClipToBounds="True">
+                        <Grid>
+                            <!-- Organic Waves Decoration at Bottom-Right -->
+                            <Canvas HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="95" Height="65" IsHitTestVisible="False">
+                                <Path Data="M0,65 C25,30 55,60 95,20 L95,65 Z" Fill="#5B21B6" Opacity="0.45"/>
+                                <Path Data="M20,65 C45,40 70,55 95,35 L95,65 Z" Fill="#7C3AED" Opacity="0.30"/>
+                            </Canvas>
+
+                            <!-- Content -->
+                            <Grid Margin="10,8">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- Header -->
+                                <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border Width="22" Height="22"
+                                            CornerRadius="7"
+                                            Background="#5B21B6"
+                                            Margin="0,0,6,0"
+                                            VerticalAlignment="Center">
+                                        <Viewbox Width="12" Height="12">
+                                            <Canvas Width="24" Height="24">
+                                                <Path x:Name="IconBluetoothPath"
+                                                      Data="M17.71,7.71 L12,2 H11 V9.59 L6.41,5 L5,6.41 L10.59,12 L5,17.59 L6.41,19 L11,14.41 V22 H12 L17.71,16.29 L13.41,12 L17.71,7.71 Z M13,5.83 L14.88,7.71 L13,9.59 V5.83 Z M13,18.17 V14.41 L14.88,16.29 L13,18.17 Z"
+                                                      Fill="#C084FC"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                    </Border>
+                                    <TextBlock Text="Bluetooth"
+                                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="#94A3B8"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+
+                                <!-- Status -->
+                                <TextBlock x:Name="TxtBluetoothStatus"
+                                           Grid.Row="1"
+                                           Text="Disabled"
+                                           FontFamily="Segoe UI Variable Display, Segoe UI"
+                                           FontSize="15"
+                                           FontWeight="Bold"
+                                           Foreground="#FFFFFF"
+                                           Margin="0,6,0,2"/>
+
+                                <!-- Subtitle -->
+                                <TextBlock x:Name="TxtBluetoothSubtitle"
+                                           Text="Local state"
+                                           Grid.Row="2"
+                                           FontFamily="Segoe UI Variable Text, Segoe UI"
+                                           FontSize="9.5"
+                                           Foreground="#94A3B8"/>
+                            </Grid>
+                        </Grid>
+                    </Border>
+
+                    <!-- CARD C: STORAGE -->
+                    <Border x:Name="CardStorage"
+                            Grid.Column="2"
+                            Background="#271505"
+                            BorderBrush="#D97706"
+                            BorderThickness="1"
+                            CornerRadius="14"
+                            Margin="4,0,0,0"
+                            ClipToBounds="True"
+                            Cursor="Hand"
+                            MouseLeftButtonUp="OnDeviceInfoClicked"
+                            ToolTip="Click to view detailed storage information">
+                        <Grid>
+                            <!-- Organic Waves Decoration at Bottom-Right -->
+                            <Canvas HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="95" Height="65" IsHitTestVisible="False">
+                                <Path Data="M0,65 C25,30 55,60 95,20 L95,65 Z" Fill="#78350F" Opacity="0.45"/>
+                                <Path Data="M20,65 C45,40 70,55 95,35 L95,65 Z" Fill="#D97706" Opacity="0.30"/>
+                            </Canvas>
+
+                            <!-- Content -->
+                            <Grid Margin="10,8">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- Header -->
+                                <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border Width="22" Height="22"
+                                            CornerRadius="7"
+                                            Background="#78350F"
+                                            Margin="0,0,6,0"
+                                            VerticalAlignment="Center">
+                                        <Viewbox Width="12" Height="12">
+                                            <Canvas Width="24" Height="24">
+                                                <Path x:Name="IconStoragePath"
+                                                      Data="M19,2 H5 C3.9,2 3,2.9 3,4 V18 C3,19.1 3.9,20 5,20 H19 C20.1,20 21,19.1 21,18 V4 C21,2.9 20.1,2 19,2 Z M19,18 H5 V14 H19 V18 Z M19,12 H5 V4 H19 V12 Z M17,16 H15 V15 H17 V16 Z M17,8 H15 V7 H17 V8 Z"
+                                                      Fill="#FBBF24"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                    </Border>
+                                    <TextBlock Text="Storage"
+                                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="#94A3B8"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+
+                                <!-- Used / Total Value -->
+                                <TextBlock x:Name="TxtStorageValues"
+                                           Grid.Row="1"
+                                           Text="212.3 GB / 219.0"
+                                           FontFamily="Segoe UI Variable Display, Segoe UI"
+                                           FontSize="13.5"
+                                           FontWeight="Bold"
+                                           Foreground="#FFFFFF"
+                                           TextTrimming="CharacterEllipsis"
+                                           Margin="0,5,0,5"/>
+
+                                <!-- Storage Rounded Progress Bar -->
+                                <ProgressBar x:Name="PbStorage"
+                                             Grid.Row="2"
+                                             Style="{StaticResource RoundedProgressBar}"
+                                             Height="7"
+                                             Value="90"
+                                             Maximum="100"
+                                             Background="#3D220A"
+                                             Foreground="#F59E0B"
+                                             BorderThickness="0"/>
+                            </Grid>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- LOWER SECTION: CLIPBOARD WORKSPACE PANEL -->
+                <Border x:Name="CardClipboard"
+                        Grid.Row="1"
+                        Background="#1E0A1C"
+                        BorderBrush="#DB2777"
+                        BorderThickness="1"
+                        CornerRadius="14"
+                        Padding="14,10"
+                        ClipToBounds="True">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <!-- Panel Header -->
+                            <RowDefinition Height="Auto"/>
+                            <!-- Synchronized Entries List -->
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Organic Waves Decoration at Bottom-Right -->
+                        <Canvas Grid.RowSpan="2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="140" Height="90" IsHitTestVisible="False">
+                            <Path Data="M0,90 C40,40 85,80 140,25 L140,90 Z" Fill="#831843" Opacity="0.40"/>
+                            <Path Data="M30,90 C70,55 105,75 140,45 L140,90 Z" Fill="#DB2777" Opacity="0.25"/>
+                        </Canvas>
+
+                        <!-- Header -->
+                        <Grid Grid.Row="0" Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Title & Subtitle with Icon -->
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Width="28" Height="28"
+                                        CornerRadius="8"
+                                        Background="#831843"
+                                        Margin="0,0,8,0"
+                                        VerticalAlignment="Center">
+                                    <Viewbox Width="14" Height="14">
+                                        <Canvas Width="24" Height="24">
+                                            <Path Data="M19,3 H14.82 C14.4,1.84 13.3,1 12,1 C10.7,1 9.6,1.84 9.18,3 H5 C3.9,3 3,3.9 3,5 V19 C3,20.1 3.9,21 5,21 H19 C20.1,21 21,20.1 21,19 V5 C21,3.9 20.1,3 19,3 Z M12,3 C12.55,3 13,3.45 13,4 C13,4.55 12.55,5 12,5 C11.45,5 11,4.55 11,4 C11,3.45 11.45,3 12,3 Z M19,19 H5 V5 H7 V7 H17 V5 H19 V19 Z"
+                                                  Fill="#F472B6"/>
+                                        </Canvas>
+                                    </Viewbox>
+                                </Border>
+                                <StackPanel Orientation="Vertical" VerticalAlignment="Center">
+                                    <TextBlock Text="Clipboard"
+                                               FontFamily="Segoe UI Variable Display, Segoe UI"
+                                               FontSize="13.5"
+                                               FontWeight="Bold"
+                                               Foreground="#FFFFFF"/>
+                                    <TextBlock x:Name="TxtClipboardSubtitle"
+                                               Text="Synced between your phone and PC"
+                                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                                               FontSize="9.5"
+                                               Foreground="#94A3B8"/>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <!-- Right Actions: Sync Toggle, History, Clear -->
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <!-- Feedback Toast -->
+                                <TextBlock x:Name="TxtClipboardToast"
+                                           Text=""
+                                           FontFamily="Segoe UI Variable Text, Segoe UI"
+                                           FontSize="10"
+                                           FontWeight="SemiBold"
+                                           Foreground="#22C55E"
+                                           Margin="0,0,8,0"
+                                           VerticalAlignment="Center"/>
+
+                                <!-- Sync Toggle Button -->
+                                <Border x:Name="BtnSyncToggle"
+                                        Height="26"
+                                        Background="#166534"
+                                        BorderBrush="#22C55E"
+                                        BorderThickness="1"
+                                        CornerRadius="13"
+                                        Padding="6,2"
+                                        Cursor="Hand"
+                                        MouseLeftButtonUp="OnSyncToggleClicked"
+                                        ToolTip="Toggle live bidirectional clipboard synchronization">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <!-- Toggle Knob Pill -->
+                                        <Border x:Name="ToggleKnob"
+                                                Width="16" Height="16"
+                                                Background="#FFFFFF"
+                                                CornerRadius="8"
+                                                Margin="0,0,6,0"/>
+                                        <TextBlock x:Name="TxtSyncState"
+                                                   Text="Sync on"
+                                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                                   FontSize="10"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#FFFFFF"
+                                                   Margin="0,0,4,0"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- History Action Button -->
+                                <Button x:Name="BtnClipboardHistory"
+                                        Height="26"
+                                        Margin="6,0,0,0"
+                                        Padding="8,0"
+                                        Cursor="Hand"
+                                        Click="OnClipboardCardHeaderClicked"
+                                        ToolTip="View full clipboard history">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="HistBdr" Background="#270F24" BorderBrush="#4A153D" BorderThickness="1" CornerRadius="12" Padding="8,3">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Viewbox Width="11" Height="11" Margin="0,0,4,0">
+                                                        <Canvas Width="24" Height="24">
+                                                            <Path Data="M13,3 C8.03,3 4,7.03 4,12 H1 L4.89,15.89 L4.96,16.03 L9,12 H6 C6,8.13 9.13,5 13,5 C16.87,5 20,8.13 20,12 C20,15.87 16.87,19 13,19 C11.07,19 9.32,18.21 8.06,16.94 L6.64,18.36 C8.27,19.99 10.51,21 13,21 C17.97,21 22,16.97 22,12 C22,7.03 17.97,3 13,3 Z M12,8 V13 L16.28,15.54 L17,14.33 L13.5,12.25 V8 H12 Z" Fill="#FFFFFF"/>
+                                                        </Canvas>
+                                                    </Viewbox>
+                                                    <TextBlock Text="History" FontSize="10" FontWeight="SemiBold" Foreground="#FFFFFF"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="HistBdr" Property="Background" Value="#381534"/>
+                                                    <Setter TargetName="HistBdr" Property="BorderBrush" Value="#6B2058"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+
+                                <!-- Clear Action Button -->
+                                <Button x:Name="BtnClearClipboard"
+                                        Height="26"
+                                        Margin="6,0,0,0"
+                                        Padding="8,0"
+                                        Cursor="Hand"
+                                        Click="OnClearClipboardHistoryClicked"
+                                        ToolTip="Clear clipboard history">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="ClearBdr" Background="#270F24" BorderBrush="#4A153D" BorderThickness="1" CornerRadius="12" Padding="8,3">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Viewbox Width="11" Height="11" Margin="0,0,4,0">
+                                                        <Canvas Width="24" Height="24">
+                                                            <Path Data="M6,19 C6,20.1 6.9,21 8,21 H16 C17.1,21 18,20.1 18,19 V7 H6 V19 Z M19,4 H15.5 L14.5,3 H9.5 L8.5,4 H5 V6 H19 V4 Z" Fill="#FFFFFF"/>
+                                                        </Canvas>
+                                                    </Viewbox>
+                                                    <TextBlock Text="Clear" FontSize="10" FontWeight="SemiBold" Foreground="#FFFFFF"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="ClearBdr" Property="Background" Value="#381534"/>
+                                                    <Setter TargetName="ClearBdr" Property="BorderBrush" Value="#6B2058"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Clipboard Rows Container -->
+                        <ScrollViewer Grid.Row="1" Style="{StaticResource SubtleDarkScrollViewer}" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="ClipboardPreviewStack" Orientation="Vertical"/>
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
+
+                <!-- LOWER SECTION: FILE SYSTEM WORKSPACE PANEL -->
+                <Border x:Name="CardFileSystem"
+                        Grid.Row="1"
+                        Background="#08101E"
+                        BorderBrush="#2563EB"
+                        BorderThickness="1"
+                        CornerRadius="14"
+                        Padding="14,10"
+                        ClipToBounds="True"
+                        Visibility="Collapsed">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <!-- Panel Header -->
+                            <RowDefinition Height="Auto"/>
+                            <!-- Files Entries List -->
+                            <RowDefinition Height="*"/>
+                            <!-- Panel Footer -->
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Organic Waves Decoration at Bottom-Right -->
+                        <Canvas Grid.RowSpan="3" HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="140" Height="90" IsHitTestVisible="False">
+                            <Path Data="M0,90 C40,40 85,80 140,25 L140,90 Z" Fill="#1E3A8A" Opacity="0.40"/>
+                            <Path Data="M30,90 C70,55 105,75 140,45 L140,90 Z" Fill="#2563EB" Opacity="0.25"/>
+                        </Canvas>
+
+                        <!-- Header -->
+                        <Grid Grid.Row="0" Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Title & Subtitle with Icon -->
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Width="28" Height="28"
+                                        CornerRadius="8"
+                                        Background="#1E3A8A"
+                                        Margin="0,0,8,0"
+                                        VerticalAlignment="Center">
+                                    <Viewbox Width="14" Height="14">
+                                        <Canvas Width="24" Height="24">
+                                            <Path Data="M10,4 H4 C2.89,4 2.01,4.89 2.01,6 L2,18 C2,19.1 2.89,20 4,20 H20 C21.1,20 22,19.1 22,18 V8 C22,6.9 21.1,6 20,6 H12 L10,4 Z"
+                                                  Fill="#93C5FD"/>
+                                        </Canvas>
+                                    </Viewbox>
+                                </Border>
+                                <StackPanel Orientation="Vertical" VerticalAlignment="Center">
+                                    <TextBlock Text="File System"
+                                               FontFamily="Segoe UI Variable Display, Segoe UI"
+                                               FontSize="13.5"
+                                               FontWeight="Bold"
+                                               Foreground="#FFFFFF"/>
+                                    <TextBlock Text="Files transferred from your phone"
+                                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                                               FontSize="9.5"
+                                               Foreground="#94A3B8"/>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <!-- Right Actions: Clear All & Open Folder -->
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <!-- Feedback Toast -->
+                                <TextBlock x:Name="TxtFileSystemToast"
+                                           Text=""
+                                           FontFamily="Segoe UI Variable Text, Segoe UI"
+                                           FontSize="10"
+                                           FontWeight="SemiBold"
+                                           Foreground="#22C55E"
+                                           Margin="0,0,8,0"
+                                           VerticalAlignment="Center"/>
+
+                                <!-- Clear All Button -->
+                                <Button x:Name="BtnClearAllFiles"
+                                        Height="26"
+                                        Padding="8,0"
+                                        Cursor="Hand"
+                                        Click="OnClearAllFilesClicked"
+                                        ToolTip="Clear all files from temporary storage">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="ClrBdr" Background="#181B21" BorderBrush="#2A303A" BorderThickness="1" CornerRadius="12" Padding="8,3">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Viewbox Width="11" Height="11" Margin="0,0,4,0">
+                                                        <Canvas Width="24" Height="24">
+                                                            <Path Data="M6,19 C6,20.1 6.9,21 8,21 H16 C17.1,21 18,20.1 18,19 V7 H6 V19 Z M19,4 H15.5 L14.5,3 H9.5 L8.5,4 H5 V6 H19 V4 Z" Fill="#F87171"/>
+                                                        </Canvas>
+                                                    </Viewbox>
+                                                    <TextBlock Text="Clear All" FontSize="10" FontWeight="SemiBold" Foreground="#FFFFFF"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="ClrBdr" Property="Background" Value="#2D1518"/>
+                                                    <Setter TargetName="ClrBdr" Property="BorderBrush" Value="#7F1D1D"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+
+                                <!-- Open Folder Button -->
+                                <Button x:Name="BtnOpenTransfersFolder"
+                                        Height="26"
+                                        Margin="6,0,0,0"
+                                        Padding="8,0"
+                                        Cursor="Hand"
+                                        Click="OnOpenTransfersFolderClicked"
+                                        ToolTip="Open temporary receiving directory in File Explorer">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="FldBdr" Background="#181B21" BorderBrush="#2A303A" BorderThickness="1" CornerRadius="12" Padding="8,3">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Viewbox Width="11" Height="11" Margin="0,0,4,0">
+                                                        <Canvas Width="24" Height="24">
+                                                            <Path Data="M10,4 H4 C2.89,4 2.01,4.89 2.01,6 L2,18 C2,19.1 2.89,20 4,20 H20 C21.1,20 22,19.1 22,18 V8 C22,6.9 21.1,6 20,6 H12 L10,4 Z" Fill="#60A5FA"/>
+                                                        </Canvas>
+                                                    </Viewbox>
+                                                    <TextBlock Text="Open Folder" FontSize="10" FontWeight="SemiBold" Foreground="#FFFFFF"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="FldBdr" Property="Background" Value="#1E293B"/>
+                                                    <Setter TargetName="FldBdr" Property="BorderBrush" Value="#38BDF8"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Files Rows Container -->
+                        <ScrollViewer Grid.Row="1" Style="{StaticResource SubtleDarkScrollViewer}" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="FileSystemPreviewStack" Orientation="Vertical"/>
+                        </ScrollViewer>
+
+                        <!-- Footer Bar -->
+                        <Grid Grid.Row="2" Margin="0,6,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Left: File count & total size -->
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Viewbox Width="12" Height="12" Margin="0,0,5,0">
+                                    <Canvas Width="24" Height="24">
+                                        <Path Data="M12,2 C6.48,2 2,4.24 2,7 C2,9.76 6.48,12 12,12 C17.52,12 22,9.76 22,7 C22,4.24 17.52,2 12,2 Z M2,9 C2,11.76 6.48,14 12,14 C17.52,14 22,11.76 22,9 V12 C22,14.76 17.52,17 12,17 C6.48,17 2,14.76 2,12 V9 Z M2,14 C2,16.76 6.48,19 12,19 C17.52,19 22,16.76 22,14 V17 C22,19.76 17.52,22 12,22 C6.48,22 2,19.76 2,17 V14 Z" Fill="#60A5FA"/>
+                                    </Canvas>
+                                </Viewbox>
+                                <TextBlock x:Name="TxtFilesSummaryFooter"
+                                           Text="0 files • 0 B (Temporary storage)"
+                                           FontFamily="Segoe UI Variable Text, Segoe UI"
+                                           FontSize="9.5"
+                                           Foreground="#94A3B8"/>
+                            </StackPanel>
+
+                            <!-- Right: Hint -->
+                            <TextBlock Grid.Column="1"
+                                       Text="ⓘ Files are stored temporarily until you download or clear them."
+                                       FontFamily="Segoe UI Variable Text, Segoe UI"
+                                       FontSize="9"
+                                       Foreground="#64748B"
+                                       VerticalAlignment="Center"/>
+                        </Grid>
+
+                        <!-- Dedicated In-Interface Image Preview Overlay (Dynamic Layout, No Overlapping Text) -->
+                        <Border x:Name="ImagePreviewOverlay"
+                                Grid.RowSpan="3"
+                                Background="#F5070B14"
+                                BorderBrush="#3B82F6"
+                                BorderThickness="1"
+                                CornerRadius="12"
+                                Padding="10,8"
+                                Visibility="Collapsed"
+                                Panel.ZIndex="100">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <!-- Top Controls & Header Bar (Filename, Counter, Close) -->
+                                    <RowDefinition Height="Auto"/>
+                                    <!-- Image Viewport with Previous/Next Navigation Controls -->
+                                    <RowDefinition Height="*"/>
+                                    <!-- Bottom Action & Info Bar (Dimensions, Size, Download button) -->
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- Top Header -->
+                                <Grid Grid.Row="0" Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Close Button -->
+                                    <Button x:Name="BtnCloseImagePreview"
+                                            Grid.Column="0"
+                                            Width="24"
+                                            Height="24"
+                                            Margin="0,0,8,0"
+                                            Cursor="Hand"
+                                            Click="OnCloseImagePreviewClicked"
+                                            ToolTip="Close Preview">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="ClsBdr" Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="12">
+                                                    <Viewbox Width="9" Height="9">
+                                                        <Canvas Width="24" Height="24">
+                                                            <Path Data="M19,6.41 L17.59,5 L12,10.59 L6.41,5 L5,6.41 L10.59,12 L5,17.59 L6.41,19 L12,13.41 L17.59,19 L19,17.59 L13.41,12 Z" Fill="#CBD5E1"/>
+                                                        </Canvas>
+                                                    </Viewbox>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ClsBdr" Property="Background" Value="#334155"/>
+                                                        <Setter TargetName="ClsBdr" Property="BorderBrush" Value="#64748B"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+
+                                    <!-- Filename with ellipsis -->
+                                    <TextBlock x:Name="TxtPreviewFileName"
+                                               Grid.Column="1"
+                                               Text="Image_Preview.jpg"
+                                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="#FFFFFF"
+                                               VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis"/>
+
+                                    <!-- Counter -->
+                                    <Border Grid.Column="2"
+                                            Background="#1E293B"
+                                            BorderBrush="#334155"
+                                            BorderThickness="1"
+                                            CornerRadius="9"
+                                            Padding="6,1"
+                                            Margin="6,0,0,0"
+                                            VerticalAlignment="Center">
+                                        <TextBlock x:Name="TxtPreviewCounter"
+                                                   Text="1 / 1"
+                                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                                   FontSize="9"
+                                                   FontWeight="Medium"
+                                                   Foreground="#94A3B8"/>
+                                    </Border>
+                                </Grid>
+
+                                <!-- Center Viewport -->
+                                <Grid Grid.Row="1" Margin="0,2,0,6">
+                                    <Border Background="#090D14" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+                                        <Grid>
+                                            <Image x:Name="ImgPreviewViewport"
+                                                   Stretch="Uniform"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"
+                                                   RenderOptions.BitmapScalingMode="HighQuality"/>
+                                            <TextBlock x:Name="TxtPreviewStatus"
+                                                       Text=""
+                                                       FontFamily="Segoe UI Variable Text, Segoe UI"
+                                                       FontSize="11"
+                                                       Foreground="#EF4444"
+                                                       HorizontalAlignment="Center"
+                                                       VerticalAlignment="Center"
+                                                       Visibility="Collapsed"/>
+                                        </Grid>
+                                    </Border>
+
+                                    <!-- Previous Button (<) -->
+                                    <Button x:Name="BtnPreviewPrevious"
+                                            Width="28"
+                                            Height="28"
+                                            HorizontalAlignment="Left"
+                                            VerticalAlignment="Center"
+                                            Margin="6,0,0,0"
+                                            Cursor="Hand"
+                                            Click="OnPreviewPreviousClicked"
+                                            ToolTip="Previous Image">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="NavBdr" Background="#CC0F172A" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="14">
+                                                    <Viewbox Width="11" Height="11">
+                                                        <Canvas Width="24" Height="24">
+                                                            <Path Data="M15.41,7.41 L14,6 L8,12 L14,18 L15.41,16.59 L10.83,12 Z" Fill="#FFFFFF"/>
+                                                        </Canvas>
+                                                    </Viewbox>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="NavBdr" Property="Background" Value="#E61E293B"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsEnabled" Value="False">
+                                                        <Setter TargetName="NavBdr" Property="Opacity" Value="0.25"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+
+                                    <!-- Next Button (>) -->
+                                    <Button x:Name="BtnPreviewNext"
+                                            Width="28"
+                                            Height="28"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Center"
+                                            Margin="0,0,6,0"
+                                            Cursor="Hand"
+                                            Click="OnPreviewNextClicked"
+                                            ToolTip="Next Image">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="NavBdr" Background="#CC0F172A" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="14">
+                                                    <Viewbox Width="11" Height="11">
+                                                        <Canvas Width="24" Height="24">
+                                                            <Path Data="M10,6 L8.59,7.41 L13.17,12 L8.59,16.59 L10,18 L16,12 Z" Fill="#FFFFFF"/>
+                                                        </Canvas>
+                                                    </Viewbox>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="NavBdr" Property="Background" Value="#E61E293B"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsEnabled" Value="False">
+                                                        <Setter TargetName="NavBdr" Property="Opacity" Value="0.25"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                </Grid>
+
+                                <!-- Bottom Metadata & Actions Bar (Clean columns, no overlapping text) -->
+                                <Grid Grid.Row="2" Margin="0,2,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <TextBlock x:Name="TxtPreviewDimensions"
+                                               Grid.Column="0"
+                                               Text="-- × --"
+                                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                                               FontSize="9.5"
+                                               FontWeight="Medium"
+                                               Foreground="#38BDF8"
+                                               VerticalAlignment="Center"/>
+
+                                    <TextBlock Grid.Column="1"
+                                               Text="•"
+                                               FontSize="9.5"
+                                               Foreground="#64748B"
+                                               Margin="5,0,5,0"
+                                               VerticalAlignment="Center"/>
+
+                                    <TextBlock x:Name="TxtPreviewFileSize"
+                                               Grid.Column="2"
+                                               Text="-- KB"
+                                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                                               FontSize="9.5"
+                                               Foreground="#94A3B8"
+                                               VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis"/>
+
+                                    <Button x:Name="BtnPreviewDownload"
+                                            Grid.Column="3"
+                                            Height="24"
+                                            Padding="10,0"
+                                            Cursor="Hand"
+                                            Click="OnPreviewDownloadClicked"
+                                            ToolTip="Save image to disk...">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="DlBdr" Background="#1E3A8A" BorderBrush="#3B82F6" BorderThickness="1" CornerRadius="12" Padding="8,2">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Viewbox Width="10" Height="10" Margin="0,0,4,0">
+                                                            <Canvas Width="24" Height="24">
+                                                                <Path Data="M19,9 H15 V3 H9 V9 H5 L12,16 L19,9 Z M5,18 V20 H19 V18 H5 Z" Fill="#FFFFFF"/>
+                                                            </Canvas>
+                                                        </Viewbox>
+                                                        <TextBlock Text="Download" FontSize="9.5" FontWeight="SemiBold" Foreground="#FFFFFF"/>
+                                                    </StackPanel>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="DlBdr" Property="Background" Value="#2563EB"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                </Grid>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- ========================================== -->
+        <!-- MATERIAL 3 OVERFLOW MENU POPUP             -->
+        <!-- ========================================== -->
+        <Border x:Name="PopupOverflowMenu"
+                Grid.Row="0" Grid.RowSpan="2"
+                Background="#33000000"
+                Visibility="Collapsed"
+                MouseLeftButtonUp="OnCloseOverflowMenuClicked">
+            <Border Background="#181B20"
+                    BorderBrush="#2D333F"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    Padding="6"
+                    Width="200"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Margin="0,42,10,0">
+                <Border.Effect>
+                    <DropShadowEffect Color="#000000" BlurRadius="20" ShadowDepth="4" Opacity="0.5"/>
+                </Border.Effect>
+                <StackPanel Orientation="Vertical">
+                    <!-- Refresh Connection -->
+                    <Border Background="Transparent" CornerRadius="10" Padding="10,8" Cursor="Hand" MouseLeftButtonUp="OnMenuRefreshConnectionClicked">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="⟳" FontSize="12" Foreground="#22C55E" Margin="0,0,8,0" FontWeight="Bold"/>
+                            <TextBlock Text="Refresh Connection" FontSize="11" Foreground="#FFFFFF" FontWeight="SemiBold"/>
+                        </StackPanel>
+                    </Border>
+                    <!-- Device Info -->
+                    <Border Background="Transparent" CornerRadius="10" Padding="10,8" Cursor="Hand" MouseLeftButtonUp="OnMenuDeviceInfoClicked">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="ⓘ" FontSize="12" Foreground="#94A3B8" Margin="0,0,8,0"/>
+                            <TextBlock Text="Device Info" FontSize="11" Foreground="#FFFFFF"/>
+                        </StackPanel>
+                    </Border>
+                    <!-- Toggle Sync -->
+                    <Border Background="Transparent" CornerRadius="10" Padding="10,8" Cursor="Hand" MouseLeftButtonUp="OnMenuToggleSyncClicked">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="📋" FontSize="11" Margin="0,0,8,0"/>
+                            <TextBlock x:Name="TxtMenuToggleSync" Text="Pause Clipboard Sync" FontSize="11" Foreground="#FFFFFF"/>
+                        </StackPanel>
+                    </Border>
+                    <!-- Clear History -->
+                    <Border Background="Transparent" CornerRadius="10" Padding="10,8" Cursor="Hand" MouseLeftButtonUp="OnMenuClearHistoryClicked">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="🗑" FontSize="11" Margin="0,0,8,0"/>
+                            <TextBlock Text="Clear Clipboard History" FontSize="11" Foreground="#FFFFFF"/>
+                        </StackPanel>
+                    </Border>
+                    <Separator Background="#262C36" Margin="4,3"/>
+                    <!-- Forget Device -->
+                    <Border Background="Transparent" CornerRadius="10" Padding="10,8" Cursor="Hand" MouseLeftButtonUp="OnMenuForgetDeviceClicked">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="✕" FontSize="11" Foreground="#F87171" Margin="0,0,8,0" FontWeight="Bold"/>
+                            <TextBlock Text="Forget This Device" FontSize="11" Foreground="#F87171" FontWeight="SemiBold"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+        </Border>
+
+        <!-- ========================================== -->
+        <!-- MATERIAL 3 DIALOG: DEVICE INFORMATION      -->
+        <!-- ========================================== -->
+        <Border x:Name="PopupDeviceInfo"
+                Grid.Row="0" Grid.RowSpan="2"
+                Background="#99000000"
+                CornerRadius="16"
+                Padding="16"
+                Visibility="Collapsed">
+            <Border Background="#181B20"
+                    BorderBrush="#2D333F"
+                    BorderThickness="1.2"
+                    CornerRadius="24"
+                    Padding="22"
+                    Width="460"
+                    VerticalAlignment="Center"
+                    HorizontalAlignment="Center">
+                <Border.Effect>
+                    <DropShadowEffect Color="#000000" BlurRadius="28" ShadowDepth="6" Opacity="0.6"/>
+                </Border.Effect>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Header: 2 Columns so text NEVER overlaps the cross button -->
+                    <Grid Grid.Row="0" Margin="0,0,0,16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Title & Subtitle in Column 0 with safe margin -->
+                        <StackPanel Grid.Column="0" Orientation="Vertical" VerticalAlignment="Center" Margin="0,0,14,0">
+                            <TextBlock Text="Device Information"
+                                       FontFamily="Segoe UI Variable Display, Segoe UI"
+                                       FontSize="15"
+                                       FontWeight="Bold"
+                                       Foreground="#FFFFFF"/>
+                            <TextBlock Text="Android Specifications &amp; Hardware Details"
+                                       FontFamily="Segoe UI Variable Text, Segoe UI"
+                                       FontSize="11"
+                                       Foreground="#94A3B8"
+                                       Margin="0,2,0,0"/>
+                        </StackPanel>
+
+                        <!-- Material 3 style filled cross icon in RED color in Column 1 -->
+                        <Border Grid.Column="1"
+                                Width="28"
+                                Height="28"
+                                CornerRadius="14"
+                                Background="#DC2626"
+                                Cursor="Hand"
+                                VerticalAlignment="Center"
+                                MouseLeftButtonUp="OnCloseDeviceInfoClicked"
+                                ToolTip="Close">
+                            <Border.Effect>
+                                <DropShadowEffect Color="#DC2626" BlurRadius="8" ShadowDepth="0" Opacity="0.4"/>
+                            </Border.Effect>
+                            <Viewbox Width="11" Height="11" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Canvas Width="24" Height="24">
+                                    <Path Data="M6,6 L18,18 M18,6 L6,18"
+                                          Stroke="#FFFFFF"
+                                          StrokeThickness="2.6"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"/>
+                                </Canvas>
+                            </Viewbox>
+                        </Border>
+                    </Grid>
+
+                    <!-- Specifications List (NO SCROLLBAR, cleanly spaced) -->
+                    <StackPanel Grid.Row="1" Orientation="Vertical">
+                        <!-- Manufacturer -->
+                        <Grid Margin="0,3">
+                            <TextBlock Text="Manufacturer" Foreground="#94A3B8" FontSize="11"/>
+                            <TextBlock x:Name="TxtModalManufacturer" Text="OPPO" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <Separator Background="#222832" Margin="0,3"/>
+
+                        <!-- Model -->
+                        <Grid Margin="0,3">
+                            <TextBlock Text="Model" Foreground="#94A3B8" FontSize="11"/>
+                            <TextBlock x:Name="TxtModalModel" Text="CPH2519" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <Separator Background="#222832" Margin="0,3"/>
+
+                        <!-- OS Version -->
+                        <Grid Margin="0,3">
+                            <TextBlock Text="OS Version" Foreground="#94A3B8" FontSize="11"/>
+                            <TextBlock x:Name="TxtModalOsVersion" Text="Android 16" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <Separator Background="#222832" Margin="0,3"/>
+
+                        <!-- ORBIT Mobile Version -->
+                        <Grid Margin="0,3">
+                            <TextBlock Text="ORBIT Mobile Version" Foreground="#94A3B8" FontSize="11"/>
+                            <TextBlock x:Name="TxtModalAppVersion" Text="v1.0" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <Separator Background="#222832" Margin="0,3"/>
+
+                        <!-- Storage Capacity -->
+                        <Grid Margin="0,3">
+                            <TextBlock Text="Storage Capacity" Foreground="#94A3B8" FontSize="11"/>
+                            <TextBlock x:Name="TxtModalStorage" Text="Unavailable" Foreground="#22C55E" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <Separator Background="#222832" Margin="0,3"/>
+
+                        <!-- Battery & Charging -->
+                        <Grid Margin="0,3">
+                            <TextBlock Text="Battery Health &amp; Charging" Foreground="#94A3B8" FontSize="11"/>
+                            <TextBlock x:Name="TxtModalBattery" Text="84% · Not charging" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <Separator Background="#222832" Margin="0,3"/>
+
+                        <!-- Wi-Fi & Link Speed -->
+                        <Grid Margin="0,3">
+                            <TextBlock Text="Wi-Fi Connection" Foreground="#94A3B8" FontSize="11"/>
+                            <TextBlock x:Name="TxtModalWifi" Text="Wi-Fi Connected (2.4 GHz)" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <Separator Background="#222832" Margin="0,3"/>
+
+                        <!-- Bluetooth -->
+                        <Grid Margin="0,3">
+                            <TextBlock Text="Bluetooth State" Foreground="#94A3B8" FontSize="11"/>
+                            <TextBlock x:Name="TxtModalBluetooth" Text="Disabled" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <Separator Background="#222832" Margin="0,3"/>
+
+                        <!-- LAN IP Address -->
+                        <Grid Margin="0,3">
+                            <TextBlock Text="LAN IP Address" Foreground="#94A3B8" FontSize="11"/>
+                            <TextBlock x:Name="TxtModalIp" Text="127.0.0.1" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Right"/>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Border>
+
+        <!-- ========================================== -->
+        <!-- MATERIAL 3 DIALOG: UNIVERSAL CONFIRMATION  -->
+        <!-- ========================================== -->
+        <Border x:Name="PopupConfirmDialog"
+                Grid.Row="0" Grid.RowSpan="2"
+                Background="#99000000"
+                CornerRadius="16"
+                Padding="16"
+                Visibility="Collapsed">
+            <Border Background="#181B20"
+                    BorderBrush="#2D333F"
+                    BorderThickness="1.2"
+                    CornerRadius="24"
+                    Padding="24"
+                    Width="400"
+                    VerticalAlignment="Center"
+                    HorizontalAlignment="Center">
+                <Border.Effect>
+                    <DropShadowEffect Color="#000000" BlurRadius="28" ShadowDepth="6" Opacity="0.6"/>
+                </Border.Effect>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Icon & Title -->
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,12">
+                        <Border x:Name="BdrConfirmIcon" Width="36" Height="36" CornerRadius="18" Background="#2D1518" Margin="0,0,12,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="TxtConfirmIcon" Text="⚠️" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="TxtConfirmHeadline" Text="Confirm Action" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="15" FontWeight="Bold" Foreground="#FFFFFF"/>
+                            <TextBlock Text="Confirmation required" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="10.5" Foreground="#94A3B8"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Message -->
+                    <TextBlock x:Name="TxtConfirmMessage"
+                               Grid.Row="1"
+                               Text="Are you sure you want to perform this action?"
+                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                               FontSize="11.5"
+                               Foreground="#CBD5E1"
+                               TextWrapping="Wrap"
+                               LineHeight="18"
+                               Margin="0,0,0,20"/>
+
+                    <!-- Action Buttons -->
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                        <!-- Cancel Button (M3 Outlined/Text) -->
+                        <Border CornerRadius="16" Background="Transparent" Padding="14,6" Cursor="Hand" MouseLeftButtonUp="OnCancelConfirmDialogClicked" Margin="0,0,8,0">
+                            <TextBlock Text="Cancel" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="11" FontWeight="SemiBold" Foreground="#94A3B8"/>
+                        </Border>
+
+                        <!-- Confirm Button (M3 Filled Red) -->
+                        <Border x:Name="BdrConfirmAction"
+                                CornerRadius="16"
+                                Background="#DC2626"
+                                Padding="16,6"
+                                Cursor="Hand"
+                                MouseLeftButtonUp="OnExecuteConfirmActionClicked">
+                            <TextBlock x:Name="TxtConfirmButtonLabel" Text="Confirm" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="11" FontWeight="Bold" Foreground="#FFFFFF"/>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Border>
+
+        <!-- ========================================== -->
+        <!-- MATERIAL 3 DIALOG: CLIPBOARD FULL VIEW     -->
+        <!-- ========================================== -->
+        <Border x:Name="PopupClipboardDetail"
+                Grid.Row="0" Grid.RowSpan="2"
+                Background="#99000000"
+                CornerRadius="16"
+                Padding="16"
+                Visibility="Collapsed">
+            <Border Background="#181B20"
+                    BorderBrush="#2D333F"
+                    BorderThickness="1.2"
+                    CornerRadius="24"
+                    Padding="22"
+                    Width="500"
+                    MaxHeight="360"
+                    VerticalAlignment="Center"
+                    HorizontalAlignment="Center">
+                <Border.Effect>
+                    <DropShadowEffect Color="#000000" BlurRadius="28" ShadowDepth="6" Opacity="0.6"/>
+                </Border.Effect>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Header with Red Material 3 Cross Button -->
+                    <Grid Grid.Row="0" Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" Orientation="Vertical" VerticalAlignment="Center" Margin="0,0,14,0">
+                            <TextBlock Text="Clipboard Content"
+                                       FontFamily="Segoe UI Variable Display, Segoe UI"
+                                       FontSize="15"
+                                       FontWeight="Bold"
+                                       Foreground="#FFFFFF"/>
+                            <TextBlock x:Name="TxtDetailMeta"
+                                       Text="From Phone • 1 min ago"
+                                       FontFamily="Segoe UI Variable Text, Segoe UI"
+                                       FontSize="10.5"
+                                       Foreground="#94A3B8"
+                                       Margin="0,2,0,0"/>
+                        </StackPanel>
+
+                        <!-- Material 3 filled red cross button -->
+                        <Border Grid.Column="1"
+                                Width="28"
+                                Height="28"
+                                CornerRadius="14"
+                                Background="#DC2626"
+                                Cursor="Hand"
+                                VerticalAlignment="Center"
+                                MouseLeftButtonUp="OnCloseClipboardDetailClicked"
+                                ToolTip="Close">
+                            <Viewbox Width="11" Height="11" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Canvas Width="24" Height="24">
+                                    <Path Data="M6,6 L18,18 M18,6 L6,18"
+                                          Stroke="#FFFFFF"
+                                          StrokeThickness="2.6"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"/>
+                                </Canvas>
+                            </Viewbox>
+                        </Border>
+                    </Grid>
+
+                    <!-- Content in ScrollViewer -->
+                    <Border Grid.Row="1" Background="#0F1115" BorderBrush="#1F242C" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,14">
+                        <ScrollViewer Style="{StaticResource SubtleDarkScrollViewer}">
+                            <TextBox x:Name="TxtDetailContent"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     Foreground="#F8FAFC"
+                                     FontFamily="Consolas, Segoe UI Variable Text, Segoe UI"
+                                     FontSize="11.5"
+                                     TextWrapping="Wrap"
+                                     IsReadOnly="True"/>
+                        </ScrollViewer>
+                    </Border>
+
+                    <!-- Actions -->
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Border CornerRadius="16" Background="#22C55E" Padding="16,6" Cursor="Hand" MouseLeftButtonUp="OnCopyDetailClicked">
+                            <TextBlock Text="Copy to Clipboard" FontSize="11" FontWeight="Bold" Foreground="#FFFFFF"/>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Border>
+
+        <!-- Backward compatibility containers -->
+        <Border x:Name="ClipboardHistoryExpandedPanel" Visibility="Collapsed"/>
+        <StackPanel x:Name="ClipboardExpandedStack" Visibility="Collapsed"/>
+    </Grid>
+</UserControl>

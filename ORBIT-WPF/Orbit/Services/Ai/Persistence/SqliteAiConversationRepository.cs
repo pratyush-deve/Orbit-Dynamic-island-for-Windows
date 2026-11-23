@@ -122,6 +122,9 @@ public sealed class SqliteAiConversationRepository : IAiConversationRepository
                 OrbitLogger.Warn(LogCategory, $"Database schema version ({schemaVer}) is newer than application version ({CurrentSchemaVersion}).");
             }
 
+            // Always run safe forward migrations for existing databases
+            await EnsureSchemaMigrationsAsync(_writeConnection, cancellationToken).ConfigureAwait(false);
+
             lock (_stateLock)
             {
                 _isInitialized = true;
@@ -191,7 +194,8 @@ public sealed class SqliteAiConversationRepository : IAiConversationRepository
                 updated_at TEXT NOT NULL,
                 is_pinned INTEGER NOT NULL DEFAULT 0,
                 is_archived INTEGER NOT NULL DEFAULT 0,
-                is_deleted INTEGER NOT NULL DEFAULT 0
+                is_deleted INTEGER NOT NULL DEFAULT 0,
+                origin TEXT NOT NULL DEFAULT 'Desktop'
             );
 
             CREATE INDEX IF NOT EXISTS idx_conversations_active ON conversations(is_deleted, updated_at DESC);
@@ -231,6 +235,17 @@ public sealed class SqliteAiConversationRepository : IAiConversationRepository
             CREATE INDEX IF NOT EXISTS idx_tool_activities_tool_call ON tool_activities(tool_call_id);
         ";
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    private static async Task EnsureSchemaMigrationsAsync(SqliteConnection conn, CancellationToken ct)
+    {
+        try
+        {
+            using var alterCmd = conn.CreateCommand();
+            alterCmd.CommandText = "ALTER TABLE conversations ADD COLUMN origin TEXT NOT NULL DEFAULT 'Desktop';";
+            await alterCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+        catch { /* Column already exists */ }
     }
 
     private async Task HandleCorruptionRecoveryAsync(CancellationToken ct)
@@ -454,12 +469,70 @@ public sealed class SqliteAiConversationRepository : IAiConversationRepository
 
     public async Task<IReadOnlyList<AiConversationEntity>> GetActiveConversationsAsync(int limit = 50, CancellationToken cancellationToken = default)
     {
+        return await GetActiveConversationsAsync(origin: null, limit, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<AiConversationEntity>> GetActiveConversationsAsync(string? origin, int limit = 50, CancellationToken cancellationToken = default)
+    {
+        if (string.Equals(origin, "Desktop", StringComparison.OrdinalIgnoreCase))
+        {
+            return await GetDesktopConversationsAsync(limit, cancellationToken).ConfigureAwait(false);
+        }
+        if (string.Equals(origin, "Mobile", StringComparison.OrdinalIgnoreCase))
+        {
+            return await GetMobileConversationsAsync(limit, cancellationToken).ConfigureAwait(false);
+        }
+
         await using var conn = await CreateReadConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = @"
-            SELECT id, title, backend_id, workspace_path, created_at, updated_at, is_pinned, is_archived, is_deleted
+            SELECT id, title, backend_id, workspace_path, created_at, updated_at, is_pinned, is_archived, is_deleted, origin
             FROM conversations
             WHERE is_deleted = 0
+            ORDER BY is_pinned DESC, updated_at DESC
+            LIMIT @limit;
+        ";
+        cmd.Parameters.AddWithValue("@limit", limit);
+
+        var list = new List<AiConversationEntity>();
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            list.Add(ReadConversationEntity(reader));
+        }
+        return list;
+    }
+
+    public async Task<IReadOnlyList<AiConversationEntity>> GetDesktopConversationsAsync(int limit = 50, CancellationToken cancellationToken = default)
+    {
+        await using var conn = await CreateReadConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = @"
+            SELECT id, title, backend_id, workspace_path, created_at, updated_at, is_pinned, is_archived, is_deleted, origin
+            FROM conversations
+            WHERE is_deleted = 0 AND (origin = 'Desktop' OR origin IS NULL OR origin = '')
+            ORDER BY is_pinned DESC, updated_at DESC
+            LIMIT @limit;
+        ";
+        cmd.Parameters.AddWithValue("@limit", limit);
+
+        var list = new List<AiConversationEntity>();
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            list.Add(ReadConversationEntity(reader));
+        }
+        return list;
+    }
+
+    public async Task<IReadOnlyList<AiConversationEntity>> GetMobileConversationsAsync(int limit = 50, CancellationToken cancellationToken = default)
+    {
+        await using var conn = await CreateReadConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = @"
+            SELECT id, title, backend_id, workspace_path, created_at, updated_at, is_pinned, is_archived, is_deleted, origin
+            FROM conversations
+            WHERE is_deleted = 0 AND origin = 'Mobile'
             ORDER BY is_pinned DESC, updated_at DESC
             LIMIT @limit;
         ";
@@ -484,7 +557,7 @@ public sealed class SqliteAiConversationRepository : IAiConversationRepository
         await using var conn = await CreateReadConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = @"
-            SELECT id, title, backend_id, workspace_path, created_at, updated_at, is_pinned, is_archived, is_deleted
+            SELECT id, title, backend_id, workspace_path, created_at, updated_at, is_pinned, is_archived, is_deleted, origin
             FROM conversations
             WHERE is_deleted = 0 AND title LIKE @pattern ESCAPE '\'
             ORDER BY is_pinned DESC, updated_at DESC
@@ -508,7 +581,7 @@ public sealed class SqliteAiConversationRepository : IAiConversationRepository
         await using var conn = await CreateReadConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = @"
-            SELECT id, title, backend_id, workspace_path, created_at, updated_at, is_pinned, is_archived, is_deleted
+            SELECT id, title, backend_id, workspace_path, created_at, updated_at, is_pinned, is_archived, is_deleted, origin
             FROM conversations
             WHERE id = @id;
         ";
@@ -528,8 +601,8 @@ public sealed class SqliteAiConversationRepository : IAiConversationRepository
         {
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = @"
-                INSERT OR IGNORE INTO conversations (id, title, backend_id, workspace_path, created_at, updated_at, is_pinned, is_archived, is_deleted)
-                VALUES (@id, @title, @backendId, @workspacePath, @createdAt, @updatedAt, @isPinned, @isArchived, @isDeleted);
+                INSERT OR IGNORE INTO conversations (id, title, backend_id, workspace_path, created_at, updated_at, is_pinned, is_archived, is_deleted, origin)
+                VALUES (@id, @title, @backendId, @workspacePath, @createdAt, @updatedAt, @isPinned, @isArchived, @isDeleted, @origin);
             ";
             cmd.Parameters.AddWithValue("@id", conversation.Id);
             cmd.Parameters.AddWithValue("@title", conversation.Title);
@@ -540,6 +613,7 @@ public sealed class SqliteAiConversationRepository : IAiConversationRepository
             cmd.Parameters.AddWithValue("@isPinned", conversation.IsPinned ? 1 : 0);
             cmd.Parameters.AddWithValue("@isArchived", conversation.IsArchived ? 1 : 0);
             cmd.Parameters.AddWithValue("@isDeleted", conversation.IsDeleted ? 1 : 0);
+            cmd.Parameters.AddWithValue("@origin", conversation.Origin ?? "Desktop");
 
             await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             return conversation;
@@ -657,7 +731,7 @@ public sealed class SqliteAiConversationRepository : IAiConversationRepository
         await using var conn = await CreateReadConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = @"
-            SELECT id, title, backend_id, workspace_path, created_at, updated_at, is_pinned, is_archived, is_deleted
+            SELECT id, title, backend_id, workspace_path, created_at, updated_at, is_pinned, is_archived, is_deleted, origin
             FROM conversations
             WHERE is_deleted = 1
             ORDER BY updated_at DESC
@@ -697,7 +771,8 @@ public sealed class SqliteAiConversationRepository : IAiConversationRepository
             UpdatedAtUtc: DateTime.Parse(reader.GetString(5), null, System.Globalization.DateTimeStyles.RoundtripKind),
             IsPinned: reader.GetInt32(6) == 1,
             IsArchived: reader.GetInt32(7) == 1,
-            IsDeleted: reader.GetInt32(8) == 1
+            IsDeleted: reader.GetInt32(8) == 1,
+            Origin: reader.FieldCount > 9 && !reader.IsDBNull(9) ? reader.GetString(9) : "Desktop"
         );
     }
 
@@ -862,27 +937,75 @@ public sealed class SqliteAiConversationRepository : IAiConversationRepository
     {
         return EnqueueWriteAsync(async conn =>
         {
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = @"
-                INSERT INTO tool_activities (id, message_id, tool_call_id, tool_name, description, status, arguments_summary, result_summary, timestamp)
-                SELECT @id, @messageId, @toolCallId, @toolName, @description, @status, @args, @result, @timestamp
-                WHERE EXISTS (
-                    SELECT 1 FROM messages m
-                    JOIN conversations c ON m.conversation_id = c.id
-                    WHERE m.id = @messageId AND c.is_deleted = 0
-                );
-            ";
-            cmd.Parameters.AddWithValue("@id", toolActivity.Id);
-            cmd.Parameters.AddWithValue("@messageId", toolActivity.MessageId);
-            cmd.Parameters.AddWithValue("@toolCallId", toolActivity.ToolCallId);
-            cmd.Parameters.AddWithValue("@toolName", toolActivity.ToolName);
-            cmd.Parameters.AddWithValue("@description", toolActivity.Description);
-            cmd.Parameters.AddWithValue("@status", toolActivity.Status);
-            cmd.Parameters.AddWithValue("@args", (object?)TruncateAndRedact(toolActivity.ArgumentsSummary, 1024) ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("@result", (object?)TruncateAndRedact(toolActivity.ResultSummary, 4096) ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("@timestamp", toolActivity.TimestampUtc.ToString("o"));
+            await using var checkCmd = conn.CreateCommand();
+            checkCmd.CommandText = "SELECT id, status FROM tool_activities WHERE message_id = @messageId AND tool_call_id = @toolCallId LIMIT 1;";
+            checkCmd.Parameters.AddWithValue("@messageId", toolActivity.MessageId);
+            checkCmd.Parameters.AddWithValue("@toolCallId", toolActivity.ToolCallId);
 
-            await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            string? existingId = null;
+            string? existingStatus = null;
+            await using (var reader = await checkCmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    existingId = reader.GetString(0);
+                    existingStatus = reader.GetString(1);
+                }
+            }
+
+            var terminalStatuses = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "completed", "failed", "cancelled" };
+            string resolvedStatus = toolActivity.Status;
+            if (!string.IsNullOrEmpty(existingStatus) && terminalStatuses.Contains(existingStatus) && !terminalStatuses.Contains(toolActivity.Status))
+            {
+                resolvedStatus = existingStatus;
+            }
+
+            if (existingId != null)
+            {
+                await using var updateCmd = conn.CreateCommand();
+                updateCmd.CommandText = @"
+                    UPDATE tool_activities SET
+                        tool_name = CASE WHEN @toolName != 'Tool' AND @toolName != '' THEN @toolName ELSE tool_name END,
+                        description = @description,
+                        status = @status,
+                        arguments_summary = COALESCE(@args, arguments_summary),
+                        result_summary = COALESCE(@result, result_summary),
+                        timestamp = @timestamp
+                    WHERE id = @id;
+                ";
+                updateCmd.Parameters.AddWithValue("@id", existingId);
+                updateCmd.Parameters.AddWithValue("@toolName", toolActivity.ToolName);
+                updateCmd.Parameters.AddWithValue("@description", toolActivity.Description);
+                updateCmd.Parameters.AddWithValue("@status", resolvedStatus);
+                updateCmd.Parameters.AddWithValue("@args", (object?)TruncateAndRedact(toolActivity.ArgumentsSummary, 1024) ?? DBNull.Value);
+                updateCmd.Parameters.AddWithValue("@result", (object?)TruncateAndRedact(toolActivity.ResultSummary, 4096) ?? DBNull.Value);
+                updateCmd.Parameters.AddWithValue("@timestamp", toolActivity.TimestampUtc.ToString("o"));
+                await updateCmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await using var insertCmd = conn.CreateCommand();
+                insertCmd.CommandText = @"
+                    INSERT INTO tool_activities (id, message_id, tool_call_id, tool_name, description, status, arguments_summary, result_summary, timestamp)
+                    SELECT @id, @messageId, @toolCallId, @toolName, @description, @status, @args, @result, @timestamp
+                    WHERE EXISTS (
+                        SELECT 1 FROM messages m
+                        JOIN conversations c ON m.conversation_id = c.id
+                        WHERE m.id = @messageId AND c.is_deleted = 0
+                    );
+                ";
+                insertCmd.Parameters.AddWithValue("@id", toolActivity.Id);
+                insertCmd.Parameters.AddWithValue("@messageId", toolActivity.MessageId);
+                insertCmd.Parameters.AddWithValue("@toolCallId", toolActivity.ToolCallId);
+                insertCmd.Parameters.AddWithValue("@toolName", toolActivity.ToolName);
+                insertCmd.Parameters.AddWithValue("@description", toolActivity.Description);
+                insertCmd.Parameters.AddWithValue("@status", resolvedStatus);
+                insertCmd.Parameters.AddWithValue("@args", (object?)TruncateAndRedact(toolActivity.ArgumentsSummary, 1024) ?? DBNull.Value);
+                insertCmd.Parameters.AddWithValue("@result", (object?)TruncateAndRedact(toolActivity.ResultSummary, 4096) ?? DBNull.Value);
+                insertCmd.Parameters.AddWithValue("@timestamp", toolActivity.TimestampUtc.ToString("o"));
+
+                await insertCmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
         }, cancellationToken);
     }
 

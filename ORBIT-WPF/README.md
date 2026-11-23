@@ -11,11 +11,11 @@
 ### ✨ Completed Capabilities & Modes
 
 1. **CTRL Mode (System Controls)**:
-   - Compact 5-card horizontal control strip with equal dimensions.
+   - Compact control strip with real-time hardware status detection.
    - **Microphone**: Live global Windows capture mute/unmute toggle.
    - **Wi-Fi**: Physical adapter enable/disable and real-time connected SSID detection.
    - **Bluetooth**: Radio toggle and connected Bluetooth device name/count reporting.
-   - **System Volume**: Master audio endpoint mute toggle.
+   - **System Volume**: Master volume slider with auto-mute at 0%, auto-unmute above 0%, and direct volume icon click for quick mute/unmute toggling.
    - **Settings**: Instant launch of native Windows Settings (`ms-settings:`).
 
 2. **DEV Mode (Developer Workspace Launcher)**:
@@ -24,16 +24,26 @@
    - One-click **ACTIVATE** button launching or foregrounding all selected development tools.
    - **Manage Apps View**: Collapsible search, invisible scrollbar with smooth mouse-wheel scrolling, independent selection toggles, and JSON persistence (`dev_workspace.json`).
 
-3. **Dynamic Responsive Layout**:
-   - Screen-adaptive downward height expansion anchored to top screen position.
-   - Smooth cubic easing transitions between Home, DEV, Manage Apps, CTRL, and AI modes.
+3. **AI Mode (Antigravity AI Agent Hub, Observer & Interactive ACP Chat)**:
+   - Non-intrusive, read-only observation of both **Antigravity** and **Antigravity IDE** agent sessions via SQLite WAL queries and transcript streaming.
+   - Full Material 3 conversational chat powered by Antigravity CLI ACP (Agent Control Protocol).
+   - Canonical SQLite conversation persistence with strict separation between Windows and Mobile namespaces (`origin` isolation).
+   - Unrestricted auto-approval engine for Mobile-originated sessions with immutable desktop session isolation.
+   - Real-time tool-call reconciliation, activity streaming, and dynamic mascot state synchronization (Working, Attention Needed, Error, Completed, Idle).
 
-4. **AI Mode (Antigravity AI Agent Hub & Observer)**:
-   - Non-intrusive, read-only observation of both **Antigravity** and **Antigravity IDE** agent sessions.
-   - SQLite WAL read-only queries with FileSystemWatcher debouncing against `~/.gemini/antigravity/conversation_summaries.db`.
-   - Streaming transcript updates (`transcript.jsonl`) extracting user prompts, file modifications, and shell commands.
-   - Interactive dual-card UI with dynamic auto-selection, expandable prompt view, modified files counter, and recent command activity list.
-   - Dynamic mascot state synchronization: Working (pulsing purple), Attention Needed (amber), Error (red), Completed (green), Idle (violet).
+4. **Mobile Companion Integration (ORBIT Windows ↔ Android LAN Server)**:
+   - High-performance built-in HTTP/WebSocket LAN server (`MobileLanServer`) on port `8765`.
+   - Secure QR-code pairing protocol with nonce and HMAC-SHA256 session token verification.
+   - Real-time mobile telemetry: battery level, charging status, health, temperature, Wi-Fi link speed, Bluetooth status, and phone storage.
+   - Bidirectional real-time clipboard synchronization (plain text, formatted URLs, and base64 image data).
+   - Low-latency remote trackpad with cursor translation, tap-to-click, two-finger scrolling, and hardware mouse button clicks via Win32 `SendInput`.
+   - Universal chunked file transfer supporting arbitrary file formats (`.xlsx`, `.xls`, `.csv`, `.docx`, `.pptx`, `.pdf`, `.zip`, `.jpg`, `.mp4`, etc.) with SHA-256 chunk integrity verification.
+   - In-interface received files panel with downsampled image thumbnails and embedded dynamic preview overlay (resolution dimensions, size, Save As dialog, and carousel navigation).
+
+5. **Dynamic Responsive Layout & Z-Order Management**:
+   - Screen-adaptive downward height expansion anchored to top screen position.
+   - Smooth cubic easing transitions between Home, DEV, Manage Apps, CTRL, AI, and Mobile modes.
+   - Native WinEvent foreground hooks preventing topmost Z-order loss on Windows 11.
 
 ---
 
@@ -41,14 +51,16 @@
 
 | Layer | Technology | Description |
 | :--- | :--- | :--- |
-| **Framework** | **.NET 10 (`net10.0-windows`)** | Built on .NET 10 runtime with C# 14 language features |
+| **Framework** | **.NET 10 (`net10.0-windows10.0.19041.0`)** | Built on .NET 10 runtime with C# 14 language features |
 | **UI Engine** | **WPF + XAML** | Hardware-accelerated vector rendering with smooth double animations |
-| **Native APIs** | **Win32 P/Invoke (`user32.dll`)** | Modular `SetWindowPos`, `MonitorFromPoint`, `GetMonitorInfo`, `RegisterHotKey`, `SetWindowLongPtr` |
+| **Native APIs** | **Win32 P/Invoke (`user32.dll`)** | Modular `SetWindowPos`, `MonitorFromPoint`, `GetMonitorInfo`, `RegisterHotKey`, `SendInput`, `SetWinEventHook` |
 | **System Tray** | **Windows Forms `NotifyIcon`** | Native notification area icon with custom dark-themed context menu |
 | **Concurrency & IPC** | **Named Mutex + Named Pipe** | Single-instance enforcement with cross-process restore signaling |
-| **Dependency Injection** | **`Microsoft.Extensions.DependencyInjection`** | Clean separation of concerns between UI, services, and native platform |
-| **Local Storage** | **`System.Text.Json`** | Persisted settings with coordinate validation in `%LOCALAPPDATA%\ORBIT` |
-| **Testing** | **xUnit** | Automated unit tests covering clamping, coordinates, settings, and state machines |
+| **Mobile LAN Server** | **`HttpListener` + Sockets** | Local network pairing, telemetry, clipboard, trackpad, and file transfer |
+| **AI Protocol** | **ACP (Agent Control Protocol)** | Process-managed stdin/stdout JSON-RPC communication with Antigravity CLI |
+| **Local Persistence** | **SQLite + `System.Text.Json`** | SQLite conversation and message store with WAL journaling |
+| **Dependency Injection** | **`Microsoft.Extensions.DependencyInjection`** | Clean separation between UI, domain services, and native platform |
+| **Testing** | **xUnit** | 56 automated unit tests covering geometry, settings, AI persistence, ACP, and Mobile LAN protocol |
 
 ---
 
@@ -63,35 +75,46 @@ ORBIT-WPF/
 │   ├── GlobalUsings.cs                 # Resolves WPF vs WinForms type collisions
 │   ├── app.manifest                    # PerMonitorV2 DPI awareness & Windows 11 compatibility
 │   ├── Core/
-│   │   ├── OrbitApplication.cs        # DI Container builder
+│   │   ├── OrbitApplication.cs        # DI Container builder & service registration
 │   │   ├── OrbitState.cs              # Companion visual & operational states
 │   │   ├── OrbitSettings.cs           # Serialized user preferences
 │   │   └── OrbitLogger.cs             # Thread-safe local file logging
 │   ├── Models/
 │   │   ├── MonitorInfo.cs             # Multi-monitor bounds, work areas, and DPI scale
-│   │   └── WindowInfo.cs              # Desktop window representation
+│   │   ├── WindowInfo.cs              # Desktop window representation
+│   │   └── MobileModels.cs            # Device, telemetry, pairing, and file transfer models
 │   ├── Services/
 │   │   ├── WindowLifecycleService.cs  # Visual state (Collapsed/Expanded) & visibility controller
 │   │   ├── SingleInstanceService.cs   # Mutex & Named Pipe IPC listener
 │   │   ├── SettingsService.cs         # JSON persistence & position validation
-│   │   └── LoggingService.cs          # DI wrapper for logging
+│   │   ├── SystemControlsService.cs   # Audio volume, mic mute, Wi-Fi, Bluetooth, settings
+│   │   ├── SystemMonitorService.cs    # CPU, RAM, GPU, and process telemetry
+│   │   ├── Ai/
+│   │   │   ├── Providers/             # AntigravityAcpBackendProvider (ACP JSON-RPC)
+│   │   │   └── Persistence/           # SQLite repository with namespace isolation
+│   │   └── Mobile/
+│   │       ├── MobileLanServer.cs     # LAN HTTP/WebSocket endpoint dispatcher
+│   │       ├── MobilePairingService.cs# QR pairing & HMAC-SHA256 session management
+│   │       ├── MobileFileTransferService.cs # Universal chunked file receiving & validation
+│   │       ├── TrackpadInputService.cs# Win32 SendInput cursor & click injection
+│   │       ├── MobileClipboardService.cs # Bidirectional clipboard synchronization
+│   │       ├── MobileAiService.cs     # Mobile ACP session bridge & auto-approval policy
+│   │       └── MobileDeviceInfoService.cs # Paired device telemetry cache
 │   ├── UI/
 │   │   ├── Mascot/
 │   │   │   ├── EyeMascot.xaml / cs    # Vector sclera, pupils, catchlights, organic blinking, saccades
 │   │   └── Panels/
 │   │       ├── ExpandedIsland.xaml/cs # Expanded card with eyes, brand label, and quick actions
+│   │       ├── AiAgentMonitorView.xaml/cs # ACP chat UI, markdown rendering, tool cards
+│   │       └── MobileIntegrationView.xaml/cs # Mobile pairing, telemetry, and file transfers with in-window preview
 │   ├── Platform/
 │   │   └── Windows/
-│   │       ├── NativeMethods.cs       # P/Invoke signatures, constants & structures
+│   │       ├── NativeMethods.cs       # P/Invoke signatures (SetWindowPos, SendInput, WinEvent)
 │   │       ├── WindowPositionService.cs# Mouse drag thresholding & work-area clamping
 │   │       ├── WindowsOverlayService.cs# WS_EX_TOOLWINDOW & HWND_TOPMOST management
 │   │       ├── MonitorService.cs      # Multi-monitor discovery & coordinate clamping
 │   │       ├── SystemTrayService.cs   # Windows taskbar NotifyIcon & context menu
 │   │       └── GlobalHotkeyService.cs # System-wide hotkey hook (Win + Ctrl + O)
-│   ├── Integrations/
-│   │   ├── Desktop/                   # IWindowManager & WindowManager stub
-│   │   ├── Browser/                   # IBrowserManager stub
-│   │   └── Agents/                    # IAgentManager stub (Google Antigravity, Codex, Claude Code)
 │   └── Resources/
 │       └── Styles/
 │           ├── Colors.xaml            # Dark charcoal, obsidian, and neon purple palette
@@ -99,7 +122,11 @@ ORBIT-WPF/
 ├── Orbit.Tests/
 │   ├── CoordinateAndClampingTests.cs  # Clamping & multi-monitor tests
 │   ├── SettingsValidationTests.cs     # Settings & invalid coordinate tests
-│   └── LifecycleStateTests.cs         # State machine & transition tests
+│   ├── LifecycleStateTests.cs         # State machine & transition tests
+│   ├── AiSqlitePersistenceTests.cs    # SQLite isolation & origin namespace tests
+│   ├── AntigravityAcpTests.cs         # ACP protocol, parsing & auto-approval tests
+│   ├── TrackpadInputTests.cs          # Win32 SendInput trackpad tests
+│   └── MobileIntegrationTests.cs      # Mobile LAN server, pairing & file transfer tests
 └── README.md
 ```
 
@@ -182,4 +209,8 @@ Logs are continuously appended in:
 Settings are persisted in:
 ```
 %LOCALAPPDATA%\ORBIT\settings.json
+```
+Transferred files from mobile:
+```
+%LOCALAPPDATA%\Orbit\Transfers\
 ```

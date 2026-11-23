@@ -616,4 +616,56 @@ public class AiSqlitePersistenceTests : IDisposable
         var retrieved = await repo.GetConversationAsync(conv.Id);
         Assert.NotNull(retrieved);
     }
+
+    [Fact]
+    public async Task ConversationOrigin_StrictIsolation_SeparatesDesktopAndMobile()
+    {
+        string dbPath = CreateTempDbPath();
+        await using var repo = new SqliteAiConversationRepository(dbPath);
+        await repo.InitializeAsync();
+
+        var desktop1 = new AiConversationEntity(
+            Id: "d1",
+            Title: "Desktop Chat 1",
+            BackendId: "antigravity-acp",
+            WorkspacePath: null,
+            CreatedAtUtc: DateTime.UtcNow,
+            UpdatedAtUtc: DateTime.UtcNow,
+            Origin: "Desktop"
+        );
+        var desktop2 = new AiConversationEntity(
+            Id: "d2",
+            Title: "Desktop Chat 2",
+            BackendId: "antigravity-acp",
+            WorkspacePath: null,
+            CreatedAtUtc: DateTime.UtcNow.AddMinutes(1),
+            UpdatedAtUtc: DateTime.UtcNow.AddMinutes(1),
+            Origin: "Desktop"
+        );
+        var mobile1 = new AiConversationEntity(
+            Id: "m1",
+            Title: "Mobile Chat 1",
+            BackendId: "antigravity-acp",
+            WorkspacePath: null,
+            CreatedAtUtc: DateTime.UtcNow.AddMinutes(2),
+            UpdatedAtUtc: DateTime.UtcNow.AddMinutes(2),
+            Origin: "Mobile"
+        );
+
+        await repo.CreateConversationAsync(desktop1);
+        await repo.CreateConversationAsync(desktop2);
+        await repo.CreateConversationAsync(mobile1);
+
+        var desktopList = await repo.GetDesktopConversationsAsync();
+        var mobileList = await repo.GetMobileConversationsAsync();
+
+        Assert.Equal(2, desktopList.Count);
+        Assert.DoesNotContain(desktopList, c => c.Id == "m1");
+        Assert.Contains(desktopList, c => c.Id == "d1");
+        Assert.Contains(desktopList, c => c.Id == "d2");
+
+        Assert.Single(mobileList);
+        Assert.Equal("m1", mobileList[0].Id);
+        Assert.Equal("Mobile", mobileList[0].Origin);
+    }
 }
