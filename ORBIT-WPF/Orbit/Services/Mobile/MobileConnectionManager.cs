@@ -203,6 +203,14 @@ public sealed class MobileConnectionManager : IMobileConnectionManager
         OrbitLogger.Info(LogCategory, $"Attempting connection to {device.DeviceName} ({device.IpAddress}:{device.ReceiverPort})...");
 
         bool reachable = await PingDeviceAsync(device, HeartbeatTimeout);
+
+        // The device may have been forgotten while the ping was in flight: never resurrect it.
+        if (!IsStillPaired(deviceId))
+        {
+            OrbitLogger.Info(LogCategory, $"Connect to {deviceId} abandoned: device was forgotten while connecting.");
+            return;
+        }
+
         if (reachable)
         {
             SetConnectedDevice(device);
@@ -282,6 +290,14 @@ public sealed class MobileConnectionManager : IMobileConnectionManager
             await Task.Delay(400);
         }
 
+        // The device may have been forgotten while pings were in flight: never resurrect it
+        // (SetConnectedDevice would otherwise re-add it to the repository).
+        if (!IsStillPaired(deviceId))
+        {
+            OrbitLogger.Info(LogCategory, $"Reconnection to {deviceId} abandoned: device was forgotten while reconnecting.");
+            return;
+        }
+
         if (success)
         {
             OrbitLogger.Info(LogCategory, $"Successful reconnection confirmed with {device.DeviceName}.");
@@ -315,24 +331,40 @@ public sealed class MobileConnectionManager : IMobileConnectionManager
         }
     }
 
+    private bool IsStillPaired(string deviceId)
+    {
+        return _deviceRepository.GetDevice(deviceId) != null;
+    }
+
     public void ForgetDevice(string deviceId)
     {
         OrbitLogger.Info(LogCategory, $"Revoking and forgetting paired device: {deviceId}");
-        _deviceRepository.RemoveDevice(deviceId);
 
-        MobileDevice? oldDev;
+        // Remove the persisted record first so any in-flight connect/reconnect/heartbeat
+        // detects the removal (IsStillPaired) and cannot re-attach or re-save the device.
+        _deviceRepository.RemoveDevice(deviceId);
+        MobileLanServer.ForgetDeviceAuthTokens(deviceId);
+
+        bool wasActive = false;
         lock (_stateLock)
         {
-            oldDev = _activeDevice;
             if (_activeDevice != null && string.Equals(_activeDevice.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase))
             {
+                wasActive = true;
                 _activeDevice = null;
                 InvalidateActiveSessionInternal();
                 _connectionState = MobileConnectionState.Disconnected;
+                _missedHeartbeats = 0;
             }
         }
 
-        _deviceInfoService.InvalidateTelemetry();
+        if (!wasActive)
+        {
+            // Forgetting a device that is not the active one must not disturb the live connection.
+            return;
+        }
+
+        _deviceInfoService.ResetTelemetry();
         RaiseConnectionStateChanged(MobileConnectionState.Disconnected, null);
     }
 
@@ -463,6 +495,7 @@ public sealed class MobileConnectionManager : IMobileConnectionManager
                     {
                         OrbitLogger.Info(LogCategory, $"Inactivity threshold reached ({elapsedSinceComm.TotalSeconds:F1}s). Sending active heartbeat ping to {device.DeviceName} ({device.IpAddress}:{device.ReceiverPort})...");
                         bool alive = await PingDeviceAsync(device, HeartbeatTimeout);
+                        if (!IsStillPaired(device.DeviceId)) continue;
 
                         if (alive)
                         {
@@ -529,7 +562,7 @@ public sealed class MobileConnectionManager : IMobileConnectionManager
                     if (probeCounter % 3 == 0)
                     {
                         bool reachable = await PingDeviceAsync(device, HeartbeatTimeout);
-                        if (reachable)
+                        if (reachable && IsStillPaired(device.DeviceId))
                         {
                             OrbitLogger.Info(LogCategory, $"Paired device {device.DeviceName} responded on LAN ({device.IpAddress}:{device.ReceiverPort}). Auto-reconnecting without QR scan.");
                             SetConnectedDevice(device);

@@ -33,6 +33,7 @@ public sealed class MobileDeviceViewModel : INotifyPropertyChanged
     private string _copyFeedbackMessage = string.Empty;
     private bool _isShowingPairNewDeviceView;
     private bool _isFileSystemActive;
+    private bool _isForgettingDevice;
 
     private readonly object _pairedDevicesLock = new();
     private readonly object _clipboardItemsLock = new();
@@ -384,18 +385,29 @@ public sealed class MobileDeviceViewModel : INotifyPropertyChanged
 
     public void ForgetDevice(string deviceId)
     {
-        _connectionManager.ForgetDevice(deviceId);
-        if (_activeDevice != null && string.Equals(_activeDevice.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase))
+        bool wasActive =
+            (_activeDevice != null && string.Equals(_activeDevice.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase)) ||
+            (_connectionManager.ActiveDevice != null && string.Equals(_connectionManager.ActiveDevice.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase));
+
+        _isForgettingDevice = true;
+        try
         {
-            var remaining = _deviceRepository.GetPairedDevices().FirstOrDefault();
-            ActiveDevice = remaining;
-            if (remaining == null)
-            {
-                IsShowingPairNewDeviceView = true;
-                _ = StartPairingAsync();
-            }
+            _connectionManager.ForgetDevice(deviceId);
         }
+        finally
+        {
+            _isForgettingDevice = false;
+        }
+
         RefreshPairedDevicesList();
+
+        if (wasActive)
+        {
+            // The forgotten device is gone from every store: drop it from the UI and show the QR pairing screen.
+            ActiveDevice = _connectionManager.ActiveDevice;
+            IsShowingPairNewDeviceView = true;
+            _ = StartPairingAsync();
+        }
     }
 
     public async Task DisconnectAsync()
@@ -477,10 +489,15 @@ public sealed class MobileDeviceViewModel : INotifyPropertyChanged
             {
                 ActiveDevice = _connectionManager.ActiveDevice;
             }
+            else
+            {
+                // No active device remains in the connection manager (forgotten): clear stale UI state.
+                ActiveDevice = null;
+            }
 
             RefreshPairedDevicesList();
 
-            if (ActiveDevice == null)
+            if (ActiveDevice == null && !_isForgettingDevice)
             {
                 IsShowingPairNewDeviceView = true;
                 _ = StartPairingAsync();

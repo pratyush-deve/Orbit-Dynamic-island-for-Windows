@@ -93,20 +93,6 @@ public sealed class StartupRegistrationService : IStartupRegistrationService
         {
             return Path.GetFullPath(orbit2RootRelease);
         }
-
-        // 4. Fallback to Orbit publish directories if running from legacy Orbit directory
-        string orbitWpfRelease = @"C:\Users\KIIT\OneDrive\Desktop\Orbit\ORBIT-WPF\publish\Orbit.exe";
-        if (File.Exists(orbitWpfRelease))
-        {
-            return Path.GetFullPath(orbitWpfRelease);
-        }
-
-        string orbitRootRelease = @"C:\Users\KIIT\OneDrive\Desktop\Orbit\publish\Orbit.exe";
-        if (File.Exists(orbitRootRelease))
-        {
-            return Path.GetFullPath(orbitRootRelease);
-        }
-
         // 5. Fallback to local build output directories (Release or Debug)
         string orbit2BuildRelease = @"C:\Users\KIIT\OneDrive\Desktop\Orbit 2\ORBIT-WPF\Orbit\bin\Release\net10.0-windows10.0.19041.0\win-x64\Orbit.exe";
         if (File.Exists(orbit2BuildRelease))

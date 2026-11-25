@@ -11,6 +11,11 @@ public interface IMobileDeviceInfoService
     event Action<MobileTelemetry>? TelemetryUpdated;
     void UpdateTelemetry(MobileTelemetry telemetry);
     void InvalidateTelemetry();
+
+    /// <summary>
+    /// Discards all cached telemetry (including historical values) when a device is forgotten.
+    /// </summary>
+    void ResetTelemetry();
 }
 
 public sealed class MobileDeviceInfoService : IMobileDeviceInfoService
@@ -69,6 +74,29 @@ public sealed class MobileDeviceInfoService : IMobileDeviceInfoService
             telemetry.UpdatedAt = DateTime.UtcNow;
             _currentTelemetry = telemetry;
             OrbitLogger.Info(LogCategory, $"Fresh telemetry recorded: Batt={telemetry.BatteryPercent}%, Wi-Fi={(telemetry.WifiConnected ? (telemetry.WifiSsid ?? "Connected") : "Disconnected")}, BT={telemetry.BluetoothStatusText}");
+        }
+
+        TelemetryUpdated?.Invoke(_currentTelemetry);
+    }
+
+    public void ResetTelemetry()
+    {
+        lock (_lock)
+        {
+            _currentTelemetry = new MobileTelemetry
+            {
+                BatteryPercent = 0,
+                IsCharging = false,
+                BatteryStatusText = "Unavailable",
+                WifiConnected = false,
+                BluetoothEnabled = false,
+                BluetoothConnected = false,
+                BluetoothStatusText = "Unavailable",
+                UpdatedAt = DateTime.UtcNow,
+                IsStale = true,
+                LastReportedAt = null
+            };
+            OrbitLogger.Info(LogCategory, "Cached mobile telemetry fully reset (device forgotten).");
         }
 
         TelemetryUpdated?.Invoke(_currentTelemetry);

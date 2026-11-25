@@ -43,6 +43,18 @@ public sealed class MobileLanServer : IMobileLanServer
     // Active auth tokens for paired devices: Token -> DeviceId
     private static readonly ConcurrentDictionary<string, string> _authTokens = new();
 
+    /// <summary>Remove any process-local authorization entries owned by a forgotten device.</summary>
+    internal static void ForgetDeviceAuthTokens(string deviceId)
+    {
+        foreach (var (token, ownerDeviceId) in _authTokens)
+        {
+            if (string.Equals(ownerDeviceId, deviceId, StringComparison.OrdinalIgnoreCase))
+            {
+                _authTokens.TryRemove(token, out _);
+            }
+        }
+    }
+
     // Active Server-Sent Events (SSE) subscribers for instantaneous live controls synchronization
     private static readonly ConcurrentDictionary<StreamWriter, byte> _sseSubscribers = new();
 
