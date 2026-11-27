@@ -26,6 +26,7 @@ public enum MobileConnectionState
     LanReachable,
     Connecting,
     Connected,
+    ConnectedRemote,
     Reconnecting,
     TemporarilyUnavailable,
     Disconnected,
@@ -116,6 +117,9 @@ public sealed class MobileDevice
     public string? IpAddress { get; set; }
     public int ReceiverPort { get; set; } = 8768;
     public string? AuthToken { get; set; }
+    public string? RemoteLinkId { get; set; }
+    public string? RemoteFirebaseUid { get; set; }
+    public string? RemoteSharedSecret { get; set; }
 
     public string FriendlySubtitle => $"{OsVersion} \u2022 {AppVersion}";
 }

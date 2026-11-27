@@ -145,6 +145,10 @@ public sealed class OrbitApplication : IDisposable
 
         // 8.8 ORBIT Mobile Integration Services
         services.AddSingleton<Orbit.Services.Mobile.IPairedDeviceRepository, Orbit.Services.Mobile.PairedDeviceRepository>();
+        services.AddSingleton<Orbit.Services.Mobile.IWindowsDeviceIdentityService>(_ => new Orbit.Services.Mobile.WindowsDeviceIdentityService());
+        services.AddSingleton<Orbit.Services.Mobile.Firebase.IFirebaseAuthService, Orbit.Services.Mobile.Firebase.FirebaseAuthService>();
+        services.AddSingleton<Orbit.Services.Mobile.Firebase.IFirebasePresenceService, Orbit.Services.Mobile.Firebase.FirebasePresenceService>();
+        services.AddSingleton<Orbit.Services.Mobile.Firebase.IFirebaseRemoteSyncService, Orbit.Services.Mobile.Firebase.FirebaseRemoteSyncService>();
         services.AddSingleton<Orbit.Services.Mobile.IPairingQrService, Orbit.Services.Mobile.PairingQrService>();
         services.AddSingleton<Orbit.Services.Mobile.IMobileDeviceInfoService, Orbit.Services.Mobile.MobileDeviceInfoService>();
         services.AddSingleton<Orbit.Services.Mobile.IMobileClipboardService, Orbit.Services.Mobile.MobileClipboardService>();
@@ -205,6 +209,9 @@ public sealed class OrbitApplication : IDisposable
             _serviceProvider.GetService<Orbit.Services.Mobile.IWindowsClipboardMonitorService>()?.Dispose();
             _serviceProvider.GetService<Orbit.Services.Mobile.ITrackpadInputService>()?.Dispose();
             _serviceProvider.GetService<Orbit.Services.Mobile.IMobileLanServer>()?.Dispose();
+            _serviceProvider.GetService<Orbit.Services.Mobile.Firebase.IFirebaseRemoteSyncService>()?.Dispose();
+            _serviceProvider.GetService<Orbit.Services.Mobile.Firebase.IFirebasePresenceService>()?.Dispose();
+            _serviceProvider.GetService<Orbit.Services.Mobile.Firebase.IFirebaseAuthService>()?.Dispose();
             _serviceProvider.Dispose();
         }
         catch (Exception ex)

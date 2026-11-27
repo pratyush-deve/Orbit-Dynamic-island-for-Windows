@@ -61,6 +61,9 @@ public sealed class PairedDeviceRepository : IPairedDeviceRepository
         public string? IpAddress { get; set; }
         public int ReceiverPort { get; set; } = 8768;
         public string? ProtectedAuthToken { get; set; }
+        public string? RemoteLinkId { get; set; }
+        public string? RemoteFirebaseUid { get; set; }
+        public string? ProtectedRemoteSecret { get; set; }
 
         // Deserialized only from legacy v1 plaintext files; always null when writing.
         public string? AuthToken { get; set; }
@@ -136,6 +139,10 @@ public sealed class PairedDeviceRepository : IPairedDeviceRepository
                 existing.LastConnected = device.LastConnected;
                 existing.LastKnownStatus = device.LastKnownStatus;
                 existing.IpAddress = device.IpAddress;
+                if (!string.IsNullOrWhiteSpace(device.AuthToken)) existing.AuthToken = device.AuthToken;
+                if (!string.IsNullOrWhiteSpace(device.RemoteLinkId)) existing.RemoteLinkId = device.RemoteLinkId;
+                if (!string.IsNullOrWhiteSpace(device.RemoteFirebaseUid)) existing.RemoteFirebaseUid = device.RemoteFirebaseUid;
+                if (!string.IsNullOrWhiteSpace(device.RemoteSharedSecret)) existing.RemoteSharedSecret = device.RemoteSharedSecret;
             }
             else
             {
@@ -338,6 +345,14 @@ public sealed class PairedDeviceRepository : IPairedDeviceRepository
                     }
                 }
 
+                string? resolvedRemoteSecret = null;
+                if (!string.IsNullOrWhiteSpace(record.ProtectedRemoteSecret) &&
+                    _credentialProtector.TryUnprotect(record.ProtectedRemoteSecret, out string? decryptedSecret, out bool secretWasPlain) &&
+                    !secretWasPlain)
+                {
+                    resolvedRemoteSecret = decryptedSecret;
+                }
+
                 _devices.Add(new MobileDevice
                 {
                     DeviceId = record.DeviceId,
@@ -351,7 +366,10 @@ public sealed class PairedDeviceRepository : IPairedDeviceRepository
                     LastKnownStatus = record.LastKnownStatus,
                     IpAddress = record.IpAddress,
                     ReceiverPort = record.ReceiverPort,
-                    AuthToken = resolvedPlaintextToken
+                    AuthToken = resolvedPlaintextToken,
+                    RemoteLinkId = record.RemoteLinkId,
+                    RemoteFirebaseUid = record.RemoteFirebaseUid,
+                    RemoteSharedSecret = resolvedRemoteSecret
                 });
             }
 
@@ -469,6 +487,12 @@ public sealed class PairedDeviceRepository : IPairedDeviceRepository
                 expectedPreservedCiphertextByIndex[i] = preservedCiphertext;
             }
 
+            string? protectedRemoteSecret = null;
+            if (!string.IsNullOrWhiteSpace(dev.RemoteSharedSecret))
+            {
+                protectedRemoteSecret = _credentialProtector.Protect(dev.RemoteSharedSecret);
+            }
+
             recordsToWrite.Add(new PersistedPairedDeviceRecord
             {
                 SchemaVersion = CurrentRecordSchemaVersion,
@@ -484,6 +508,9 @@ public sealed class PairedDeviceRepository : IPairedDeviceRepository
                 IpAddress = dev.IpAddress,
                 ReceiverPort = dev.ReceiverPort,
                 ProtectedAuthToken = protectedToken,
+                RemoteLinkId = dev.RemoteLinkId,
+                RemoteFirebaseUid = dev.RemoteFirebaseUid,
+                ProtectedRemoteSecret = protectedRemoteSecret,
                 AuthToken = null
             });
         }

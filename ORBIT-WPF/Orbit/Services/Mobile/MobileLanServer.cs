@@ -33,6 +33,10 @@ public sealed class MobileLanServer : IMobileLanServer
     private readonly Orbit.Services.SystemMonitor.ISystemMonitorService? _systemMonitorService;
     private readonly IMobileAiService? _mobileAiService;
     private readonly IMobileFileTransferService _fileTransferService;
+    private readonly Orbit.Services.Mobile.Firebase.IFirebaseAuthService? _firebaseAuthService;
+    private readonly Orbit.Services.Mobile.Firebase.IFirebasePresenceService? _firebasePresenceService;
+    private readonly Orbit.Services.Mobile.Firebase.IFirebaseRemoteSyncService? _firebaseRemoteSyncService;
+    private readonly IWindowsDeviceIdentityService? _windowsDeviceIdentity;
 
     private TcpListener? _tcpListener;
     private UdpClient? _udpDiscovery;
@@ -118,7 +122,11 @@ public sealed class MobileLanServer : IMobileLanServer
         ITrackpadInputService? trackpadInputService = null,
         Orbit.Services.SystemMonitor.ISystemMonitorService? systemMonitorService = null,
         IMobileAiService? mobileAiService = null,
-        IMobileFileTransferService? fileTransferService = null)
+        IMobileFileTransferService? fileTransferService = null,
+        Orbit.Services.Mobile.Firebase.IFirebaseAuthService? firebaseAuthService = null,
+        Orbit.Services.Mobile.Firebase.IFirebasePresenceService? firebasePresenceService = null,
+        IWindowsDeviceIdentityService? windowsDeviceIdentity = null,
+        Orbit.Services.Mobile.Firebase.IFirebaseRemoteSyncService? firebaseRemoteSyncService = null)
     {
         _pairingService = pairingService ?? throw new ArgumentNullException(nameof(pairingService));
         _deviceInfoService = deviceInfoService ?? throw new ArgumentNullException(nameof(deviceInfoService));
@@ -130,6 +138,10 @@ public sealed class MobileLanServer : IMobileLanServer
         _systemMonitorService = systemMonitorService;
         _mobileAiService = mobileAiService;
         _fileTransferService = fileTransferService ?? new MobileFileTransferService();
+        _firebaseAuthService = firebaseAuthService;
+        _firebasePresenceService = firebasePresenceService;
+        _firebaseRemoteSyncService = firebaseRemoteSyncService;
+        _windowsDeviceIdentity = windowsDeviceIdentity;
 
         if (_mobileAiService != null)
         {
@@ -846,6 +858,7 @@ public sealed class MobileLanServer : IMobileLanServer
             _authTokens[token] = clientDeviceId;
 
             int clientReceiverPort = root.TryGetProperty("receiverPort", out var rp) ? rp.GetInt32() : 8768;
+            string? androidFirebaseUid = root.TryGetProperty("firebaseUid", out var fbProp) ? fbProp.GetString() : null;
 
             var mobileDevice = new MobileDevice
             {
@@ -862,6 +875,8 @@ public sealed class MobileLanServer : IMobileLanServer
                 AuthToken = token
             };
 
+            object? remoteLinkPayload = await ProvisionRemoteLinkAsync(mobileDevice, androidFirebaseUid);
+
             // 1. Persist paired device registration
             _deviceRepository.SaveDevice(mobileDevice);
 
@@ -871,6 +886,7 @@ public sealed class MobileLanServer : IMobileLanServer
                 serverDeviceId = Environment.MachineName,
                 serverDeviceName = Environment.MachineName,
                 authToken = token,
+                remoteLink = remoteLinkPayload,
                 endpoints = new
                 {
                     telemetry = "/api/mobile/telemetry",
@@ -1873,6 +1889,7 @@ public sealed class MobileLanServer : IMobileLanServer
             string clientDeviceId = "";
             string clientDeviceName = "Android Device";
             int clientReceiverPort = 8768;
+            string? androidFirebaseUid = null;
 
             if (!string.IsNullOrWhiteSpace(body))
             {
@@ -1886,6 +1903,8 @@ public sealed class MobileLanServer : IMobileLanServer
                         clientDeviceName = nameProp.GetString() ?? clientDeviceName;
                     if (root.TryGetProperty("receiverPort", out var portProp))
                         clientReceiverPort = portProp.GetInt32();
+                    if (root.TryGetProperty("firebaseUid", out var fbProp))
+                        androidFirebaseUid = fbProp.GetString();
                     if (string.IsNullOrEmpty(token) && root.TryGetProperty("authToken", out var tokProp))
                         token = tokProp.GetString();
                 }
@@ -1921,6 +1940,7 @@ public sealed class MobileLanServer : IMobileLanServer
             paired.LastConnected = DateTime.UtcNow;
             paired.IsOnline = true;
             paired.AuthToken = activeToken;
+            object? remoteLinkPayload = await ProvisionRemoteLinkAsync(paired, androidFirebaseUid);
             _deviceRepository.SaveDevice(paired);
 
             var reconnectResponse = new
@@ -1929,6 +1949,7 @@ public sealed class MobileLanServer : IMobileLanServer
                 serverDeviceId = Environment.MachineName,
                 serverDeviceName = Environment.MachineName,
                 authToken = activeToken,
+                remoteLink = remoteLinkPayload,
                 endpoints = new
                 {
                     telemetry = "/api/mobile/telemetry",
@@ -1960,6 +1981,61 @@ public sealed class MobileLanServer : IMobileLanServer
         {
             OrbitLogger.Error(LogCategory, $"Reconnect error: {ex.Message}");
             await WriteResponseAsync(writer, 500, $"{{\"error\":\"{ex.Message}\"}}");
+        }
+    }
+
+    private async Task<object?> ProvisionRemoteLinkAsync(MobileDevice device, string? androidFirebaseUid)
+    {
+        if (_firebaseAuthService == null || _firebasePresenceService == null) return null;
+        string? effectiveAndroidUid = !string.IsNullOrWhiteSpace(androidFirebaseUid)
+            ? androidFirebaseUid
+            : device.RemoteFirebaseUid;
+        if (string.IsNullOrWhiteSpace(effectiveAndroidUid)) return null;
+
+        try
+        {
+            string? windowsUid = await _firebaseAuthService.EnsureAuthenticatedAsync();
+            if (string.IsNullOrWhiteSpace(windowsUid)) return null;
+
+            if (string.IsNullOrWhiteSpace(device.RemoteLinkId))
+            {
+                byte[] linkBytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+                device.RemoteLinkId = Convert.ToHexString(linkBytes).ToLowerInvariant();
+            }
+
+            if (string.IsNullOrWhiteSpace(device.RemoteSharedSecret))
+            {
+                byte[] secretBytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+                device.RemoteSharedSecret = Convert.ToBase64String(secretBytes);
+            }
+
+            device.RemoteFirebaseUid = effectiveAndroidUid;
+
+            bool aclOk = await _firebasePresenceService.RegisterLinkAclAsync(device.RemoteLinkId, effectiveAndroidUid);
+            if (!aclOk)
+            {
+                OrbitLogger.Warn(LogCategory, $"Remote link ACL registration failed for device {device.DeviceName}.");
+                return null;
+            }
+
+            _firebasePresenceService.Start(device.RemoteLinkId);
+            _firebaseRemoteSyncService?.Start(device.RemoteLinkId);
+
+            string windowsDeviceId = _windowsDeviceIdentity?.GetIdentity().DeviceId ?? Environment.MachineName;
+            OrbitLogger.Info(LogCategory, $"Provisioned remote link (linkId={device.RemoteLinkId}) for {device.DeviceName}.");
+
+            return new
+            {
+                linkId = device.RemoteLinkId,
+                windowsUid = windowsUid,
+                windowsDeviceId = windowsDeviceId,
+                sharedSecret = device.RemoteSharedSecret
+            };
+        }
+        catch (Exception ex)
+        {
+            OrbitLogger.Warn(LogCategory, $"Failed to provision remote link: {ex.Message}");
+            return null;
         }
     }
 

@@ -38,6 +38,8 @@ public sealed class MobileConnectionManager : IMobileConnectionManager
     private readonly IPairedDeviceRepository _deviceRepository;
     private readonly IMobileDeviceInfoService _deviceInfoService;
     private readonly IMobilePairingService _pairingService;
+    private readonly Orbit.Services.Mobile.Firebase.IFirebasePresenceService? _firebasePresenceService;
+    private readonly Orbit.Services.Mobile.Firebase.IFirebaseRemoteSyncService? _firebaseRemoteSyncService;
     private readonly HttpClient _httpClient;
 
     private readonly object _stateLock = new();
@@ -57,7 +59,8 @@ public sealed class MobileConnectionManager : IMobileConnectionManager
         {
             lock (_stateLock)
             {
-                return _connectionState == MobileConnectionState.Connected;
+                return _connectionState == MobileConnectionState.Connected ||
+                       _connectionState == MobileConnectionState.ConnectedRemote;
             }
         }
     }
@@ -129,11 +132,15 @@ public sealed class MobileConnectionManager : IMobileConnectionManager
         IPairedDeviceRepository deviceRepository,
         IMobileDeviceInfoService deviceInfoService,
         IMobilePairingService pairingService,
-        HttpClient? httpClient = null)
+        HttpClient? httpClient = null,
+        Orbit.Services.Mobile.Firebase.IFirebasePresenceService? firebasePresenceService = null,
+        Orbit.Services.Mobile.Firebase.IFirebaseRemoteSyncService? firebaseRemoteSyncService = null)
     {
         _deviceRepository = deviceRepository ?? throw new ArgumentNullException(nameof(deviceRepository));
         _deviceInfoService = deviceInfoService ?? throw new ArgumentNullException(nameof(deviceInfoService));
         _pairingService = pairingService ?? throw new ArgumentNullException(nameof(pairingService));
+        _firebasePresenceService = firebasePresenceService;
+        _firebaseRemoteSyncService = firebaseRemoteSyncService;
         _httpClient = httpClient ?? new HttpClient { Timeout = HeartbeatTimeout };
 
         // When a new device is paired via QR, immediately connect it
@@ -162,6 +169,22 @@ public sealed class MobileConnectionManager : IMobileConnectionManager
 
         // Start background heartbeat monitor loop
         _heartbeatTask = Task.Run(() => HeartbeatLoopAsync(_heartbeatCts.Token));
+
+        if (_firebasePresenceService != null)
+        {
+            _firebasePresenceService.PeerPresenceChanged += OnFirebasePeerPresenceChanged;
+        }
+
+        // Start remote Firebase presence & Phase 2 command/telemetry sync if a paired device already has a remote link
+        if (!string.IsNullOrWhiteSpace(initialDevice?.RemoteLinkId))
+        {
+            _firebasePresenceService?.Start(initialDevice.RemoteLinkId);
+            _firebaseRemoteSyncService?.Start(initialDevice.RemoteLinkId);
+            if (_firebasePresenceService?.PeerPresence != null)
+            {
+                OnFirebasePeerPresenceChanged(_firebasePresenceService.PeerPresence);
+            }
+        }
     }
 
     public void SetConnectedDevice(MobileDevice device)
@@ -340,6 +363,13 @@ public sealed class MobileConnectionManager : IMobileConnectionManager
     {
         OrbitLogger.Info(LogCategory, $"Revoking and forgetting paired device: {deviceId}");
 
+        var existingDevice = _deviceRepository.GetDevice(deviceId);
+        if (!string.IsNullOrWhiteSpace(existingDevice?.RemoteLinkId))
+        {
+            _firebaseRemoteSyncService?.Stop();
+            _ = _firebasePresenceService?.RevokeLinkAsync(existingDevice.RemoteLinkId, existingDevice.RemoteFirebaseUid);
+        }
+
         // Remove the persisted record first so any in-flight connect/reconnect/heartbeat
         // detects the removal (IsStillPaired) and cannot re-attach or re-save the device.
         _deviceRepository.RemoveDevice(deviceId);
@@ -515,44 +545,81 @@ public sealed class MobileConnectionManager : IMobileConnectionManager
 
                             if (newMissed >= MissedHeartbeatThreshold && newMissed < MissedHeartbeatThreshold + 3)
                             {
-                                OrbitLogger.Warn(LogCategory, $"Missed heartbeat threshold reached ({newMissed}). Declaring {device.DeviceName} Temporarily Unavailable.");
-
-                                lock (_stateLock)
+                                var remotePresence = _firebasePresenceService?.PeerPresence;
+                                if (IsRemotePeerActive(device, remotePresence))
                                 {
-                                    _connectionState = MobileConnectionState.TemporarilyUnavailable;
-                                    if (_activeDevice != null)
+                                    OrbitLogger.Info(LogCategory, $"LAN heartbeat missed ({newMissed}) for {device.DeviceName}, but Firebase remote presence is active. Switching to ConnectedRemote.");
+                                    lock (_stateLock)
                                     {
-                                        _activeDevice.IsOnline = false;
-                                        _activeDevice.LastKnownStatus = "Temporarily Unavailable";
+                                        _connectionState = MobileConnectionState.ConnectedRemote;
+                                        if (_activeDevice != null)
+                                        {
+                                            _activeDevice.IsOnline = true;
+                                            _activeDevice.LastKnownStatus = "Remote (Firebase)";
+                                        }
                                     }
+                                    RaiseConnectionStateChanged(MobileConnectionState.ConnectedRemote, device);
                                 }
+                                else
+                                {
+                                    OrbitLogger.Warn(LogCategory, $"Missed heartbeat threshold reached ({newMissed}). Declaring {device.DeviceName} Temporarily Unavailable.");
 
-                                _deviceInfoService.InvalidateTelemetry();
-                                RaiseConnectionStateChanged(MobileConnectionState.TemporarilyUnavailable, device);
+                                    lock (_stateLock)
+                                    {
+                                        _connectionState = MobileConnectionState.TemporarilyUnavailable;
+                                        if (_activeDevice != null)
+                                        {
+                                            _activeDevice.IsOnline = false;
+                                            _activeDevice.LastKnownStatus = "Temporarily Unavailable";
+                                        }
+                                    }
+
+                                    _deviceInfoService.InvalidateTelemetry();
+                                    RaiseConnectionStateChanged(MobileConnectionState.TemporarilyUnavailable, device);
+                                }
                             }
                             else if (newMissed >= MissedHeartbeatThreshold + 3)
                             {
-                                OrbitLogger.Warn(LogCategory, $"Extended missed heartbeat threshold reached ({newMissed}). Declaring {device.DeviceName} Disconnected.");
-                                
-                                lock (_stateLock)
+                                var remotePresence = _firebasePresenceService?.PeerPresence;
+                                if (IsRemotePeerActive(device, remotePresence))
                                 {
-                                    _connectionState = MobileConnectionState.Disconnected;
-                                    if (_activeDevice != null)
+                                    OrbitLogger.Info(LogCategory, $"Extended LAN heartbeat missed ({newMissed}) for {device.DeviceName}; keeping ConnectedRemote via Firebase.");
+                                    lock (_stateLock)
                                     {
-                                        _activeDevice.IsOnline = false;
-                                        _activeDevice.LastKnownStatus = "Offline";
-                                        _deviceRepository.UpdateDeviceStatus(_activeDevice.DeviceId, false, "Offline");
+                                        _connectionState = MobileConnectionState.ConnectedRemote;
+                                        if (_activeDevice != null)
+                                        {
+                                            _activeDevice.IsOnline = true;
+                                            _activeDevice.LastKnownStatus = "Remote (Firebase)";
+                                        }
                                     }
-                                    InvalidateActiveSessionInternal();
+                                    RaiseConnectionStateChanged(MobileConnectionState.ConnectedRemote, device);
                                 }
+                                else
+                                {
+                                    OrbitLogger.Warn(LogCategory, $"Extended missed heartbeat threshold reached ({newMissed}). Declaring {device.DeviceName} Disconnected.");
 
-                                _deviceInfoService.InvalidateTelemetry();
-                                RaiseConnectionStateChanged(MobileConnectionState.Disconnected, device);
+                                    lock (_stateLock)
+                                    {
+                                        _connectionState = MobileConnectionState.Disconnected;
+                                        if (_activeDevice != null)
+                                        {
+                                            _activeDevice.IsOnline = false;
+                                            _activeDevice.LastKnownStatus = "Offline";
+                                            _deviceRepository.UpdateDeviceStatus(_activeDevice.DeviceId, false, "Offline");
+                                        }
+                                        InvalidateActiveSessionInternal();
+                                    }
+
+                                    _deviceInfoService.InvalidateTelemetry();
+                                    RaiseConnectionStateChanged(MobileConnectionState.Disconnected, device);
+                                }
                             }
                         }
                     }
                 }
-                else if (currentState == MobileConnectionState.TemporarilyUnavailable ||
+                else if (currentState == MobileConnectionState.ConnectedRemote ||
+                         currentState == MobileConnectionState.TemporarilyUnavailable ||
                          currentState == MobileConnectionState.Disconnected ||
                          currentState == MobileConnectionState.Paired)
                 {
@@ -578,6 +645,82 @@ public sealed class MobileConnectionManager : IMobileConnectionManager
             {
                 OrbitLogger.Warn(LogCategory, $"Heartbeat monitor loop encountered error: {ex.Message}");
             }
+        }
+    }
+
+    private static bool IsRemotePeerActive(MobileDevice? device, Orbit.Services.Mobile.Firebase.RemotePeerPresenceInfo? peerPresence)
+    {
+        if (device == null || string.IsNullOrWhiteSpace(device.RemoteLinkId))
+            return false;
+
+        if (peerPresence == null || !peerPresence.Online || peerPresence.IsStale)
+            return false;
+
+        if (peerPresence.LastSeenMs <= 0)
+            return false;
+
+        long ageMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - peerPresence.LastSeenMs;
+        return ageMs <= 75_000;
+    }
+
+    /// <summary>
+    /// Pure helper for resolving unified connection state from LAN state and Firebase remote presence.
+    /// LAN Connected always takes priority.
+    /// </summary>
+    public static MobileConnectionState ResolveEffectiveState(
+        MobileConnectionState lanState,
+        MobileDevice? device,
+        Orbit.Services.Mobile.Firebase.RemotePeerPresenceInfo? peerPresence)
+    {
+        if (lanState == MobileConnectionState.Connected)
+            return MobileConnectionState.Connected;
+
+        if (IsRemotePeerActive(device, peerPresence))
+            return MobileConnectionState.ConnectedRemote;
+
+        return lanState;
+    }
+
+    private void OnFirebasePeerPresenceChanged(Orbit.Services.Mobile.Firebase.RemotePeerPresenceInfo? peerPresence)
+    {
+        MobileDevice? deviceToNotify = null;
+        MobileConnectionState? nextState = null;
+
+        lock (_stateLock)
+        {
+            if (_activeDevice == null || string.IsNullOrWhiteSpace(_activeDevice.RemoteLinkId))
+                return;
+
+            // LAN always takes priority; never let Firebase override a healthy LAN session.
+            if (_connectionState == MobileConnectionState.Connected)
+                return;
+
+            if (IsRemotePeerActive(_activeDevice, peerPresence))
+            {
+                if (_connectionState != MobileConnectionState.ConnectedRemote)
+                {
+                    _connectionState = MobileConnectionState.ConnectedRemote;
+                    _activeDevice.IsOnline = true;
+                    _activeDevice.LastKnownStatus = "Remote (Firebase)";
+                    deviceToNotify = _activeDevice;
+                    nextState = MobileConnectionState.ConnectedRemote;
+                    OrbitLogger.Info(LogCategory, $"Firebase peer presence online for {_activeDevice.DeviceName}. Transitioning to ConnectedRemote.");
+                }
+            }
+            else if (_connectionState == MobileConnectionState.ConnectedRemote)
+            {
+                _connectionState = MobileConnectionState.Disconnected;
+                _activeDevice.IsOnline = false;
+                _activeDevice.LastKnownStatus = "Offline";
+                deviceToNotify = _activeDevice;
+                nextState = MobileConnectionState.Disconnected;
+                OrbitLogger.Info(LogCategory, $"Firebase peer presence offline/stale for {_activeDevice.DeviceName}. Transitioning to Disconnected.");
+            }
+        }
+
+        if (nextState.HasValue)
+        {
+            RaiseConnectionStateChanged(nextState.Value, deviceToNotify);
         }
     }
 

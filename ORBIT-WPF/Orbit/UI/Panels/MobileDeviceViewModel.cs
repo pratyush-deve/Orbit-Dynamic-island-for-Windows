@@ -121,13 +121,17 @@ public sealed class MobileDeviceViewModel : INotifyPropertyChanged
 
     public bool HasActiveDevice => _activeDevice != null;
 
-    public bool IsTelemetryStale => _telemetry.IsStale || _connectionState != MobileConnectionState.Connected;
+    private static bool IsEffectivelyConnected(MobileConnectionState state) =>
+        state == MobileConnectionState.Connected || state == MobileConnectionState.ConnectedRemote;
 
-    public bool CanPerformDeviceActions => _connectionState == MobileConnectionState.Connected;
+    public bool IsTelemetryStale => _telemetry.IsStale || !IsEffectivelyConnected(_connectionState);
+
+    public bool CanPerformDeviceActions => IsEffectivelyConnected(_connectionState);
 
     public string ConnectionStatusText => _connectionState switch
     {
-        MobileConnectionState.Connected => "Connected",
+        MobileConnectionState.Connected => "Connected (LAN)",
+        MobileConnectionState.ConnectedRemote => "Connected (Remote)",
         MobileConnectionState.LanReachable => "LAN Reachable",
         MobileConnectionState.Connecting => "Connecting...",
         MobileConnectionState.Reconnecting => "Reconnecting...",
@@ -478,7 +482,7 @@ public sealed class MobileDeviceViewModel : INotifyPropertyChanged
         RunOnUi(() =>
         {
             ConnectionState = state;
-            IsConnected = state == MobileConnectionState.Connected;
+            IsConnected = IsEffectivelyConnected(state);
 
             if (device != null)
             {

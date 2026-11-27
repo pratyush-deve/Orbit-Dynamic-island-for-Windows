@@ -113,7 +113,7 @@ public partial class MobileIntegrationView : UserControl
 
             var connState = _viewModel.ConnectionState;
             var t = _viewModel.Telemetry;
-            bool isLive = connState == MobileConnectionState.Connected && !t.IsStale;
+            bool isLive = (connState == MobileConnectionState.Connected || connState == MobileConnectionState.ConnectedRemote) && !t.IsStale;
 
             // Connection state styling
             switch (connState)
@@ -124,7 +124,7 @@ public partial class MobileIntegrationView : UserControl
                     GlowHeaderStatus.Opacity = 0.8;
                     BdrHeaderStatusBadge.Background = new SolidColorBrush(Color.FromRgb(0x0D, 0x2B, 0x1C));
                     BdrHeaderStatusBadge.BorderBrush = new SolidColorBrush(Color.FromRgb(0x16, 0x65, 0x34));
-                    TxtHeaderStatusBadge.Text = "Connected";
+                    TxtHeaderStatusBadge.Text = "Connected (LAN)";
                     TxtHeaderStatusBadge.Foreground = new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E));
                     TxtHeaderLastSeen.Text = "Live";
                     TxtHeaderLastSeen.Foreground = new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E));
@@ -134,6 +134,33 @@ public partial class MobileIntegrationView : UserControl
                     DotPhoneScreenBadge.Fill = new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80));
                     TxtPhoneScreenBadge.Text = "Connected";
                     TxtPhoneScreenBadge.Foreground = new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80));
+
+                    PhoneFrameBorder.Opacity = 1.0;
+                    CardFiles.Opacity = 1.0;
+                    CardBattery.Opacity = 1.0;
+                    CardWifi.Opacity = 1.0;
+                    CardBluetooth.Opacity = 1.0;
+                    CardStorage.Opacity = 1.0;
+
+                    UpdateDisconnectButtonUI(isConnectAction: false);
+                    break;
+
+                case MobileConnectionState.ConnectedRemote:
+                    DotHeaderStatus.Fill = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
+                    GlowHeaderStatus.Color = Color.FromRgb(0x10, 0xB9, 0x81);
+                    GlowHeaderStatus.Opacity = 0.8;
+                    BdrHeaderStatusBadge.Background = new SolidColorBrush(Color.FromRgb(0x0D, 0x2B, 0x1C));
+                    BdrHeaderStatusBadge.BorderBrush = new SolidColorBrush(Color.FromRgb(0x16, 0x65, 0x34));
+                    TxtHeaderStatusBadge.Text = "Connected (Remote)";
+                    TxtHeaderStatusBadge.Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
+                    TxtHeaderLastSeen.Text = "Firebase Remote";
+                    TxtHeaderLastSeen.Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
+
+                    BdrPhoneScreenBadge.Background = new SolidColorBrush(Color.FromRgb(0x0D, 0x2B, 0x1C));
+                    BdrPhoneScreenBadge.BorderBrush = new SolidColorBrush(Color.FromRgb(0x16, 0x65, 0x34));
+                    DotPhoneScreenBadge.Fill = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
+                    TxtPhoneScreenBadge.Text = "Remote";
+                    TxtPhoneScreenBadge.Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
 
                     PhoneFrameBorder.Opacity = 1.0;
                     CardFiles.Opacity = 1.0;
@@ -475,7 +502,8 @@ public partial class MobileIntegrationView : UserControl
     private void UpdateSyncToggleUI()
     {
         if (_viewModel == null) return;
-        bool isLive = _viewModel.ConnectionState == MobileConnectionState.Connected;
+        bool isLive = _viewModel.ConnectionState == MobileConnectionState.Connected ||
+                      _viewModel.ConnectionState == MobileConnectionState.ConnectedRemote;
         bool enabled = _viewModel.IsClipboardSyncEnabled;
 
         if (isLive)
@@ -1948,7 +1976,8 @@ public partial class MobileIntegrationView : UserControl
         if (_viewModel?.ActiveDevice == null) return;
         string devName = _viewModel.ActiveDevice.DeviceName;
 
-        if (_viewModel.ConnectionState == MobileConnectionState.Connected)
+        if (_viewModel.ConnectionState == MobileConnectionState.Connected ||
+            _viewModel.ConnectionState == MobileConnectionState.ConnectedRemote)
         {
             ShowConfirmDialog(
                 "Disconnect Phone",
