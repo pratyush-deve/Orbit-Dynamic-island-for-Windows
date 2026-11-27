@@ -1114,6 +1114,14 @@ public sealed class MobileLanServer : IMobileLanServer
             string? clientDeviceId = root.TryGetProperty("clientDeviceId", out var cdProp) ? cdProp.GetString() : null;
             DateTime itemTime = incomingTs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(incomingTs).UtcDateTime : DateTime.UtcNow;
 
+            string? plainContent = !string.IsNullOrWhiteSpace(textContent) ? textContent : urlContent;
+            if (!Orbit.Services.Mobile.Firebase.ClipboardCrypto.IsValidPlaintextSize(plainContent, out int utf8Bytes))
+            {
+                OrbitLogger.Warn(LogCategory, $"Rejected incoming LAN clipboard payload: invalid/oversized ({utf8Bytes} bytes).");
+                await WriteResponseAsync(writer, 413, "{\"error\":\"Clipboard payload must be plain text <= 64 KB\"}");
+                return;
+            }
+
             var clipboardType = MobileClipboardType.Text;
             if (string.Equals(typeStr, "Url", StringComparison.OrdinalIgnoreCase))
             {
@@ -1148,7 +1156,7 @@ public sealed class MobileLanServer : IMobileLanServer
                 DeviceId = clientDeviceId
             };
 
-            _clipboardService.RecordIncomingFromPhone(textContent ?? urlContent);
+            _clipboardService.RecordIncomingFromPhone(plainContent, item.Id);
             _clipboardService.AddItem(item);
             _clipboardService.CopyToWindowsClipboard(item);
 

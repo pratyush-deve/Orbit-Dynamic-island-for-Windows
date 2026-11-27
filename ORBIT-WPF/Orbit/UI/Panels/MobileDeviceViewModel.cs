@@ -189,7 +189,7 @@ public sealed class MobileDeviceViewModel : INotifyPropertyChanged
         set => SetField(ref _isClipboardExpanded, value);
     }
 
-    private bool _isClipboardSyncEnabled = true;
+    private bool _isClipboardSyncEnabled = false;
     public bool IsClipboardSyncEnabled
     {
         get => _isClipboardSyncEnabled;

@@ -11,6 +11,7 @@ public interface ISettingsService
     void LoadSettings();
     void SaveSettings();
     void UpdateEyeGlow(bool enabled);
+    void UpdateMobileClipboardSync(bool enabled);
     void UpdateQuickNotesTranslucencySettings(bool autoTranslucencyEnabled, int idleDelaySeconds, int translucentOpacityPercent);
     (double X, double Y) GetTopCenterPosition(double windowWidth);
 }
@@ -99,6 +100,13 @@ public sealed class SettingsService : ISettingsService
         CurrentSettings.EyeGlowEnabled = enabled;
         SaveSettings();
         OrbitLogger.Info(LogCategory, $"Eye glow preference updated: {enabled}");
+    }
+
+    public void UpdateMobileClipboardSync(bool enabled)
+    {
+        CurrentSettings.MobileClipboardSyncEnabled = enabled;
+        SaveSettings();
+        OrbitLogger.Info(LogCategory, $"Mobile clipboard sync preference updated: {enabled}");
     }
 
     public void UpdateQuickNotesTranslucencySettings(bool autoTranslucencyEnabled, int idleDelaySeconds, int translucentOpacityPercent)

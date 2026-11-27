@@ -22,18 +22,24 @@ public interface IMobileClipboardService
     void ClearHistory();
     bool CopyToWindowsClipboard(MobileClipboardItem item);
 
-    void RecordIncomingFromPhone(string? text);
+    void RecordIncomingFromPhone(string? text, string? eventId = null);
     bool IsLastReceivedFromPhone(string? text);
     void RecordSentToPhone(string? text);
     bool IsLastSentToPhone(string? text);
+    bool ShouldSuppressOutgoing(string? text);
 }
 
 public sealed class MobileClipboardService : IMobileClipboardService
 {
     private const string LogCategory = "MOBILE_CLIPBOARD";
+    private const int ClipboardOpenRetryCount = 3;
+    private const int ClipboardOpenRetryDelayMs = 50;
+
     private readonly List<MobileClipboardItem> _history = new();
     private readonly object _lock = new();
-    private bool _isSyncEnabled = true;
+    private readonly ISettingsService? _settingsService;
+    private readonly ClipboardLoopGuard _loopGuard;
+    private bool _isSyncEnabled;
     private string? _lastReceivedFromPhoneText;
     private string? _lastSentToPhoneText;
 
@@ -67,13 +73,21 @@ public sealed class MobileClipboardService : IMobileClipboardService
 
         if (changed)
         {
+            _settingsService?.UpdateMobileClipboardSync(enabled);
             OrbitLogger.Info(LogCategory, $"Mobile clipboard sync state updated: Enabled = {enabled}");
             SyncStateChanged?.Invoke(enabled);
         }
     }
 
-    public MobileClipboardService()
+    public MobileClipboardService(ISettingsService? settingsService = null, ClipboardLoopGuard? loopGuard = null)
     {
+        _settingsService = settingsService;
+        _loopGuard = loopGuard ?? new ClipboardLoopGuard(
+            persistencePath: System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "ORBIT",
+                "clipboard_loop_guard.json"));
+        _isSyncEnabled = _settingsService?.CurrentSettings.MobileClipboardSyncEnabled ?? false;
         LoadHistoryFromDisk();
     }
 
@@ -180,8 +194,12 @@ public sealed class MobileClipboardService : IMobileClipboardService
         HistoryCleared?.Invoke();
     }
 
-    public void RecordIncomingFromPhone(string? text)
+    public void RecordIncomingFromPhone(string? text, string? eventId = null)
     {
+        if (!string.IsNullOrEmpty(text))
+        {
+            _loopGuard.TryBeginRemoteApply(eventId ?? string.Empty, text);
+        }
         lock (_lock)
         {
             _lastReceivedFromPhoneText = text;
@@ -191,6 +209,7 @@ public sealed class MobileClipboardService : IMobileClipboardService
     public bool IsLastReceivedFromPhone(string? text)
     {
         if (string.IsNullOrEmpty(text)) return false;
+        if (_loopGuard.ShouldSuppressOutgoing(text)) return true;
         lock (_lock)
         {
             return string.Equals(_lastReceivedFromPhoneText, text, StringComparison.Ordinal);
@@ -199,6 +218,10 @@ public sealed class MobileClipboardService : IMobileClipboardService
 
     public void RecordSentToPhone(string? text)
     {
+        if (!string.IsNullOrEmpty(text))
+        {
+            _loopGuard.RecordOutgoingSent(text);
+        }
         lock (_lock)
         {
             _lastSentToPhoneText = text;
@@ -208,10 +231,17 @@ public sealed class MobileClipboardService : IMobileClipboardService
     public bool IsLastSentToPhone(string? text)
     {
         if (string.IsNullOrEmpty(text)) return false;
+        if (_loopGuard.ShouldSuppressOutgoing(text)) return true;
         lock (_lock)
         {
             return string.Equals(_lastSentToPhoneText, text, StringComparison.Ordinal);
         }
+    }
+
+    public bool ShouldSuppressOutgoing(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return true;
+        return _loopGuard.ShouldSuppressOutgoing(text);
     }
 
     public bool CopyToWindowsClipboard(MobileClipboardItem item)
@@ -237,26 +267,31 @@ public sealed class MobileClipboardService : IMobileClipboardService
 
     private bool SetClipboardInternal(MobileClipboardItem item)
     {
-        try
+        string? textToSet = item.Type == MobileClipboardType.Url && !string.IsNullOrWhiteSpace(item.UrlContent)
+            ? item.UrlContent
+            : item.TextContent;
+
+        if (string.IsNullOrWhiteSpace(textToSet))
+            return false;
+
+        for (int attempt = 0; attempt <= ClipboardOpenRetryCount; attempt++)
         {
-            if (item.Type == MobileClipboardType.Url && !string.IsNullOrWhiteSpace(item.UrlContent))
+            try
             {
-                Clipboard.SetText(item.UrlContent);
+                Clipboard.SetText(textToSet);
                 return true;
             }
-
-            if (!string.IsNullOrWhiteSpace(item.TextContent))
+            catch (System.Runtime.InteropServices.COMException) when (attempt < ClipboardOpenRetryCount)
             {
-                Clipboard.SetText(item.TextContent);
-                return true;
+                System.Threading.Thread.Sleep(ClipboardOpenRetryDelayMs);
             }
+            catch (Exception ex)
+            {
+                OrbitLogger.Warn(LogCategory, $"Clipboard.SetText failed: {ex.Message}");
+                return false;
+            }
+        }
 
-            return false;
-        }
-        catch (Exception ex)
-        {
-            OrbitLogger.Warn(LogCategory, $"Clipboard.SetText failed: {ex.Message}");
-            return false;
-        }
+        return false;
     }
 }

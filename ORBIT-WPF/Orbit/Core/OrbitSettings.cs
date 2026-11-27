@@ -40,6 +40,9 @@ public sealed class OrbitSettings
     [JsonPropertyName("quickNotesTranslucentOpacityPercent")]
     public int QuickNotesTranslucentOpacityPercent { get; set; } = 30;
 
+    [JsonPropertyName("mobileClipboardSyncEnabled")]
+    public bool MobileClipboardSyncEnabled { get; set; } = false;
+
     [JsonPropertyName("lastSavedUtc")]
     public DateTime? LastSavedUtc { get; set; }
 
@@ -61,6 +64,7 @@ public sealed class OrbitSettings
             QuickNotesAutoTranslucency = QuickNotesAutoTranslucency,
             QuickNotesIdleDelaySeconds = QuickNotesIdleDelaySeconds,
             QuickNotesTranslucentOpacityPercent = QuickNotesTranslucentOpacityPercent,
+            MobileClipboardSyncEnabled = MobileClipboardSyncEnabled,
             LastSavedUtc = LastSavedUtc
         };
     }

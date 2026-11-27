@@ -19,6 +19,7 @@ public interface IFirebaseRemoteSyncService : IDisposable
     void Start(string linkId);
     void Stop();
     Task PublishControlsSnapshotNowAsync(CancellationToken ct = default);
+    Task<bool> SendClipboardEnvelopeAsync(ClipboardEventEnvelope envelope, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -38,11 +39,14 @@ public sealed class FirebaseRemoteSyncService : IFirebaseRemoteSyncService
     private readonly IWindowsDeviceIdentityService? _deviceIdentity;
     private readonly ISystemMonitorService? _systemMonitorService;
     private readonly ISystemControlsService? _systemControlsService;
+    private readonly IMobileClipboardService? _clipboardService;
 
     private readonly HttpClient _httpClient = new() { Timeout = TimeSpan.FromSeconds(10) };
     private readonly HttpClient _sseClient = new() { Timeout = Timeout.InfiniteTimeSpan };
     private readonly BoundedReplayCache _replayCache = new(512);
+    private readonly PersistentClipboardReplayCache _clipboardReplayCache = new(PersistentClipboardReplayCache.GetDefaultPath(), 512);
     private readonly SemaphoreSlim _commandExecLock = new(1, 1);
+    private readonly SemaphoreSlim _clipboardExecLock = new(1, 1);
 
     private readonly object _lock = new();
     private CancellationTokenSource? _cts;
@@ -56,7 +60,8 @@ public sealed class FirebaseRemoteSyncService : IFirebaseRemoteSyncService
         IPairedDeviceRepository deviceRepository,
         IWindowsDeviceIdentityService? deviceIdentity = null,
         ISystemMonitorService? systemMonitorService = null,
-        ISystemControlsService? systemControlsService = null)
+        ISystemControlsService? systemControlsService = null,
+        IMobileClipboardService? clipboardService = null)
     {
         _authService = authService;
         _presenceService = presenceService;
@@ -64,6 +69,7 @@ public sealed class FirebaseRemoteSyncService : IFirebaseRemoteSyncService
         _deviceIdentity = deviceIdentity;
         _systemMonitorService = systemMonitorService;
         _systemControlsService = systemControlsService;
+        _clipboardService = clipboardService;
 
         if (_systemControlsService != null)
         {
@@ -95,6 +101,7 @@ public sealed class FirebaseRemoteSyncService : IFirebaseRemoteSyncService
         OrbitLogger.Info(LogCategory, $"Starting Firebase remote command & telemetry sync for linkId={linkId}.");
         _ = Task.Run(() => TelemetryLoopAsync(linkId, cts.Token), cts.Token);
         _ = Task.Run(() => CommandSseLoopAsync(linkId, cts.Token), cts.Token);
+        _ = Task.Run(() => ClipboardSseLoopAsync(linkId, cts.Token), cts.Token);
         _ = Task.Run(() => PublishControlsSnapshotInternalAsync(linkId, cts.Token), cts.Token);
     }
 
@@ -633,12 +640,298 @@ public sealed class FirebaseRemoteSyncService : IFirebaseRemoteSyncService
         }
     }
 
+    public async Task<bool> SendClipboardEnvelopeAsync(ClipboardEventEnvelope envelope, CancellationToken ct = default)
+    {
+        if (envelope == null || string.IsNullOrWhiteSpace(envelope.LinkId) || string.IsNullOrWhiteSpace(envelope.EventId))
+            return false;
+
+        try
+        {
+            string? uid = await _authService.EnsureAuthenticatedAsync(ct);
+            string? idToken = await _authService.GetValidIdTokenAsync(ct);
+            if (string.IsNullOrWhiteSpace(uid) || string.IsNullOrWhiteSpace(idToken))
+                return false;
+
+            var payload = new
+            {
+                eventId = envelope.EventId,
+                linkId = envelope.LinkId,
+                senderUid = uid,
+                targetUid = envelope.TargetUid,
+                senderDeviceId = envelope.SenderDeviceId,
+                targetDeviceId = envelope.TargetDeviceId,
+                issuedAtMs = envelope.IssuedAtMs,
+                expiresAtMs = envelope.ExpiresAtMs,
+                contentType = envelope.ContentType,
+                nonce = envelope.Nonce,
+                encryptedPayload = envelope.EncryptedPayload,
+                signature = envelope.Signature
+            };
+
+            string url = $"{FirebaseClientConfig.DatabaseUrl}/links/{envelope.LinkId}/clipboard/events/{envelope.EventId}.json?auth={Uri.EscapeDataString(idToken)}";
+            using var req = new HttpRequestMessage(HttpMethod.Put, url)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
+            };
+            var resp = await _httpClient.SendAsync(req, ct);
+            if (resp.IsSuccessStatusCode)
+            {
+                OrbitLogger.Info(LogCategory, $"Sent encrypted clipboard event id={envelope.EventId}, transport=REMOTE");
+                return true;
+            }
+            OrbitLogger.Warn(LogCategory, $"Failed sending remote clipboard event id={envelope.EventId}: HTTP {(int)resp.StatusCode}");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            OrbitLogger.Warn(LogCategory, $"Remote clipboard send error id={envelope.EventId}: {ex.Message}");
+            return false;
+        }
+    }
+
+    private async Task ClipboardSseLoopAsync(string linkId, CancellationToken ct)
+    {
+        int backoffMs = 1500;
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                string? idToken = await _authService.GetValidIdTokenAsync(ct);
+                if (string.IsNullOrWhiteSpace(idToken))
+                {
+                    await Task.Delay(3000, ct);
+                    continue;
+                }
+
+                await ProcessPendingClipboardEventsAsync(linkId, ct);
+
+                string sseUrl = $"{FirebaseClientConfig.DatabaseUrl}/links/{linkId}/clipboard/events.json?auth={Uri.EscapeDataString(idToken)}";
+                using var req = new HttpRequestMessage(HttpMethod.Get, sseUrl);
+                req.Headers.Accept.ParseAdd("text/event-stream");
+
+                using var resp = await _sseClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    await Task.Delay(backoffMs, ct);
+                    backoffMs = Math.Min(backoffMs * 2, 15000);
+                    continue;
+                }
+
+                backoffMs = 1500;
+                await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+                using var reader = new StreamReader(stream);
+
+                string? currentEvent = null;
+                while (!ct.IsCancellationRequested)
+                {
+                    string? line = await reader.ReadLineAsync(ct);
+                    if (line == null) break;
+
+                    if (line.StartsWith("event:", StringComparison.Ordinal))
+                    {
+                        currentEvent = line[6..].Trim();
+                    }
+                    else if (line.StartsWith("data:", StringComparison.Ordinal))
+                    {
+                        string data = line[5..].Trim();
+                        if ((currentEvent == "put" || currentEvent == "patch") && data != "null")
+                        {
+                            await ProcessPendingClipboardEventsAsync(linkId, ct);
+                        }
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                OrbitLogger.Warn(LogCategory, $"Remote clipboard SSE interrupted: {ex.Message}. Reconnecting in {backoffMs}ms...");
+                try { await Task.Delay(backoffMs, ct); } catch { break; }
+                backoffMs = Math.Min(backoffMs * 2, 15000);
+            }
+        }
+    }
+
+    private async Task ProcessPendingClipboardEventsAsync(string linkId, CancellationToken ct)
+    {
+        await _clipboardExecLock.WaitAsync(ct);
+        try
+        {
+            string? uid = await _authService.EnsureAuthenticatedAsync(ct);
+            string? idToken = await _authService.GetValidIdTokenAsync(ct);
+            if (string.IsNullOrWhiteSpace(uid) || string.IsNullOrWhiteSpace(idToken)) return;
+
+            string url = $"{FirebaseClientConfig.DatabaseUrl}/links/{linkId}/clipboard/events.json?auth={Uri.EscapeDataString(idToken)}";
+            string json = await _httpClient.GetStringAsync(url, ct);
+            if (string.IsNullOrWhiteSpace(json) || json == "null") return;
+
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return;
+
+            var pairedDevice = _deviceRepository.GetPairedDevices().FirstOrDefault(d => string.Equals(d.RemoteLinkId, linkId, StringComparison.Ordinal));
+            string winDeviceId = _deviceIdentity?.GetIdentity().DeviceId ?? Environment.MachineName;
+
+            var events = new List<ClipboardEventEnvelope>();
+            var expiredEventIds = new List<string>();
+            long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                var env = JsonSerializer.Deserialize<ClipboardEventEnvelope>(prop.Value.GetRawText());
+                if (env == null) continue;
+                if (string.IsNullOrWhiteSpace(env.EventId)) env.EventId = prop.Name;
+
+                if (nowMs > env.ExpiresAtMs + ClipboardCrypto.MaxClockSkewMs)
+                {
+                    expiredEventIds.Add(env.EventId);
+                    continue;
+                }
+
+                string? senderUid = prop.Value.TryGetProperty("senderUid", out var su) ? su.GetString() : null;
+                if (string.Equals(senderUid, uid, StringComparison.Ordinal) ||
+                    string.Equals(env.SenderDeviceId, winDeviceId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                events.Add(env);
+            }
+
+            foreach (var expiredId in expiredEventIds.Take(16))
+            {
+                await DeleteClipboardEventAsync(linkId, expiredId, idToken, ct);
+            }
+
+            foreach (var env in events.OrderBy(e => e.IssuedAtMs).Take(16))
+            {
+                await HandleSingleClipboardEventAsync(linkId, env, pairedDevice, winDeviceId, uid, idToken, ct);
+            }
+        }
+        catch (Exception ex)
+        {
+            OrbitLogger.Warn(LogCategory, $"Error processing pending remote clipboard events: {ex.Message}");
+        }
+        finally
+        {
+            _clipboardExecLock.Release();
+        }
+    }
+
+    private async Task HandleSingleClipboardEventAsync(
+        string linkId,
+        ClipboardEventEnvelope env,
+        MobileDevice? pairedDevice,
+        string winDeviceId,
+        string windowsUid,
+        string idToken,
+        CancellationToken ct)
+    {
+        if (pairedDevice == null || string.IsNullOrWhiteSpace(pairedDevice.RemoteSharedSecret))
+            return;
+
+        if (_clipboardService == null || !_clipboardService.IsSyncEnabled)
+        {
+            OrbitLogger.Debug(LogCategory, $"Ignored remote clipboard event id={env.EventId}: clipboard sync is disabled.");
+            return;
+        }
+
+        var result = ClipboardCrypto.VerifyAndDecrypt(
+            env,
+            pairedDevice.RemoteSharedSecret,
+            linkId,
+            winDeviceId,
+            pairedDevice.DeviceId,
+            _clipboardReplayCache);
+
+        if (!result.Success || string.IsNullOrEmpty(result.Plaintext))
+        {
+            OrbitLogger.Warn(LogCategory, $"Rejected remote clipboard event id={env.EventId}: error={result.Error}");
+            await WriteClipboardAckAndCleanupAsync(linkId, env.EventId, windowsUid, "Rejected", idToken, ct);
+            return;
+        }
+
+        int byteCount = Encoding.UTF8.GetByteCount(result.Plaintext);
+        bool isUrl = result.Plaintext.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                     result.Plaintext.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
+        var item = new MobileClipboardItem
+        {
+            Id = env.EventId,
+            Type = isUrl ? MobileClipboardType.Url : MobileClipboardType.Text,
+            TextContent = result.Plaintext,
+            UrlContent = isUrl ? result.Plaintext : null,
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(env.IssuedAtMs).UtcDateTime,
+            DeviceOrigin = pairedDevice.DeviceName,
+            ContentHash = MobileClipboardItem.ComputeHash(result.Plaintext),
+            DeviceId = env.SenderDeviceId
+        };
+
+        // Register BEFORE updating the OS clipboard to prevent loopback echo.
+        _clipboardService.RecordIncomingFromPhone(result.Plaintext, env.EventId);
+        bool applied = _clipboardService.CopyToWindowsClipboard(item);
+        if (!applied)
+        {
+            OrbitLogger.Warn(LogCategory, $"Failed applying remote clipboard event id={env.EventId} to Windows clipboard; leaving event unacknowledged for retry.");
+            return;
+        }
+
+        _clipboardService.AddItem(item);
+        OrbitLogger.Info(LogCategory, $"Applied remote clipboard event id={env.EventId}, bytes={byteCount}, transport=REMOTE");
+        await WriteClipboardAckAndCleanupAsync(linkId, env.EventId, windowsUid, "Applied", idToken, ct);
+    }
+
+    private async Task WriteClipboardAckAndCleanupAsync(string linkId, string eventId, string ackedByUid, string status, string idToken, CancellationToken ct)
+    {
+        try
+        {
+            var ack = new
+            {
+                eventId,
+                ackedByUid,
+                status,
+                ackedAtMs = new Dictionary<string, string> { [".sv"] = "timestamp" }
+            };
+            string ackUrl = $"{FirebaseClientConfig.DatabaseUrl}/links/{linkId}/clipboard/acks/{eventId}.json?auth={Uri.EscapeDataString(idToken)}";
+            using (var req = new HttpRequestMessage(HttpMethod.Put, ackUrl)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(ack), Encoding.UTF8, "application/json")
+            })
+            {
+                var ackResp = await _httpClient.SendAsync(req, ct);
+                if (!ackResp.IsSuccessStatusCode)
+                {
+                    OrbitLogger.Warn(LogCategory, $"Failed writing clipboard ack for id={eventId}: HTTP {(int)ackResp.StatusCode}");
+                    return;
+                }
+            }
+            await DeleteClipboardEventAsync(linkId, eventId, idToken, ct);
+        }
+        catch (Exception ex)
+        {
+            OrbitLogger.Warn(LogCategory, $"Failed writing clipboard ack/cleanup for id={eventId}: {ex.Message}");
+        }
+    }
+
+    private async Task DeleteClipboardEventAsync(string linkId, string eventId, string idToken, CancellationToken ct)
+    {
+        try
+        {
+            string url = $"{FirebaseClientConfig.DatabaseUrl}/links/{linkId}/clipboard/events/{eventId}.json?auth={Uri.EscapeDataString(idToken)}";
+            using var req = new HttpRequestMessage(HttpMethod.Delete, url);
+            await _httpClient.SendAsync(req, ct);
+        }
+        catch { }
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
         Stop();
         _commandExecLock.Dispose();
+        _clipboardExecLock.Dispose();
         _httpClient.Dispose();
         _sseClient.Dispose();
     }
