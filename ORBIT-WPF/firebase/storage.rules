@@ -1,0 +1,37 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isValidLinkMember(linkId, uid) {
+      return firestore.get(/databases/(default)/documents/links/$(linkId)).data.acl[uid] == true;
+    }
+
+    match /links/{linkId}/transfers/{transferId}/{senderUid}/{targetUid}/{fileName} {
+      allow create: if request.auth != null
+        && resource == null
+        && linkId.matches('^[a-f0-9]{64}$')
+        && fileName == 'payload.bin'
+        && senderUid != targetUid
+        && request.auth.uid == senderUid
+        && request.resource.size > 0
+        && request.resource.size <= 56623104
+        && isValidLinkMember(linkId, senderUid)
+        && isValidLinkMember(linkId, targetUid);
+
+      allow get: if request.auth != null
+        && fileName == 'payload.bin'
+        && request.auth.uid == targetUid
+        && isValidLinkMember(linkId, targetUid);
+
+      allow delete: if request.auth != null
+        && fileName == 'payload.bin'
+        && (request.auth.uid == targetUid || request.auth.uid == senderUid)
+        && isValidLinkMember(linkId, request.auth.uid);
+
+      allow list, update: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -113,6 +113,14 @@ public interface IMobileFileTransferService
         string fullSha256,
         CancellationToken ct);
 
+    Task<ReceivedFileItem?> CommitRemoteFileAsync(
+        string transferId,
+        string fileName,
+        string mimeType,
+        string decryptedTempFilePath,
+        string computedSha256,
+        CancellationToken ct);
+
     Task<bool> CancelTransferAsync(string transferId);
 
     IReadOnlyList<ReceivedFileItem> GetReceivedFiles();
@@ -429,6 +437,67 @@ public sealed class MobileFileTransferService : IMobileFileTransferService
         }
     }
 
+    public Task<ReceivedFileItem?> CommitRemoteFileAsync(
+        string transferId,
+        string fileName,
+        string mimeType,
+        string decryptedTempFilePath,
+        string computedSha256,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(transferId) || !File.Exists(decryptedTempFilePath))
+            return Task.FromResult<ReceivedFileItem?>(null);
+
+        ct.ThrowIfCancellationRequested();
+
+        string rawName = Path.GetFileName((fileName ?? string.Empty).Trim());
+        char[] invalidChars = Path.GetInvalidFileNameChars();
+        string cleanName = string.Concat(rawName.Split(invalidChars, StringSplitOptions.RemoveEmptyEntries)).Trim();
+        string ext = Path.GetExtension(cleanName);
+        string baseName = Path.GetFileNameWithoutExtension(cleanName);
+        if (string.IsNullOrWhiteSpace(baseName))
+            baseName = $"transfer_{DateTime.UtcNow.Ticks}";
+        string sanitizedFileName = string.IsNullOrWhiteSpace(ext) ? baseName : $"{baseName}{ext}";
+
+        try
+        {
+            Directory.CreateDirectory(_transfersDirectory);
+            string storedFileName = ResolveUniqueFileName(_transfersDirectory, sanitizedFileName);
+            string finalPath = Path.Combine(_transfersDirectory, storedFileName);
+
+            if (File.Exists(finalPath)) File.Delete(finalPath);
+            File.Move(decryptedTempFilePath, finalPath);
+
+            var item = new ReceivedFileItem
+            {
+                Id = transferId,
+                FileName = sanitizedFileName,
+                StoredFileName = storedFileName,
+                StoredFilePath = finalPath,
+                FileSize = new FileInfo(finalPath).Length,
+                MimeType = string.IsNullOrWhiteSpace(mimeType) ? "application/octet-stream" : mimeType,
+                ReceivedAt = DateTime.UtcNow,
+                Sha256 = computedSha256 ?? string.Empty
+            };
+
+            lock (_manifestLock)
+            {
+                _receivedFiles.RemoveAll(f => f.Id == transferId);
+                _receivedFiles.Add(item);
+                SaveManifest();
+            }
+
+            OrbitLogger.Info(LogCategory, $"Remote transfer completed: '{item.FileName}' ({item.FormattedSize}) stored at '{finalPath}'.");
+            FileReceived?.Invoke(item);
+            return Task.FromResult<ReceivedFileItem?>(item);
+        }
+        catch (Exception ex)
+        {
+            OrbitLogger.Warn(LogCategory, $"Failed to commit remote file {transferId}: {ex.Message}");
+            return Task.FromResult<ReceivedFileItem?>(null);
+        }
+    }
+
     public Task<bool> CancelTransferAsync(string transferId)
     {
         if (_activeTransfers.TryRemove(transferId, out var session))
@@ -546,14 +615,17 @@ public sealed class MobileFileTransferService : IMobileFileTransferService
     {
         try
         {
-            var tmpFiles = Directory.GetFiles(_transfersDirectory, "incomplete_*.tmp");
-            foreach (var file in tmpFiles)
+            foreach (var pattern in new[] { "incomplete_*.tmp", "remote_enc_*.tmp", "remote_dec_*.tmp" })
             {
-                try
+                var tmpFiles = Directory.GetFiles(_transfersDirectory, pattern);
+                foreach (var file in tmpFiles)
                 {
-                    File.Delete(file);
+                    try
+                    {
+                        File.Delete(file);
+                    }
+                    catch { }
                 }
-                catch { }
             }
         }
         catch { }

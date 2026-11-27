@@ -39,6 +39,7 @@ public sealed class FirebasePresenceService : IFirebasePresenceService
 
     private readonly IFirebaseAuthService _authService;
     private readonly IWindowsDeviceIdentityService? _deviceIdentity;
+    private readonly IFirestoreAclMirrorService? _aclMirrorService;
     private readonly HttpClient _httpClient;
     private readonly HttpClient _sseClient;
     private readonly string _sessionId = Guid.NewGuid().ToString("N");
@@ -58,10 +59,12 @@ public sealed class FirebasePresenceService : IFirebasePresenceService
 
     public FirebasePresenceService(
         IFirebaseAuthService authService,
-        IWindowsDeviceIdentityService? deviceIdentity = null)
+        IWindowsDeviceIdentityService? deviceIdentity = null,
+        IFirestoreAclMirrorService? aclMirrorService = null)
     {
         _authService = authService;
         _deviceIdentity = deviceIdentity;
+        _aclMirrorService = aclMirrorService;
         _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
         _sseClient = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
     }
@@ -78,17 +81,45 @@ public sealed class FirebasePresenceService : IFirebasePresenceService
             return false;
         }
 
+        if (string.Equals(windowsUid, androidUid, StringComparison.Ordinal))
+        {
+            OrbitLogger.Warn(LogCategory, "Cannot register remote link ACL: Windows and Android UIDs must differ.");
+            return false;
+        }
+
+        bool existedInRtdb = false;
+        bool wroteAndroidAcl = false;
+
         try
         {
-            string ownerUrl = $"{FirebaseClientConfig.DatabaseUrl}/links/{linkId}/ownerUid.json?auth={Uri.EscapeDataString(idToken)}";
-            using (var ownerReq = new HttpRequestMessage(HttpMethod.Put, ownerUrl) { Content = new StringContent($"\"{windowsUid}\"", Encoding.UTF8, "application/json") })
+            // Check if link already exists in RTDB so a failed re-pair won't destroy an existing working link
+            string checkUrl = $"{FirebaseClientConfig.DatabaseUrl}/links/{linkId}/ownerUid.json?auth={Uri.EscapeDataString(idToken)}";
+            using (var checkResp = await _httpClient.GetAsync(checkUrl, ct))
             {
-                var ownerResp = await _httpClient.SendAsync(ownerReq, ct);
-                if (!ownerResp.IsSuccessStatusCode)
+                if (checkResp.IsSuccessStatusCode)
                 {
-                    string errBody = await ownerResp.Content.ReadAsStringAsync(ct);
-                    OrbitLogger.Warn(LogCategory, $"Failed to register link ownerUid for {linkId}: HTTP {(int)ownerResp.StatusCode} ({errBody})");
-                    return false;
+                    string existingOwner = (await checkResp.Content.ReadAsStringAsync(ct)).Trim().Trim('"');
+                    existedInRtdb = !string.IsNullOrWhiteSpace(existingOwner) && existingOwner != "null";
+                    if (existedInRtdb && !string.Equals(existingOwner, windowsUid, StringComparison.Ordinal))
+                    {
+                        OrbitLogger.Warn(LogCategory, $"Cannot register link ACL for {linkId}: RTDB ownerUid mismatch.");
+                        return false;
+                    }
+                }
+            }
+
+            if (!existedInRtdb)
+            {
+                string ownerUrl = $"{FirebaseClientConfig.DatabaseUrl}/links/{linkId}/ownerUid.json?auth={Uri.EscapeDataString(idToken)}";
+                using (var ownerReq = new HttpRequestMessage(HttpMethod.Put, ownerUrl) { Content = new StringContent($"\"{windowsUid}\"", Encoding.UTF8, "application/json") })
+                {
+                    var ownerResp = await _httpClient.SendAsync(ownerReq, ct);
+                    if (!ownerResp.IsSuccessStatusCode)
+                    {
+                        string errBody = await ownerResp.Content.ReadAsStringAsync(ct);
+                        OrbitLogger.Warn(LogCategory, $"Failed to register link ownerUid for {linkId}: HTTP {(int)ownerResp.StatusCode} ({errBody})");
+                        return false;
+                    }
                 }
             }
 
@@ -112,9 +143,29 @@ public sealed class FirebasePresenceService : IFirebasePresenceService
                     OrbitLogger.Warn(LogCategory, $"Failed to register Android ACL for link {linkId}: HTTP {(int)andResp.StatusCode}");
                     return false;
                 }
+                wroteAndroidAcl = true;
             }
 
-            OrbitLogger.Info(LogCategory, $"Registered Firebase RTDB ACL for linkId={linkId} (winUid={windowsUid}, androidUid={androidUid}).");
+            if (_aclMirrorService != null)
+            {
+                bool mirrorOk = await _aclMirrorService.CreateOrReconcileMirrorAsync(linkId, windowsUid, androidUid, idToken, ct);
+                if (!mirrorOk)
+                {
+                    OrbitLogger.Warn(LogCategory, $"Firestore ACL mirror failed for linkId={linkId}; rolling back newly created RTDB ACL.");
+                    if (!existedInRtdb && wroteAndroidAcl)
+                    {
+                        try
+                        {
+                            using var delReq = new HttpRequestMessage(HttpMethod.Delete, aclAndUrl);
+                            await _httpClient.SendAsync(delReq, ct);
+                        }
+                        catch { }
+                    }
+                    return false;
+                }
+            }
+
+            OrbitLogger.Info(LogCategory, $"Registered RTDB + Firestore ACL for linkId={linkId} (winUid={windowsUid}, androidUid={androidUid}).");
             return true;
         }
         catch (Exception ex)
@@ -143,6 +194,10 @@ public sealed class FirebasePresenceService : IFirebasePresenceService
                 string url = $"{FirebaseClientConfig.DatabaseUrl}/links/{linkId}/acl/{androidUid}.json?auth={Uri.EscapeDataString(idToken)}";
                 using var req = new HttpRequestMessage(HttpMethod.Delete, url);
                 await _httpClient.SendAsync(req, ct);
+            }
+            if (_aclMirrorService != null)
+            {
+                await _aclMirrorService.DeleteMirrorAsync(linkId, ct);
             }
             OrbitLogger.Info(LogCategory, $"Revoked remote link ACL for linkId={linkId}.");
         }
@@ -174,6 +229,7 @@ public sealed class FirebasePresenceService : IFirebasePresenceService
         }
 
         OrbitLogger.Info(LogCategory, $"Starting Firebase remote presence & observer for linkId={linkId}.");
+        _ = Task.Run(() => _aclMirrorService?.FlushPendingRevocationsAsync(cts.Token) ?? Task.CompletedTask, cts.Token);
         _ = Task.Run(() => KeepaliveLoopAsync(linkId, cts.Token), cts.Token);
         _ = Task.Run(() => SseObserverLoopAsync(linkId, cts.Token), cts.Token);
     }

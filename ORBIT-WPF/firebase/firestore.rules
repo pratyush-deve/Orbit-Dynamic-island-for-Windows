@@ -1,0 +1,37 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /links/{linkId} {
+      // Only the Windows owner can read its own link ACL document;
+      // Firebase Storage Rules evaluate firestore.get() server-side.
+      allow read: if request.auth != null
+        && resource.data.ownerUid == request.auth.uid;
+
+      // Only the Windows owner can create a link, with a 64-char lowercase hex linkId
+      // and an ACL map of exactly 2 UIDs (owner + 1 paired Android UID).
+      allow create: if request.auth != null
+        && linkId.matches('^[a-f0-9]{64}$')
+        && request.resource.data.keys().hasOnly(['ownerUid', 'acl', 'updatedAtMs'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.acl is map
+        && request.resource.data.acl.size() == 2
+        && request.resource.data.acl[request.auth.uid] == true;
+
+      // Only the Windows owner can update; ownerUid is immutable and ACL cannot grow beyond 2 UIDs.
+      allow update: if request.auth != null
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['ownerUid', 'acl', 'updatedAtMs'])
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.acl is map
+        && request.resource.data.acl.size() <= 2
+        && request.resource.data.acl[request.auth.uid] == true;
+
+      allow delete: if request.auth != null
+        && resource.data.ownerUid == request.auth.uid;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

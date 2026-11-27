@@ -1,0 +1,69 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "links": {
+      "$linkId": {
+        ".read": "auth != null && data.child('acl').child(auth.uid).val() === true",
+        "ownerUid": {
+          ".write": "auth != null && !data.exists() && newData.val() === auth.uid"
+        },
+        "acl": {
+          "$uid": {
+            ".write": "auth != null && root.child('links').child($linkId).child('ownerUid').val() === auth.uid && (newData.val() === true || newData.val() === null)"
+          }
+        },
+        "meta": {
+          ".write": "auth != null && root.child('links').child($linkId).child('ownerUid').val() === auth.uid"
+        },
+        "devices": {
+          "$deviceId": {
+            "presence": {
+              ".write": "auth != null && root.child('links').child($linkId).child('acl').child(auth.uid).val() === true && (!data.child('ownerUid').exists() || data.child('ownerUid').val() === auth.uid) && newData.child('ownerUid').val() === auth.uid"
+            },
+            "telemetry": {
+              ".write": "auth != null && root.child('links').child($linkId).child('acl').child(auth.uid).val() === true && (!data.child('ownerUid').exists() || data.child('ownerUid').val() === auth.uid) && newData.child('ownerUid').val() === auth.uid"
+            }
+          }
+        },
+        "controls": {
+          ".write": "auth != null && root.child('links').child($linkId).child('ownerUid').val() === auth.uid"
+        },
+        "commands": {
+          "$commandId": {
+            ".write": "auth != null && root.child('links').child($linkId).child('acl').child(auth.uid).val() === true && (!data.exists() || data.child('senderUid').val() === auth.uid || root.child('links').child($linkId).child('ownerUid').val() === auth.uid)"
+          }
+        },
+        "acks": {
+          "$commandId": {
+            ".write": "auth != null && root.child('links').child($linkId).child('ownerUid').val() === auth.uid"
+          }
+        },
+        "clipboard": {
+          "events": {
+            "$eventId": {
+              ".write": "auth != null && root.child('links').child($linkId).child('acl').child(auth.uid).val() === true && ((!data.exists() && newData.exists() && newData.child('senderUid').val() === auth.uid && newData.child('targetUid').isString() && newData.child('targetUid').val() !== auth.uid && root.child('links').child($linkId).child('acl').child(newData.child('targetUid').val()).val() === true && root.child('links').child($linkId).child('devices').child(newData.child('senderDeviceId').val()).child('presence').child('ownerUid').val() === auth.uid && root.child('links').child($linkId).child('devices').child(newData.child('targetDeviceId').val()).child('presence').child('ownerUid').val() === newData.child('targetUid').val() && newData.child('linkId').val() === $linkId && newData.child('eventId').val() === $eventId && newData.child('senderDeviceId').isString() && newData.child('senderDeviceId').val().length > 0 && newData.child('targetDeviceId').isString() && newData.child('targetDeviceId').val().length > 0 && newData.child('senderDeviceId').val() !== newData.child('targetDeviceId').val() && newData.child('contentType').val() === 'text/plain' && newData.child('encryptedPayload').isString() && newData.child('encryptedPayload').val().length > 0 && newData.child('encryptedPayload').val().length <= 92000 && newData.child('signature').isString() && newData.child('signature').val().length > 0 && newData.child('nonce').isString() && newData.child('nonce').val().length > 0 && newData.child('issuedAtMs').isNumber() && newData.child('expiresAtMs').isNumber() && newData.child('expiresAtMs').val() >= newData.child('issuedAtMs').val() && newData.child('expiresAtMs').val() <= newData.child('issuedAtMs').val() + 60000) || (data.exists() && !newData.exists() && ((data.child('targetUid').val() === auth.uid && root.child('links').child($linkId).child('clipboard').child('acks').child($eventId).child('ackedByUid').val() === auth.uid && (root.child('links').child($linkId).child('clipboard').child('acks').child($eventId).child('status').val() === 'Applied' || root.child('links').child($linkId).child('clipboard').child('acks').child($eventId).child('status').val() === 'Rejected')) || now > data.child('expiresAtMs').val() + 30000)))"
+            }
+          },
+          "acks": {
+            "$eventId": {
+              ".write": "auth != null && root.child('links').child($linkId).child('acl').child(auth.uid).val() === true && ((!data.exists() && newData.exists() && root.child('links').child($linkId).child('clipboard').child('events').child($eventId).exists() && root.child('links').child($linkId).child('clipboard').child('events').child($eventId).child('targetUid').val() === auth.uid && newData.child('ackedByUid').val() === auth.uid && newData.child('eventId').val() === $eventId && (newData.child('status').val() === 'Staged' || newData.child('status').val() === 'Applied' || newData.child('status').val() === 'Rejected') && newData.child('ackedAtMs').isNumber()) || (data.exists() && newData.exists() && data.child('ackedByUid').val() === auth.uid && data.child('status').val() === 'Staged' && newData.child('ackedByUid').val() === auth.uid && newData.child('eventId').val() === $eventId && (newData.child('status').val() === 'Applied' || newData.child('status').val() === 'Rejected') && newData.child('ackedAtMs').isNumber()) || (data.exists() && !newData.exists() && !root.child('links').child($linkId).child('clipboard').child('events').child($eventId).exists() && (data.child('ackedByUid').val() === auth.uid || root.child('links').child($linkId).child('ownerUid').val() === auth.uid)))"
+            }
+          }
+        },
+        "transfers": {
+          "events": {
+            "$transferId": {
+              ".write": "auth != null && root.child('links').child($linkId).child('acl').child(auth.uid).val() === true && ((!data.exists() && newData.exists() && newData.child('senderUid').val() === auth.uid && newData.child('targetUid').isString() && newData.child('targetUid').val() !== auth.uid && root.child('links').child($linkId).child('acl').child(newData.child('targetUid').val()).val() === true && newData.child('linkId').val() === $linkId && newData.child('transferId').val() === $transferId && newData.child('fileSize').isNumber() && newData.child('fileSize').val() >= 0 && newData.child('fileSize').val() <= 52428800 && newData.child('signature').isString() && newData.child('signature').val().length > 0 && newData.child('issuedAtMs').isNumber() && newData.child('expiresAtMs').isNumber() && newData.child('expiresAtMs').val() >= newData.child('issuedAtMs').val()) || (data.exists() && newData.exists() && (data.child('senderUid').val() === auth.uid || data.child('targetUid').val() === auth.uid)) || (data.exists() && !newData.exists() && (data.child('senderUid').val() === auth.uid || data.child('targetUid').val() === auth.uid || now > data.child('expiresAtMs').val() + 30000)))"
+            }
+          },
+          "acks": {
+            "$transferId": {
+              ".write": "auth != null && root.child('links').child($linkId).child('acl').child(auth.uid).val() === true && ((!data.exists() && newData.exists() && root.child('links').child($linkId).child('transfers').child('events').child($transferId).exists() && root.child('links').child($linkId).child('transfers').child('events').child($transferId).child('targetUid').val() === auth.uid && newData.child('ackedByUid').val() === auth.uid && newData.child('transferId').val() === $transferId && (newData.child('status').val() === 'Downloading' || newData.child('status').val() === 'Completed' || newData.child('status').val() === 'Failed' || newData.child('status').val() === 'Rejected' || newData.child('status').val() === 'Expired')) || (data.exists() && newData.exists() && data.child('ackedByUid').val() === auth.uid && newData.child('ackedByUid').val() === auth.uid) || (data.exists() && !newData.exists() && !root.child('links').child($linkId).child('transfers').child('events').child($transferId).exists() && (data.child('ackedByUid').val() === auth.uid || root.child('links').child($linkId).child('ownerUid').val() === auth.uid)))"
+            }
+          }
+        }
+      }
+    }
+  }
+}

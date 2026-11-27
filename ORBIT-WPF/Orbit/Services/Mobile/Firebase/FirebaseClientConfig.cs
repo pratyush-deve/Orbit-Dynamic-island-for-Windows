@@ -12,6 +12,8 @@ public static class FirebaseClientConfig
 {
     public const string ProjectId = "orbit-4c44d";
     public const string DatabaseUrl = "https://orbit-4c44d-default-rtdb.asia-southeast1.firebasedatabase.app";
+    public const string StorageBucket = "orbit-4c44d.firebasestorage.app";
+    public const string StorageApiBaseUrl = "https://firebasestorage.googleapis.com/v0/b/orbit-4c44d.firebasestorage.app/o";
     private const string DefaultClientApiKey = "AIzaSyAGSaqej65O-8GMk7aXobcJh2pfTMXVxIA";
 
     public static string WebApiKey => ResolveWebApiKey();

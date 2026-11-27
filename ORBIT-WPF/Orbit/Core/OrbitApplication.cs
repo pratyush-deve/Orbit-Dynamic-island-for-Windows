@@ -147,7 +147,10 @@ public sealed class OrbitApplication : IDisposable
         services.AddSingleton<Orbit.Services.Mobile.IPairedDeviceRepository, Orbit.Services.Mobile.PairedDeviceRepository>();
         services.AddSingleton<Orbit.Services.Mobile.IWindowsDeviceIdentityService>(_ => new Orbit.Services.Mobile.WindowsDeviceIdentityService());
         services.AddSingleton<Orbit.Services.Mobile.Firebase.IFirebaseAuthService, Orbit.Services.Mobile.Firebase.FirebaseAuthService>();
+        services.AddSingleton<Orbit.Services.Mobile.Firebase.IFirestoreAclMirrorService, Orbit.Services.Mobile.Firebase.FirestoreAclMirrorService>();
         services.AddSingleton<Orbit.Services.Mobile.Firebase.IFirebasePresenceService, Orbit.Services.Mobile.Firebase.FirebasePresenceService>();
+        services.AddSingleton<Orbit.Services.Mobile.IMobileFileTransferService, Orbit.Services.Mobile.MobileFileTransferService>();
+        services.AddSingleton<Orbit.Services.Mobile.Firebase.IFirebaseFileTransferSyncService, Orbit.Services.Mobile.Firebase.FirebaseFileTransferSyncService>();
         services.AddSingleton<Orbit.Services.Mobile.Firebase.IFirebaseRemoteSyncService, Orbit.Services.Mobile.Firebase.FirebaseRemoteSyncService>();
         services.AddSingleton<Orbit.Services.Mobile.IPairingQrService, Orbit.Services.Mobile.PairingQrService>();
         services.AddSingleton<Orbit.Services.Mobile.IMobileDeviceInfoService, Orbit.Services.Mobile.MobileDeviceInfoService>();
@@ -157,7 +160,6 @@ public sealed class OrbitApplication : IDisposable
         services.AddSingleton<Orbit.Services.Mobile.IMobileConnectionManager, Orbit.Services.Mobile.MobileConnectionManager>();
         services.AddSingleton<Orbit.Services.Mobile.ITrackpadInputService, Orbit.Services.Mobile.TrackpadInputService>();
         services.AddSingleton<Orbit.Services.Mobile.IMobileAiService, Orbit.Services.Mobile.MobileAiService>();
-        services.AddSingleton<Orbit.Services.Mobile.IMobileFileTransferService, Orbit.Services.Mobile.MobileFileTransferService>();
         services.AddSingleton<Orbit.Services.Mobile.IMobileLanServer, Orbit.Services.Mobile.MobileLanServer>();
         services.AddSingleton<Orbit.UI.Panels.MobileDeviceViewModel>();
 

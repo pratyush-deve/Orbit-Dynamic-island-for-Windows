@@ -40,6 +40,7 @@ public sealed class FirebaseRemoteSyncService : IFirebaseRemoteSyncService
     private readonly ISystemMonitorService? _systemMonitorService;
     private readonly ISystemControlsService? _systemControlsService;
     private readonly IMobileClipboardService? _clipboardService;
+    private readonly IFirebaseFileTransferSyncService? _fileTransferSyncService;
 
     private readonly HttpClient _httpClient = new() { Timeout = TimeSpan.FromSeconds(10) };
     private readonly HttpClient _sseClient = new() { Timeout = Timeout.InfiniteTimeSpan };
@@ -61,7 +62,8 @@ public sealed class FirebaseRemoteSyncService : IFirebaseRemoteSyncService
         IWindowsDeviceIdentityService? deviceIdentity = null,
         ISystemMonitorService? systemMonitorService = null,
         ISystemControlsService? systemControlsService = null,
-        IMobileClipboardService? clipboardService = null)
+        IMobileClipboardService? clipboardService = null,
+        IFirebaseFileTransferSyncService? fileTransferSyncService = null)
     {
         _authService = authService;
         _presenceService = presenceService;
@@ -70,6 +72,7 @@ public sealed class FirebaseRemoteSyncService : IFirebaseRemoteSyncService
         _systemMonitorService = systemMonitorService;
         _systemControlsService = systemControlsService;
         _clipboardService = clipboardService;
+        _fileTransferSyncService = fileTransferSyncService;
 
         if (_systemControlsService != null)
         {
@@ -103,10 +106,12 @@ public sealed class FirebaseRemoteSyncService : IFirebaseRemoteSyncService
         _ = Task.Run(() => CommandSseLoopAsync(linkId, cts.Token), cts.Token);
         _ = Task.Run(() => ClipboardSseLoopAsync(linkId, cts.Token), cts.Token);
         _ = Task.Run(() => PublishControlsSnapshotInternalAsync(linkId, cts.Token), cts.Token);
+        _fileTransferSyncService?.Start(linkId);
     }
 
     public void Stop()
     {
+        _fileTransferSyncService?.Stop();
         CancellationTokenSource? cts;
         lock (_lock)
         {
