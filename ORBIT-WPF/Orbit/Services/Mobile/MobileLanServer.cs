@@ -2074,6 +2074,7 @@ public sealed class MobileLanServer : IMobileLanServer
             await SendSseEventAsync(writer, "controls_snapshot", JsonSerializer.Serialize(snapshot));
         }
 
+        OrbitLogger.Info(LogCategory, "SSE controls subscriber connected; sending initial snapshot.");
         _sseSubscribers.TryAdd(writer, 0);
 
         try
@@ -2093,6 +2094,7 @@ public sealed class MobileLanServer : IMobileLanServer
         finally
         {
             _sseSubscribers.TryRemove(writer, out _);
+            OrbitLogger.Info(LogCategory, "SSE controls subscriber removed.");
         }
     }
 
