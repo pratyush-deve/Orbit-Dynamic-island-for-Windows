@@ -161,6 +161,7 @@ public sealed class OrbitApplication : IDisposable
         services.AddSingleton<Orbit.Services.Mobile.IMobileConnectionManager, Orbit.Services.Mobile.MobileConnectionManager>();
         services.AddSingleton<Orbit.Services.Mobile.ITrackpadInputService, Orbit.Services.Mobile.TrackpadInputService>();
         services.AddSingleton<Orbit.Services.Mobile.IMobileAiService, Orbit.Services.Mobile.MobileAiService>();
+        services.AddSingleton<Orbit.Services.Mobile.RemotePc.IRemotePcSessionManager, Orbit.Services.Mobile.RemotePc.RemotePcSessionManager>();
         services.AddSingleton<Orbit.Services.Mobile.IMobileLanServer, Orbit.Services.Mobile.MobileLanServer>();
         services.AddSingleton<Orbit.UI.Panels.MobileDeviceViewModel>();
 
@@ -212,6 +213,7 @@ public sealed class OrbitApplication : IDisposable
             _serviceProvider.GetService<Orbit.Services.Mobile.IWindowsClipboardMonitorService>()?.Dispose();
             _serviceProvider.GetService<Orbit.Services.Mobile.ITrackpadInputService>()?.Dispose();
             _serviceProvider.GetService<Orbit.Services.Mobile.IMobileLanServer>()?.Dispose();
+            _serviceProvider.GetService<Orbit.Services.Mobile.RemotePc.IRemotePcSessionManager>()?.Dispose();
             _serviceProvider.GetService<Orbit.Services.Mobile.Firebase.IFirebaseRemoteSyncService>()?.Dispose();
             _serviceProvider.GetService<Orbit.Services.Mobile.Firebase.IFirebaseAiSyncService>()?.Dispose();
             _serviceProvider.GetService<Orbit.Services.Mobile.Firebase.IFirebasePresenceService>()?.Dispose();

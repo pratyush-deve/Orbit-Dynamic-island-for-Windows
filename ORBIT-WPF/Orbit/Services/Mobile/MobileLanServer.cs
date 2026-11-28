@@ -36,6 +36,7 @@ public sealed class MobileLanServer : IMobileLanServer
     private readonly Orbit.Services.Mobile.Firebase.IFirebaseAuthService? _firebaseAuthService;
     private readonly Orbit.Services.Mobile.Firebase.IFirebasePresenceService? _firebasePresenceService;
     private readonly Orbit.Services.Mobile.Firebase.IFirebaseRemoteSyncService? _firebaseRemoteSyncService;
+    private readonly Orbit.Services.Mobile.RemotePc.IRemotePcSessionManager? _remotePcSessionManager;
     private readonly IWindowsDeviceIdentityService? _windowsDeviceIdentity;
 
     private TcpListener? _tcpListener;
@@ -126,7 +127,8 @@ public sealed class MobileLanServer : IMobileLanServer
         Orbit.Services.Mobile.Firebase.IFirebaseAuthService? firebaseAuthService = null,
         Orbit.Services.Mobile.Firebase.IFirebasePresenceService? firebasePresenceService = null,
         IWindowsDeviceIdentityService? windowsDeviceIdentity = null,
-        Orbit.Services.Mobile.Firebase.IFirebaseRemoteSyncService? firebaseRemoteSyncService = null)
+        Orbit.Services.Mobile.Firebase.IFirebaseRemoteSyncService? firebaseRemoteSyncService = null,
+        Orbit.Services.Mobile.RemotePc.IRemotePcSessionManager? remotePcSessionManager = null)
     {
         _pairingService = pairingService ?? throw new ArgumentNullException(nameof(pairingService));
         _deviceInfoService = deviceInfoService ?? throw new ArgumentNullException(nameof(deviceInfoService));
@@ -141,6 +143,7 @@ public sealed class MobileLanServer : IMobileLanServer
         _firebaseAuthService = firebaseAuthService;
         _firebasePresenceService = firebasePresenceService;
         _firebaseRemoteSyncService = firebaseRemoteSyncService;
+        _remotePcSessionManager = remotePcSessionManager;
         _windowsDeviceIdentity = windowsDeviceIdentity;
 
         if (_mobileAiService != null)
@@ -755,6 +758,16 @@ public sealed class MobileLanServer : IMobileLanServer
 
             case "/api/mobile/files/clear":
                 if (method == "POST" || method == "DELETE") await HandleFileClearAllAsync(authHeader, writer);
+                else await WriteResponseAsync(writer, 405, "{\"error\":\"Method Not Allowed\"}");
+                break;
+
+            case "/api/mobile/remotepc/start":
+                if (method == "POST") await HandleRemotePcStartAsync(body, authHeader, writer);
+                else await WriteResponseAsync(writer, 405, "{\"error\":\"Method Not Allowed\"}");
+                break;
+
+            case "/api/mobile/remotepc/stop":
+                if (method == "POST") await HandleRemotePcStopAsync(authHeader, writer);
                 else await WriteResponseAsync(writer, 405, "{\"error\":\"Method Not Allowed\"}");
                 break;
 
@@ -2342,6 +2355,72 @@ public sealed class MobileLanServer : IMobileLanServer
 
         _trackpadInputService?.ReleaseHeldButtons();
         await WriteResponseAsync(writer, 200, "{\"status\":\"released\"}");
+    }
+
+    private async Task HandleRemotePcStartAsync(string body, string? authHeader, StreamWriter writer)
+    {
+        OrbitLogger.Info(LogCategory, "POST /api/mobile/remotepc/start received.");
+        if (!ValidateRequestAuthAndSession(authHeader, out var err, out var code))
+        {
+            await WriteResponseAsync(writer, code, $"{{\"error\":\"{err}\"}}");
+            return;
+        }
+
+        if (_remotePcSessionManager == null)
+        {
+            await WriteResponseAsync(writer, 503, "{\"error\":\"Remote PC service unavailable\"}");
+            return;
+        }
+
+        var profile = Orbit.Services.Mobile.RemotePc.RemotePcQualityProfile.Balanced1080p30;
+        if (!string.IsNullOrWhiteSpace(body))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.TryGetProperty("quality", out var qProp))
+                {
+                    string q = (qProp.GetString() ?? string.Empty).Trim().ToLowerInvariant();
+                    if (q == "lightweight" || q == "720p")
+                        profile = Orbit.Services.Mobile.RemotePc.RemotePcQualityProfile.Lightweight720p30;
+                    else if (q == "high" || q == "60fps")
+                        profile = Orbit.Services.Mobile.RemotePc.RemotePcQualityProfile.High1080p60;
+                }
+            }
+            catch { }
+        }
+
+        var session = _remotePcSessionManager.StartSession(profile);
+        if (session == null)
+        {
+            await WriteResponseAsync(writer, 500, "{\"error\":\"Failed to start Remote PC capture/encoder session\"}");
+            return;
+        }
+
+        string responseJson = JsonSerializer.Serialize(new
+        {
+            status = "started",
+            sessionId = session.SessionId,
+            streamPort = session.StreamPort,
+            width = session.Width,
+            height = session.Height,
+            fps = session.TargetFps,
+            codec = session.Codec,
+            hardwareAccelerated = session.IsHardwareAccelerated
+        });
+        await WriteResponseAsync(writer, 200, responseJson);
+    }
+
+    private async Task HandleRemotePcStopAsync(string? authHeader, StreamWriter writer)
+    {
+        if (!ValidateRequestAuthAndSession(authHeader, out var err, out var code))
+        {
+            await WriteResponseAsync(writer, code, $"{{\"error\":\"{err}\"}}");
+            return;
+        }
+
+        _remotePcSessionManager?.StopSession();
+        await WriteResponseAsync(writer, 200, "{\"status\":\"stopped\"}");
     }
 
     private async Task HandleGetSystemStatsAsync(string? authHeader, StreamWriter writer)
