@@ -348,9 +348,27 @@ public sealed class MobileConnectionManager : IMobileConnectionManager
         }
         else
         {
-            OrbitLogger.Warn(LogCategory, $"Reconnection failed for {device.DeviceName}. Device unreachable on LAN.");
-            SetState(MobileConnectionState.ConnectionError, device, "Connection error: device unreachable");
-            _deviceInfoService.InvalidateTelemetry();
+            var remotePresence = _firebasePresenceService?.PeerPresence;
+            if (IsRemotePeerActive(device, remotePresence))
+            {
+                OrbitLogger.Info(LogCategory, $"LAN reconnection failed for {device.DeviceName}, but Firebase remote presence is active. Switching to ConnectedRemote.");
+                lock (_stateLock)
+                {
+                    _connectionState = MobileConnectionState.ConnectedRemote;
+                    if (_activeDevice != null)
+                    {
+                        _activeDevice.IsOnline = true;
+                        _activeDevice.LastKnownStatus = "Remote (Firebase)";
+                    }
+                }
+                RaiseConnectionStateChanged(MobileConnectionState.ConnectedRemote, device);
+            }
+            else
+            {
+                OrbitLogger.Warn(LogCategory, $"Reconnection failed for {device.DeviceName}. Device unreachable on LAN.");
+                SetState(MobileConnectionState.ConnectionError, device, "Connection error: device unreachable");
+                _deviceInfoService.InvalidateTelemetry();
+            }
         }
     }
 

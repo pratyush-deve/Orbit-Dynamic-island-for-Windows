@@ -266,6 +266,7 @@ public sealed class FirebasePresenceService : IFirebasePresenceService
             try
             {
                 await WritePresenceOnlineAsync(linkId, ct);
+                await RefreshPeerPresenceSnapshotAsync(linkId, ct);
                 await Task.Delay(KeepaliveIntervalMs, ct);
             }
             catch (OperationCanceledException)
@@ -309,6 +310,7 @@ public sealed class FirebasePresenceService : IFirebasePresenceService
 
                 backoffMs = 3000;
                 OrbitLogger.Info(LogCategory, $"Firebase SSE presence listener connected for linkId={linkId}.");
+                await RefreshPeerPresenceSnapshotAsync(linkId, ct);
 
                 await using var stream = await resp.Content.ReadAsStreamAsync(ct);
                 using var reader = new StreamReader(stream, Encoding.UTF8);
@@ -316,7 +318,10 @@ public sealed class FirebasePresenceService : IFirebasePresenceService
                 string? currentEvent = null;
                 while (!ct.IsCancellationRequested)
                 {
-                    string? line = await reader.ReadLineAsync(ct);
+                    // Firebase RTDB SSE emits keep-alive every 30s; 65s silence means a dead/stalled socket.
+                    using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    readCts.CancelAfter(TimeSpan.FromSeconds(65));
+                    string? line = await reader.ReadLineAsync(readCts.Token);
                     if (line == null) break;
 
                     if (line.StartsWith("event:", StringComparison.Ordinal))
@@ -333,9 +338,13 @@ public sealed class FirebasePresenceService : IFirebasePresenceService
                     }
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 break;
+            }
+            catch (OperationCanceledException)
+            {
+                OrbitLogger.Warn(LogCategory, "Firebase SSE observer timed out (no keep-alive for 65s). Reconnecting...");
             }
             catch (Exception ex)
             {
@@ -362,28 +371,7 @@ public sealed class FirebasePresenceService : IFirebasePresenceService
 
             string selfDeviceId = (_deviceIdentity?.GetIdentity().DeviceId ?? Environment.MachineName);
             long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            RemotePeerPresenceInfo? peer = null;
-
-            foreach (var prop in doc.RootElement.EnumerateObject())
-            {
-                if (string.Equals(prop.Name, selfDeviceId, StringComparison.OrdinalIgnoreCase)) continue;
-                if (!prop.Value.TryGetProperty("presence", out var p)) continue;
-
-                bool online = p.TryGetProperty("online", out var onProp) && onProp.ValueKind == JsonValueKind.True;
-                long lastSeen = p.TryGetProperty("lastSeen", out var lsProp) && lsProp.TryGetInt64(out var lsVal) ? lsVal : 0L;
-                string devName = p.TryGetProperty("deviceName", out var dnProp) ? dnProp.GetString() ?? "Android Device" : "Android Device";
-                bool isStale = !online || (lastSeen > 0L && (nowMs - lastSeen) > StaleThresholdMs);
-
-                peer = new RemotePeerPresenceInfo
-                {
-                    DeviceId = prop.Name,
-                    DeviceName = devName,
-                    Online = online && !isStale,
-                    LastSeenMs = lastSeen,
-                    IsStale = isStale
-                };
-                break;
-            }
+            RemotePeerPresenceInfo? peer = SelectBestPeerPresence(doc.RootElement, selfDeviceId, nowMs);
 
             RemotePeerPresenceInfo? prev;
             lock (_lock)
@@ -402,6 +390,41 @@ public sealed class FirebasePresenceService : IFirebasePresenceService
         {
             OrbitLogger.Warn(LogCategory, $"Failed to parse peer presence snapshot: {ex.Message}");
         }
+    }
+
+    internal static RemotePeerPresenceInfo? SelectBestPeerPresence(JsonElement devicesRoot, string selfDeviceId, long nowMs)
+    {
+        RemotePeerPresenceInfo? best = null;
+
+        foreach (var prop in devicesRoot.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, selfDeviceId, StringComparison.OrdinalIgnoreCase)) continue;
+            if (prop.Value.ValueKind != JsonValueKind.Object) continue;
+            if (!prop.Value.TryGetProperty("presence", out var p)) continue;
+
+            bool online = p.TryGetProperty("online", out var onProp) && onProp.ValueKind == JsonValueKind.True;
+            long lastSeen = p.TryGetProperty("lastSeen", out var lsProp) && lsProp.TryGetInt64(out var lsVal) ? lsVal : 0L;
+            string devName = p.TryGetProperty("deviceName", out var dnProp) ? dnProp.GetString() ?? "Android Device" : "Android Device";
+            bool isStale = !online || (lastSeen > 0L && (nowMs - lastSeen) > StaleThresholdMs);
+
+            var candidate = new RemotePeerPresenceInfo
+            {
+                DeviceId = prop.Name,
+                DeviceName = devName,
+                Online = online && !isStale,
+                LastSeenMs = lastSeen,
+                IsStale = isStale
+            };
+
+            if (best == null ||
+                (candidate.Online && !best.Online) ||
+                (candidate.Online == best.Online && candidate.LastSeenMs > best.LastSeenMs))
+            {
+                best = candidate;
+            }
+        }
+
+        return best;
     }
 
     private async Task WritePresenceOnlineAsync(string linkId, CancellationToken ct)

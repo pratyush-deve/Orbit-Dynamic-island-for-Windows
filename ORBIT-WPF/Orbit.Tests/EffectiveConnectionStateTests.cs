@@ -96,4 +96,25 @@ public class EffectiveConnectionStateTests
 
         Assert.Equal(MobileConnectionState.Disconnected, state);
     }
+
+    [Fact]
+    public void SelectBestPeerPresence_PrefersActiveOnlinePeerOverStaleOfflinePeer()
+    {
+        long nowMs = 1_700_000_100_000L;
+        string json = $$"""
+        {
+          "win-self": { "presence": { "online": true, "lastSeen": {{nowMs - 1000}}, "deviceName": "KIIT2237" } },
+          "android-old": { "presence": { "online": false, "lastSeen": {{nowMs - 500000}}, "deviceName": "OPPO CPH2519" } },
+          "android-new": { "presence": { "online": true, "lastSeen": {{nowMs - 5000}}, "deviceName": "OPPO CPH2519" } }
+        }
+        """;
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+
+        var selected = FirebasePresenceService.SelectBestPeerPresence(doc.RootElement, "win-self", nowMs);
+
+        Assert.NotNull(selected);
+        Assert.Equal("android-new", selected!.DeviceId);
+        Assert.True(selected.Online);
+        Assert.False(selected.IsStale);
+    }
 }
