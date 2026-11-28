@@ -62,6 +62,28 @@
               ".write": "auth != null && root.child('links').child($linkId).child('acl').child(auth.uid).val() === true && ((!data.exists() && newData.exists() && root.child('links').child($linkId).child('transfers').child('events').child($transferId).exists() && root.child('links').child($linkId).child('transfers').child('events').child($transferId).child('targetUid').val() === auth.uid && newData.child('ackedByUid').val() === auth.uid && newData.child('transferId').val() === $transferId && (newData.child('status').val() === 'Downloading' || newData.child('status').val() === 'Completed' || newData.child('status').val() === 'Failed' || newData.child('status').val() === 'Rejected' || newData.child('status').val() === 'Expired')) || (data.exists() && newData.exists() && data.child('ackedByUid').val() === auth.uid && newData.child('ackedByUid').val() === auth.uid) || (data.exists() && !newData.exists() && !root.child('links').child($linkId).child('transfers').child('events').child($transferId).exists() && (data.child('ackedByUid').val() === auth.uid || root.child('links').child($linkId).child('ownerUid').val() === auth.uid)))"
             }
           }
+        },
+        "ai": {
+          "status": {
+            ".write": "auth != null && root.child('links').child($linkId).child('ownerUid').val() === auth.uid"
+          },
+          "conversations": {
+            "$conversationId": {
+              ".write": "auth != null && root.child('links').child($linkId).child('ownerUid').val() === auth.uid"
+            }
+          },
+          "streams": {
+            "$conversationId": {
+              "$messageId": {
+                ".write": "auth != null && root.child('links').child($linkId).child('ownerUid').val() === auth.uid"
+              }
+            }
+          },
+          "sync": {
+            "$requestId": {
+              ".write": "auth != null && root.child('links').child($linkId).child('ownerUid').val() === auth.uid"
+            }
+          }
         }
       }
     }

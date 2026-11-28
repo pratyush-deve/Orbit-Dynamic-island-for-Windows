@@ -770,6 +770,7 @@ public sealed class MobileLanServer : IMobileLanServer
                 {
                     string convId = path.Substring("/api/mobile/ai/conversations/".Length).Trim('/');
                     if (method == "GET") await HandleGetAiConversationByIdAsync(convId, authHeader, writer);
+                    else if (method == "PUT" || method == "PATCH") await HandleRenameAiConversationAsync(convId, body, authHeader, writer);
                     else if (method == "DELETE") await HandleDeleteAiConversationAsync(convId, authHeader, writer);
                     else await WriteResponseAsync(writer, 405, "{\"error\":\"Method Not Allowed\"}");
                     break;
@@ -2552,6 +2553,58 @@ public sealed class MobileLanServer : IMobileLanServer
         catch (Exception ex)
         {
             OrbitLogger.Warn(LogCategory, $"Failed to retrieve conversation '{conversationId}': {ex.Message}");
+            await WriteResponseAsync(writer, 500, $"{{\"error\":\"{ex.Message}\"}}");
+        }
+    }
+
+    private async Task HandleRenameAiConversationAsync(string conversationId, string body, string? authHeader, StreamWriter writer)
+    {
+        if (!ValidateRequestAuthAndSession(authHeader, out var err, out var code))
+        {
+            await WriteResponseAsync(writer, code, $"{{\"error\":\"{err}\"}}");
+            return;
+        }
+
+        if (_mobileAiService == null)
+        {
+            await WriteResponseAsync(writer, 503, "{\"error\":\"MobileAiService is unavailable\"}");
+            return;
+        }
+
+        string title = "";
+        if (!string.IsNullOrWhiteSpace(body))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.TryGetProperty("title", out var tProp))
+                {
+                    title = tProp.GetString()?.Trim() ?? "";
+                }
+            }
+            catch { }
+        }
+
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            await WriteResponseAsync(writer, 400, "{\"error\":\"Title cannot be empty\"}");
+            return;
+        }
+
+        try
+        {
+            var updated = await _mobileAiService.RenameConversationAsync(conversationId, title);
+            if (updated == null)
+            {
+                await WriteResponseAsync(writer, 404, "{\"error\":\"Conversation not found\"}");
+                return;
+            }
+
+            await WriteResponseAsync(writer, 200, JsonSerializer.Serialize(updated));
+        }
+        catch (Exception ex)
+        {
+            OrbitLogger.Warn(LogCategory, $"Failed to rename conversation '{conversationId}': {ex.Message}");
             await WriteResponseAsync(writer, 500, $"{{\"error\":\"{ex.Message}\"}}");
         }
     }

@@ -171,6 +171,40 @@ public sealed class MobileAiService : IMobileAiService
         );
     }
 
+    public async Task<MobileAiConversation?> RenameConversationAsync(string conversationId, string newTitle, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(conversationId) || string.IsNullOrWhiteSpace(newTitle)) return null;
+
+        string trimmedTitle = newTitle.Trim();
+        var existing = await _conversationRepository.GetConversationAsync(conversationId, cancellationToken).ConfigureAwait(false);
+        if (existing == null || existing.IsDeleted) return null;
+
+        await _conversationRepository.UpdateConversationTitleAsync(conversationId, trimmedTitle, cancellationToken).ConfigureAwait(false);
+
+        LiveAiEventOccurred?.Invoke(new MobileAiEvent(
+            Type: "conversation_updated",
+            ConversationId: conversationId,
+            Text: trimmedTitle
+        ));
+
+        OrbitLogger.Info(LogCategory, $"Renamed conversation '{conversationId}' to '{trimmedTitle}'.");
+
+        var updated = await _conversationRepository.GetConversationAsync(conversationId, cancellationToken).ConfigureAwait(false);
+        if (updated == null) return null;
+
+        return new MobileAiConversation(
+            Id: updated.Id,
+            Title: updated.Title,
+            BackendId: updated.BackendId,
+            WorkspacePath: updated.WorkspacePath,
+            CreatedAtUtc: updated.CreatedAtUtc,
+            UpdatedAtUtc: updated.UpdatedAtUtc,
+            IsPinned: updated.IsPinned,
+            IsArchived: updated.IsArchived,
+            Origin: updated.Origin
+        );
+    }
+
     public async Task SoftDeleteConversationAsync(string conversationId, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(conversationId)) return;

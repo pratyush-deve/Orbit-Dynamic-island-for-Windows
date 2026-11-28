@@ -76,6 +76,8 @@ public interface IMobileAiService : IDisposable
 
     Task<MobileAiConversation> CreateConversationAsync(string? title = null, string origin = "Mobile", string? conversationId = null, CancellationToken cancellationToken = default);
 
+    Task<MobileAiConversation?> RenameConversationAsync(string conversationId, string newTitle, CancellationToken cancellationToken = default);
+
     Task SoftDeleteConversationAsync(string conversationId, CancellationToken cancellationToken = default);
 
     IAsyncEnumerable<MobileAiEvent> StreamPromptAsync(

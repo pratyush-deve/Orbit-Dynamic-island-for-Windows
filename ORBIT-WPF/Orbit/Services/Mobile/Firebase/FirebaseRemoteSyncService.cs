@@ -41,6 +41,7 @@ public sealed class FirebaseRemoteSyncService : IFirebaseRemoteSyncService
     private readonly ISystemControlsService? _systemControlsService;
     private readonly IMobileClipboardService? _clipboardService;
     private readonly IFirebaseFileTransferSyncService? _fileTransferSyncService;
+    private readonly IFirebaseAiSyncService? _aiSyncService;
 
     private readonly HttpClient _httpClient = new() { Timeout = TimeSpan.FromSeconds(10) };
     private readonly HttpClient _sseClient = new() { Timeout = Timeout.InfiniteTimeSpan };
@@ -63,7 +64,8 @@ public sealed class FirebaseRemoteSyncService : IFirebaseRemoteSyncService
         ISystemMonitorService? systemMonitorService = null,
         ISystemControlsService? systemControlsService = null,
         IMobileClipboardService? clipboardService = null,
-        IFirebaseFileTransferSyncService? fileTransferSyncService = null)
+        IFirebaseFileTransferSyncService? fileTransferSyncService = null,
+        IFirebaseAiSyncService? aiSyncService = null)
     {
         _authService = authService;
         _presenceService = presenceService;
@@ -73,6 +75,7 @@ public sealed class FirebaseRemoteSyncService : IFirebaseRemoteSyncService
         _systemControlsService = systemControlsService;
         _clipboardService = clipboardService;
         _fileTransferSyncService = fileTransferSyncService;
+        _aiSyncService = aiSyncService;
 
         if (_systemControlsService != null)
         {
@@ -107,10 +110,12 @@ public sealed class FirebaseRemoteSyncService : IFirebaseRemoteSyncService
         _ = Task.Run(() => ClipboardSseLoopAsync(linkId, cts.Token), cts.Token);
         _ = Task.Run(() => PublishControlsSnapshotInternalAsync(linkId, cts.Token), cts.Token);
         _fileTransferSyncService?.Start(linkId);
+        _aiSyncService?.Start(linkId);
     }
 
     public void Stop()
     {
+        _aiSyncService?.Stop();
         _fileTransferSyncService?.Stop();
         CancellationTokenSource? cts;
         lock (_lock)
@@ -465,12 +470,16 @@ public sealed class FirebaseRemoteSyncService : IFirebaseRemoteSyncService
             await UpdateCommandStatusAsync(linkId, commandId, "Validated", idToken, ct);
             await UpdateCommandStatusAsync(linkId, commandId, "Executing", idToken, ct);
 
-            var (ok, err) = await ExecuteValidatedCommandAsync(commandType, payloadJson);
+            var (ok, err) = commandType.StartsWith("ai.", StringComparison.OrdinalIgnoreCase)
+                ? (_aiSyncService != null
+                    ? await _aiSyncService.HandleCommandAsync(linkId, commandId, commandType, payloadJson, ct)
+                    : (false, "Firebase AI sync service unavailable."))
+                : await ExecuteValidatedCommandAsync(commandType, payloadJson);
             string finalStatus = ok ? "Completed" : "Failed";
             OrbitLogger.Info(LogCategory, $"Remote command {commandId} ({commandType}) -> {finalStatus}");
 
             await WriteAckAndCleanupAsync(linkId, commandId, winDeviceId, finalStatus, err, idToken, ct);
-            if (ok)
+            if (ok && !commandType.StartsWith("ai.", StringComparison.OrdinalIgnoreCase))
             {
                 await PublishControlsSnapshotInternalAsync(linkId, ct);
             }
