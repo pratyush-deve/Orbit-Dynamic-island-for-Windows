@@ -94,6 +94,19 @@ public partial class MainWindow : Window
     private readonly IOllamaServerManager? _ollamaServerManager;
     private readonly Orbit.UI.Panels.MobileDeviceViewModel? _mobileDeviceViewModel;
     private readonly Orbit.Services.Mobile.IWindowsClipboardMonitorService? _windowsClipboardMonitor;
+    private bool _clipboardReactionsEnabled = false;
+    private bool _hasMascotClipboardListener = false;
+    private DispatcherTimer? _fileDockAutoCollapseTimer;
+    private bool _pendingPostFeedMascotReaction = false;
+    public const double FileDockPostFeedCollapseDelaySeconds = 3.0;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool AddClipboardFormatListener(IntPtr hwnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
 
     // AI Response Bubble & Generation state management
     public const double AiResponseBubbleWidth = 380.0;
@@ -400,6 +413,11 @@ public partial class MainWindow : Window
             source.AddHook(ClipboardWndProc);
         }
         _windowsClipboardMonitor?.Initialize(_hwnd);
+        _clipboardReactionsEnabled = _settingsService.CurrentSettings.ClipboardReactionsEnabled;
+        if (_clipboardReactionsEnabled)
+        {
+            EnableMascotClipboardListener();
+        }
 
         try
         {
@@ -417,8 +435,64 @@ public partial class MainWindow : Window
         if (msg == Orbit.Services.Mobile.WindowsClipboardMonitorService.WM_CLIPBOARDUPDATE)
         {
             _windowsClipboardMonitor?.OnClipboardUpdate();
+
+            if (_clipboardReactionsEnabled)
+            {
+                uint seq = ClipboardMetadataDetector.GetClipboardSequenceNumber();
+                var category = ClipboardMetadataDetector.DetectCurrentClipboardCategory();
+                PillMascot?.HandleClipboardReaction(category, seq);
+            }
         }
         return IntPtr.Zero;
+    }
+
+    public void SetClipboardReactionsEnabled(bool enabled)
+    {
+        _clipboardReactionsEnabled = enabled;
+        _settingsService.UpdateClipboardReactions(enabled);
+
+        if (enabled)
+        {
+            EnableMascotClipboardListener();
+        }
+        else
+        {
+            DisableMascotClipboardListener();
+        }
+    }
+
+    private void EnableMascotClipboardListener()
+    {
+        if (_hwnd == IntPtr.Zero || _hasMascotClipboardListener) return;
+        try
+        {
+            if (_windowsClipboardMonitor == null)
+            {
+                _hasMascotClipboardListener = AddClipboardFormatListener(_hwnd);
+            }
+            else
+            {
+                _hasMascotClipboardListener = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            OrbitLogger.Warn(LogCategory, $"Failed to enable mascot clipboard listener: {ex.Message}");
+        }
+    }
+
+    private void DisableMascotClipboardListener()
+    {
+        if (_hwnd == IntPtr.Zero || !_hasMascotClipboardListener) return;
+        try
+        {
+            if (_windowsClipboardMonitor == null)
+            {
+                RemoveClipboardFormatListener(_hwnd);
+            }
+        }
+        catch { }
+        _hasMascotClipboardListener = false;
     }
 
     private void EnsureOverlayZOrder()
@@ -546,6 +620,7 @@ public partial class MainWindow : Window
         }
 
         FileDockPanel.Initialize(_fileDockService);
+        FileDockPanel.FilesDropped += OnFileDockPanelFilesDropped;
 
         if (_attentionManager != null)
         {
@@ -1851,6 +1926,12 @@ public partial class MainWindow : Window
                 MascotContainerGrid.IsHitTestVisible = true;
                 MascotContainerGrid.Opacity = 1.0;
 
+                if (_pendingPostFeedMascotReaction)
+                {
+                    _pendingPostFeedMascotReaction = false;
+                    PillMascot?.HandleDrop(isSupported: true);
+                }
+
                 _overlayService.ReapplyTopmost(_hwnd);
             }
         };
@@ -1918,6 +1999,7 @@ public partial class MainWindow : Window
 
         CancelHoverTimer();
         CancelCollapseDelay();
+        CancelFileDockAutoCollapse();
         OrbitLogger.Info(LogCategory, $"Opening File Dock in {mode} mode.");
 
         var primary = _monitorService.GetPrimaryMonitor();
@@ -1988,6 +2070,7 @@ public partial class MainWindow : Window
     public void CloseFileDock(bool toQuickActions)
     {
         if (_isFileDockTransitioning) return;
+        CancelFileDockAutoCollapse();
         _isFileDockTransitioning = true;
         _fileDockService.CurrentMode = FileDockMode.Closed;
 
@@ -2093,6 +2176,12 @@ public partial class MainWindow : Window
                 MascotContainerGrid.IsHitTestVisible = true;
                 MascotContainerGrid.Opacity = 1.0;
 
+                if (_pendingPostFeedMascotReaction)
+                {
+                    _pendingPostFeedMascotReaction = false;
+                    PillMascot?.HandleDrop(isSupported: true);
+                }
+
                 _overlayService.ReapplyTopmost(_hwnd);
                 OrbitLogger.Info(LogCategory, "File Dock closed completely to idle.");
             };
@@ -2157,7 +2246,10 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (e.Data.GetDataPresent(DataFormats.FileDrop))
+        var dragKind = ClipboardMetadataDetector.DetectDragContentKind(e.Data);
+        PillMascot?.HandleDragEnter(dragKind);
+
+        if (dragKind == Orbit.UI.Mascot.DragContentKind.File)
         {
             e.Effects = DragDropEffects.Copy;
             e.Handled = true;
@@ -2167,6 +2259,11 @@ public partial class MainWindow : Window
                 OpenFileDock(FileDockMode.Temporary);
             }
             FileDockPanel?.SetDragPreviewActive(true);
+        }
+        else if (dragKind != Orbit.UI.Mascot.DragContentKind.Unsupported)
+        {
+            e.Effects = DragDropEffects.Copy;
+            e.Handled = true;
         }
     }
 
@@ -2178,11 +2275,24 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (e.Data.GetDataPresent(DataFormats.FileDrop))
+        var dragKind = ClipboardMetadataDetector.DetectDragContentKind(e.Data);
+        bool isSupported = dragKind != Orbit.UI.Mascot.DragContentKind.Unsupported;
+        if (PillMascot != null)
+        {
+            var mascotPos = e.GetPosition(PillMascot);
+            PillMascot.HandleDragOver(mascotPos, isSupported);
+        }
+
+        if (dragKind == Orbit.UI.Mascot.DragContentKind.File)
         {
             e.Effects = DragDropEffects.Copy;
             e.Handled = true;
             FileDockPanel?.SetDragPreviewActive(true);
+        }
+        else if (isSupported)
+        {
+            e.Effects = DragDropEffects.Copy;
+            e.Handled = true;
         }
         else
         {
@@ -2201,6 +2311,7 @@ public partial class MainWindow : Window
         var pos = e.GetPosition(this);
         if (pos.X < 0 || pos.Y < 0 || pos.X > ActualWidth || pos.Y > ActualHeight)
         {
+            PillMascot?.HandleDragLeaveOrCancel();
             FileDockPanel?.SetDragPreviewActive(false);
 
             if (_fileDockService.CurrentMode == FileDockMode.Temporary && FileDockPanel?.IsDraggingOut != true)
@@ -2219,14 +2330,79 @@ public partial class MainWindow : Window
 
         FileDockPanel?.SetDragPreviewActive(false);
 
-        if (e.Data.GetDataPresent(DataFormats.FileDrop))
+        var dragKind = ClipboardMetadataDetector.DetectDragContentKind(e.Data);
+        bool isSupported = dragKind != Orbit.UI.Mascot.DragContentKind.Unsupported;
+
+        if (dragKind == Orbit.UI.Mascot.DragContentKind.File)
         {
             if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
             {
                 _fileDockService.AddFiles(files);
                 e.Handled = true;
                 OrbitLogger.Info(LogCategory, $"Staged {files.Length} file(s) into File Dock from window drop.");
+                HandleFileDockFed();
             }
+        }
+        else if (isSupported)
+        {
+            PillMascot?.HandleDrop(true);
+            e.Handled = true;
+        }
+        else
+        {
+            PillMascot?.HandleDrop(false);
+        }
+    }
+
+    private void OnFileDockPanelFilesDropped(string[] files)
+    {
+        HandleFileDockFed();
+    }
+
+    private void HandleFileDockFed()
+    {
+        if (_isFileDockOpen)
+        {
+            _pendingPostFeedMascotReaction = true;
+            if (_fileDockService.CurrentMode == FileDockMode.Temporary)
+            {
+                StartFileDockAutoCollapseTimer();
+            }
+        }
+        else
+        {
+            PillMascot?.HandleDrop(isSupported: true);
+        }
+    }
+
+    private void StartFileDockAutoCollapseTimer()
+    {
+        CancelFileDockAutoCollapse();
+        _fileDockAutoCollapseTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(FileDockPostFeedCollapseDelaySeconds)
+        };
+        _fileDockAutoCollapseTimer.Tick += (s, e) =>
+        {
+            CancelFileDockAutoCollapse();
+            if (_isFileDockOpen &&
+                _fileDockService.CurrentMode == FileDockMode.Temporary &&
+                FileDockPanel?.IsDraggingOut != true &&
+                !_isFileDockTransitioning)
+            {
+                OrbitLogger.Info(LogCategory, "Auto-collapsing Temporary File Dock 3s after feed.");
+                CloseFileDock(toQuickActions: false);
+            }
+        };
+        _fileDockAutoCollapseTimer.Start();
+    }
+
+    private void CancelFileDockAutoCollapse()
+    {
+        if (_fileDockAutoCollapseTimer != null)
+        {
+            _fileDockAutoCollapseTimer.Stop();
+            _fileDockAutoCollapseTimer = null;
         }
     }
 
@@ -5739,6 +5915,16 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        CancelFileDockAutoCollapse();
+        if (FileDockPanel != null)
+        {
+            FileDockPanel.FilesDropped -= OnFileDockPanelFilesDropped;
+        }
+        DisableMascotClipboardListener();
+        if (_hwnd != IntPtr.Zero)
+        {
+            HwndSource.FromHwnd(_hwnd)?.RemoveHook(ClipboardWndProc);
+        }
         StopNotesTranslucencyAndRestore(immediate: true);
 
         if (IslandPanel != null)

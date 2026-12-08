@@ -7,6 +7,54 @@ using Orbit.Platform.Windows;
 
 namespace Orbit.UI.Mascot;
 
+public enum MascotInteractionOverlay
+{
+    None,
+    Clipboard,
+    Petting,
+    DragAndDrop,
+    Irritated
+}
+
+public enum DragContentKind
+{
+    Unsupported,
+    File,
+    Image,
+    Text,
+    Url
+}
+
+public enum ClipboardContentCategory
+{
+    None,
+    SmallText,
+    LargeText,
+    Url,
+    Image,
+    File
+}
+
+public sealed class MascotInteractionConfig
+{
+    public TimeSpan PettingWindow { get; set; } = TimeSpan.FromMilliseconds(2200);
+    public int PettingStage1Strokes { get; set; } = 2;
+    public int PettingStage2Strokes { get; set; } = 4;
+    public int PettingStage3Strokes { get; set; } = 6;
+    public TimeSpan PettingCooldown { get; set; } = TimeSpan.FromMilliseconds(1600);
+
+    public TimeSpan ClickWindow { get; set; } = TimeSpan.FromMilliseconds(1600);
+    public int IrritationStage1Clicks { get; set; } = 2;
+    public int IrritationStage2Clicks { get; set; } = 3;
+    public int IrritationStage3Clicks { get; set; } = 5;
+    public TimeSpan IrritationCooldown { get; set; } = TimeSpan.FromMilliseconds(2200);
+
+    public TimeSpan DragDropReactionDuration { get; set; } = TimeSpan.FromMilliseconds(2200);
+    public TimeSpan DragCancelReactionDuration { get; set; } = TimeSpan.FromMilliseconds(550);
+    public TimeSpan ClipboardReactionDuration { get; set; } = TimeSpan.FromMilliseconds(700);
+    public TimeSpan ClipboardReactionThrottle { get; set; } = TimeSpan.FromMilliseconds(2500);
+}
+
 /// <summary>
 /// Interaction logic for EyeMascot.xaml.
 /// Controls expressive pupil tracking within the window and organic idle gaze/blinking.
@@ -41,8 +89,41 @@ public partial class EyeMascot : UserControl
     private static readonly System.Windows.Media.Geometry GeometryMouthError = System.Windows.Media.Geometry.Parse("M 0,2.5 Q 4,0.2 8,2.5");
     private static readonly System.Windows.Media.Geometry GeometryMouthAttention = System.Windows.Media.Geometry.Parse("M 0,2 L 2,0.5 L 4,2 L 6,0.5 L 8,2");
     private static readonly System.Windows.Media.Geometry GeometryMouthCompleted = System.Windows.Media.Geometry.Parse("M 0,0 Q 4,2.8 8,0");
+    private static readonly System.Windows.Media.Geometry GeometryMouthSurprised = System.Windows.Media.Geometry.Parse("M 2,1 A 2,2 0 1 1 6,1 A 2,2 0 1 1 2,1");
 
     private Orbit.Models.AgentState _currentMouthState = Orbit.Models.AgentState.Idle;
+    private Orbit.Models.AgentState _underlyingState = Orbit.Models.AgentState.Idle;
+    private MascotInteractionOverlay _activeOverlay = MascotInteractionOverlay.None;
+    private int _pettingStage = 0;
+    private int _irritationStage = 0;
+    private DragContentKind _activeDragKind = DragContentKind.Unsupported;
+    private ClipboardContentCategory _activeClipboardCategory = ClipboardContentCategory.None;
+    private bool _isSleeping = false;
+    private bool _isInteractionSubscribed = false;
+    private bool _isShowingDropSuccess = false;
+
+    private readonly DispatcherTimer _pettingWindowTimer;
+    private readonly DispatcherTimer _pettingCooldownTimer;
+    private readonly DispatcherTimer _irritationCooldownTimer;
+    private readonly DispatcherTimer _dragReactionTimer;
+    private readonly DispatcherTimer _clipboardReactionTimer;
+    private readonly Queue<DateTime> _recentClickTimestamps = new();
+    private DateTime? _lastPettingStrokeUtc;
+    private DateTime? _lastClipboardReactionUtc;
+    private uint? _lastClipboardSequenceNumber;
+    private bool _isPointerInsideMascot = false;
+    private int _pettingStrokeCount = 0;
+    private Storyboard? _activeOverlayStoryboard;
+
+    public MascotInteractionConfig InteractionConfig { get; } = new();
+    public Orbit.Models.AgentState UnderlyingState => _underlyingState;
+    public MascotInteractionOverlay ActiveOverlay => _activeOverlay;
+    public int PettingStage => _pettingStage;
+    public int IrritationStage => _irritationStage;
+    public DragContentKind ActiveDragKind => _activeDragKind;
+    public ClipboardContentCategory ActiveClipboardCategory => _activeClipboardCategory;
+    public bool IsSleeping => _isSleeping;
+    private bool IsCriticalSystemState => _underlyingState is Orbit.Models.AgentState.Attention or Orbit.Models.AgentState.Error;
 
     /// <summary>
     /// Raised whenever the mascot visual state changes or when the Completed (DONE) hold expires back to Idle.
@@ -112,6 +193,21 @@ public partial class EyeMascot : UserControl
         _glanceTimer.Interval = TimeSpan.FromSeconds(2.8);
         _glanceTimer.Tick += (s, e) => TriggerGlance();
 
+        _pettingWindowTimer = new DispatcherTimer();
+        _pettingWindowTimer.Tick += OnPettingWindowExpired;
+
+        _pettingCooldownTimer = new DispatcherTimer();
+        _pettingCooldownTimer.Tick += OnPettingCooldownExpired;
+
+        _irritationCooldownTimer = new DispatcherTimer();
+        _irritationCooldownTimer.Tick += OnIrritationCooldownExpired;
+
+        _dragReactionTimer = new DispatcherTimer();
+        _dragReactionTimer.Tick += OnDragReactionTimerExpired;
+
+        _clipboardReactionTimer = new DispatcherTimer();
+        _clipboardReactionTimer.Tick += OnClipboardReactionTimerExpired;
+
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
     }
@@ -122,12 +218,32 @@ public partial class EyeMascot : UserControl
         {
             MouthPath.Data = GeometryMouthIdle;
         }
+        SubscribeInteractionEvents();
         StartAnimations();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        UnsubscribeInteractionEvents();
         StopAnimations();
+    }
+
+    private void SubscribeInteractionEvents()
+    {
+        if (_isInteractionSubscribed) return;
+        MouseEnter += OnMascotMouseEnter;
+        MouseLeave += OnMascotMouseLeave;
+        PreviewMouseLeftButtonDown += OnMascotPreviewMouseLeftButtonDown;
+        _isInteractionSubscribed = true;
+    }
+
+    private void UnsubscribeInteractionEvents()
+    {
+        if (!_isInteractionSubscribed) return;
+        MouseEnter -= OnMascotMouseEnter;
+        MouseLeave -= OnMascotMouseLeave;
+        PreviewMouseLeftButtonDown -= OnMascotPreviewMouseLeftButtonDown;
+        _isInteractionSubscribed = false;
     }
 
     public void StartAnimations()
@@ -141,6 +257,16 @@ public partial class EyeMascot : UserControl
     {
         _blinkTimer.Stop();
         _glanceTimer.Stop();
+        _pettingWindowTimer.Stop();
+        _pettingCooldownTimer.Stop();
+        _irritationCooldownTimer.Stop();
+        _dragReactionTimer.Stop();
+        _clipboardReactionTimer.Stop();
+        _activeDragKind = DragContentKind.Unsupported;
+        _activeClipboardCategory = ClipboardContentCategory.None;
+        _dragReactionTimer.Stop();
+        _clipboardReactionTimer.Stop();
+        StopOverlayAnimations();
         CancelDoneHold();
     }
 
@@ -160,7 +286,14 @@ public partial class EyeMascot : UserControl
             LeftEyePill == null || RightEyePill == null) return;
 
         // Never close eyes or alter visuals if in Working, Completed, or alert state
-        if (_currentMouthState != Orbit.Models.AgentState.Idle || _isHoldingDoneState) return;
+        if (_underlyingState != Orbit.Models.AgentState.Idle || _isHoldingDoneState) return;
+
+        _isSleeping = true;
+        if (_activeOverlay != MascotInteractionOverlay.None)
+        {
+            ClearInteractionOverlay(immediate: true);
+        }
+        ResetInteractionCounters();
 
         _glanceTimer.Stop();
         _blinkTimer.Stop();
@@ -187,8 +320,14 @@ public partial class EyeMascot : UserControl
         if (LeftClosedEye == null || RightClosedEye == null ||
             LeftEyePill == null || RightEyePill == null) return;
 
+        _isSleeping = false;
+        if (_activeOverlay != MascotInteractionOverlay.None)
+        {
+            return;
+        }
+
         // In Working state: strictly keep white capsule pills hidden and focused purple working eyes active
-        if (_currentMouthState == Orbit.Models.AgentState.Working)
+        if (_underlyingState == Orbit.Models.AgentState.Working)
         {
             LeftClosedEye.BeginAnimation(OpacityProperty, null);
             RightClosedEye.BeginAnimation(OpacityProperty, null);
@@ -222,7 +361,7 @@ public partial class EyeMascot : UserControl
         }
 
         // In Completed state: strictly keep white capsule pills hidden and smiling eyes active
-        if (_currentMouthState == Orbit.Models.AgentState.Completed || _isHoldingDoneState)
+        if (_underlyingState == Orbit.Models.AgentState.Completed || _isHoldingDoneState)
         {
             LeftClosedEye.BeginAnimation(OpacityProperty, null);
             RightClosedEye.BeginAnimation(OpacityProperty, null);
@@ -293,9 +432,11 @@ public partial class EyeMascot : UserControl
     /// </summary>
     public void TriggerBlink(bool isDoubleBlink = false)
     {
-        if (_currentMouthState == Orbit.Models.AgentState.Working)
+        if (_underlyingState == Orbit.Models.AgentState.Working ||
+            _activeOverlay != MascotInteractionOverlay.None ||
+            _isSleeping)
         {
-            return; // Maintain rock-solid, focused concentration during active work
+            return; // Maintain rock-solid, focused concentration during active work or interaction overlays
         }
 
         var blinkAnimation = new DoubleAnimationUsingKeyFrames
@@ -338,9 +479,11 @@ public partial class EyeMascot : UserControl
     /// </summary>
     public void TrackCursor(Point cursorRelativeToMascot)
     {
-        if (_currentMouthState == Orbit.Models.AgentState.Working)
+        if (_underlyingState == Orbit.Models.AgentState.Working ||
+            _activeOverlay != MascotInteractionOverlay.None ||
+            _isSleeping)
         {
-            return; // Maintain rock-solid, focused concentration during active work
+            return; // Maintain rock-solid, focused concentration during active work or interaction overlays
         }
 
         bool wasIdle = !_isTrackingCursor;
@@ -413,7 +556,10 @@ public partial class EyeMascot : UserControl
         AnimatePupilsIndividual(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, TimeSpan.FromMilliseconds(280));
 
         // Resume natural idle glance timer only in Idle state
-        if (_currentMouthState == Orbit.Models.AgentState.Idle && !_isHoldingDoneState)
+        if (_underlyingState == Orbit.Models.AgentState.Idle &&
+            !_isHoldingDoneState &&
+            _activeOverlay == MascotInteractionOverlay.None &&
+            !_isSleeping)
         {
             _glanceTimer.Interval = TimeSpan.FromSeconds(2.0 + (_random.NextDouble() * 1.5));
             _glanceTimer.Start();
@@ -490,7 +636,10 @@ public partial class EyeMascot : UserControl
     /// </summary>
     private void TriggerGlance()
     {
-        if (_isTrackingCursor || _currentMouthState == Orbit.Models.AgentState.Working) return;
+        if (_isTrackingCursor ||
+            _underlyingState == Orbit.Models.AgentState.Working ||
+            _activeOverlay != MascotInteractionOverlay.None ||
+            _isSleeping) return;
 
         // Sample global cursor position via Win32 (sub-microsecond instantaneous check)
         bool hasCursor = NativeMethods.GetCursorPos(out NativeMethods.POINT cursorPt);
@@ -704,15 +853,28 @@ public partial class EyeMascot : UserControl
             CancelDoneHold();
             _isDoneExpired = false;
             _lastCompletedMessage = null;
-            ApplyVisualState(Orbit.Models.AgentState.Working);
+            _underlyingState = Orbit.Models.AgentState.Working;
+            if (_activeOverlay == MascotInteractionOverlay.None && !_isSleeping)
+            {
+                ApplyVisualState(Orbit.Models.AgentState.Working);
+            }
             return;
         }
 
         if (state == Orbit.Models.AgentState.Attention || state == Orbit.Models.AgentState.Error)
         {
-            // Attention/Error cancels any DONE hold immediately
+            // Attention/Error cancels any DONE hold and lower-priority interaction overlays immediately
             CancelDoneHold();
-            ApplyVisualState(state);
+            _underlyingState = state;
+            if (_activeOverlay != MascotInteractionOverlay.None)
+            {
+                ClearInteractionOverlay(immediate: true);
+                ResetInteractionCounters();
+            }
+            if (!_isSleeping)
+            {
+                ApplyVisualState(state);
+            }
             return;
         }
 
@@ -721,15 +883,23 @@ public partial class EyeMascot : UserControl
             // Avoid re-triggering if this specific completion already timed out into Idle
             if (_isDoneExpired && _lastCompletedMessage == message)
             {
-                ApplyVisualState(Orbit.Models.AgentState.Idle);
+                _underlyingState = Orbit.Models.AgentState.Idle;
+                if (_activeOverlay == MascotInteractionOverlay.None && !_isSleeping)
+                {
+                    ApplyVisualState(Orbit.Models.AgentState.Idle);
+                }
                 return;
             }
 
             _lastCompletedMessage = message;
             _isDoneExpired = false;
             _isHoldingDoneState = true;
+            _underlyingState = Orbit.Models.AgentState.Completed;
             StartDoneTimer();
-            ApplyVisualState(Orbit.Models.AgentState.Completed);
+            if (_activeOverlay == MascotInteractionOverlay.None && !_isSleeping)
+            {
+                ApplyVisualState(Orbit.Models.AgentState.Completed);
+            }
             return;
         }
 
@@ -737,11 +907,16 @@ public partial class EyeMascot : UserControl
         if (_isHoldingDoneState)
         {
             // Keep green DONE indicator visible for the remainder of the 15-20s timeout
+            _underlyingState = Orbit.Models.AgentState.Completed;
             return;
         }
 
         CancelDoneHold();
-        ApplyVisualState(Orbit.Models.AgentState.Idle);
+        _underlyingState = Orbit.Models.AgentState.Idle;
+        if (_activeOverlay == MascotInteractionOverlay.None && !_isSleeping)
+        {
+            ApplyVisualState(Orbit.Models.AgentState.Idle);
+        }
     }
 
     private void StartDoneTimer()
@@ -763,9 +938,13 @@ public partial class EyeMascot : UserControl
 
             _isHoldingDoneState = false;
             _isDoneExpired = true;
+            _underlyingState = Orbit.Models.AgentState.Idle;
 
-            // Return to Idle state
-            ApplyVisualState(Orbit.Models.AgentState.Idle);
+            // Return to Idle state if no interaction overlay is active
+            if (_activeOverlay == MascotInteractionOverlay.None && !_isSleeping)
+            {
+                ApplyVisualState(Orbit.Models.AgentState.Idle);
+            }
         };
         _donePersistenceTimer.Start();
     }
@@ -797,7 +976,7 @@ public partial class EyeMascot : UserControl
             _ => GeometryMouthIdle
         };
 
-        if (_currentMouthState == state && MouthPath.Data != null)
+        if (_currentMouthState == state && MouthPath.Data == targetGeometry)
         {
             return;
         }
@@ -901,22 +1080,32 @@ public partial class EyeMascot : UserControl
                     if (LeftWorkingGlow != null) LeftWorkingGlow.Color = workingGlowColor;
                     if (RightWorkingGlow != null) RightWorkingGlow.Color = workingGlowColor;
 
-                    var workingFadeIn = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = fadeEase };
-                    LeftWorkingEye.BeginAnimation(OpacityProperty, workingFadeIn);
-                    RightWorkingEye.BeginAnimation(OpacityProperty, workingFadeIn);
-
-                    // Subtle, premium glow breathing pulse on drop shadow
-                    var glowPulse = new DoubleAnimation
+                    if (!IsLoaded)
                     {
-                        From = 10.0,
-                        To = 14.0,
-                        Duration = TimeSpan.FromMilliseconds(1200),
-                        AutoReverse = true,
-                        RepeatBehavior = RepeatBehavior.Forever,
-                        EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
-                    };
-                    LeftWorkingGlow?.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.BlurRadiusProperty, glowPulse);
-                    RightWorkingGlow?.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.BlurRadiusProperty, glowPulse);
+                        LeftWorkingEye.BeginAnimation(OpacityProperty, null);
+                        RightWorkingEye.BeginAnimation(OpacityProperty, null);
+                        LeftWorkingEye.Opacity = 1.0;
+                        RightWorkingEye.Opacity = 1.0;
+                    }
+                    else
+                    {
+                        var workingFadeIn = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = fadeEase };
+                        LeftWorkingEye.BeginAnimation(OpacityProperty, workingFadeIn);
+                        RightWorkingEye.BeginAnimation(OpacityProperty, workingFadeIn);
+
+                        // Subtle, premium glow breathing pulse on drop shadow
+                        var glowPulse = new DoubleAnimation
+                        {
+                            From = 10.0,
+                            To = 14.0,
+                            Duration = TimeSpan.FromMilliseconds(1200),
+                            AutoReverse = true,
+                            RepeatBehavior = RepeatBehavior.Forever,
+                            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+                        };
+                        LeftWorkingGlow?.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.BlurRadiusProperty, glowPulse);
+                        RightWorkingGlow?.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.BlurRadiusProperty, glowPulse);
+                    }
                 }
 
                 // Concentrated flat horizontal mouth stroke
@@ -930,16 +1119,31 @@ public partial class EyeMascot : UserControl
                 StopEyeRings();
                 ResetWorkingEyeState();
 
-                var pillFadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = fadeEase };
-                LeftEyePill.BeginAnimation(OpacityProperty, pillFadeOut);
-                RightEyePill.BeginAnimation(OpacityProperty, pillFadeOut);
+                if (!IsLoaded)
+                {
+                    LeftEyePill.BeginAnimation(OpacityProperty, null);
+                    RightEyePill.BeginAnimation(OpacityProperty, null);
+                    LeftEyePill.Opacity = 0.0;
+                    RightEyePill.Opacity = 0.0;
 
-                var smileFadeIn = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = fadeEase };
-                LeftSmilingEye.BeginAnimation(OpacityProperty, smileFadeIn);
-                RightSmilingEye.BeginAnimation(OpacityProperty, smileFadeIn);
+                    LeftSmilingEye.BeginAnimation(OpacityProperty, null);
+                    RightSmilingEye.BeginAnimation(OpacityProperty, null);
+                    LeftSmilingEye.Opacity = 1.0;
+                    RightSmilingEye.Opacity = 1.0;
+                }
+                else
+                {
+                    var pillFadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = fadeEase };
+                    LeftEyePill.BeginAnimation(OpacityProperty, pillFadeOut);
+                    RightEyePill.BeginAnimation(OpacityProperty, pillFadeOut);
 
-                // Uplift mouth slightly in Done state
-                MouthTransform?.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(-4.0, TimeSpan.FromMilliseconds(200)) { EasingFunction = fadeEase });
+                    var smileFadeIn = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = fadeEase };
+                    LeftSmilingEye.BeginAnimation(OpacityProperty, smileFadeIn);
+                    RightSmilingEye.BeginAnimation(OpacityProperty, smileFadeIn);
+
+                    // Uplift mouth slightly in Done state
+                    MouthTransform?.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(-4.0, TimeSpan.FromMilliseconds(200)) { EasingFunction = fadeEase });
+                }
 
                 if (MouthPath != null) MouthPath.Stroke = BrushCompletedBorder;
                 break;
@@ -1076,10 +1280,1017 @@ public partial class EyeMascot : UserControl
     /// </summary>
     public void ResetToIdle(bool immediate = false)
     {
+        _isSleeping = false;
+        _underlyingState = Orbit.Models.AgentState.Idle;
+        ClearInteractionOverlay(immediate: true);
+        ResetInteractionCounters();
         CancelDoneHold();
         _isAiGeneratingMode = false;
         ResetAiWorkingEyeColors();
         ApplyVisualState(Orbit.Models.AgentState.Idle);
         RestoreNormalEyes(immediate ? TimeSpan.Zero : TimeSpan.FromMilliseconds(200));
     }
+
+    #region Petting & Irritated Interaction Overlays
+
+    private void OnMascotMouseEnter(object sender, MouseEventArgs e)
+    {
+        HandlePettingMouseEnter();
+    }
+
+    private void OnMascotMouseLeave(object sender, MouseEventArgs e)
+    {
+        HandlePettingMouseLeave();
+    }
+
+    private void OnMascotPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        HandleMascotClick();
+    }
+
+    /// <summary>
+    /// Records pointer entry for petting stroke detection.
+    /// </summary>
+    public void HandlePettingMouseEnter(DateTime? utcNow = null)
+    {
+        if (_isSleeping) return;
+
+        var now = utcNow ?? DateTime.UtcNow;
+        if (_lastPettingStrokeUtc.HasValue && (now - _lastPettingStrokeUtc.Value) > InteractionConfig.PettingWindow)
+        {
+            _pettingStrokeCount = 0;
+        }
+
+        _isPointerInsideMascot = true;
+    }
+
+    /// <summary>
+    /// Records pointer exit and counts a completed petting stroke when preceded by an entry.
+    /// </summary>
+    public void HandlePettingMouseLeave(DateTime? utcNow = null)
+    {
+        if (!_isPointerInsideMascot) return;
+        _isPointerInsideMascot = false;
+
+        if (_isSleeping || IsCriticalSystemState || _activeOverlay >= MascotInteractionOverlay.DragAndDrop)
+        {
+            return;
+        }
+
+        var now = utcNow ?? DateTime.UtcNow;
+        if (_lastPettingStrokeUtc.HasValue && (now - _lastPettingStrokeUtc.Value) > InteractionConfig.PettingWindow)
+        {
+            _pettingStrokeCount = 0;
+        }
+
+        _lastPettingStrokeUtc = now;
+        _pettingStrokeCount++;
+
+        _pettingWindowTimer.Stop();
+        _pettingWindowTimer.Interval = InteractionConfig.PettingWindow;
+        _pettingWindowTimer.Start();
+
+        int stage = _pettingStrokeCount >= InteractionConfig.PettingStage3Strokes ? 3
+            : _pettingStrokeCount >= InteractionConfig.PettingStage2Strokes ? 2
+            : _pettingStrokeCount >= InteractionConfig.PettingStage1Strokes ? 1
+            : 0;
+
+        if (stage > 0)
+        {
+            ActivatePettingStage(stage);
+        }
+    }
+
+    /// <summary>
+    /// Records a click on the mascot and escalates irritation if rapid clicks occur within the configured window.
+    /// </summary>
+    public void HandleMascotClick(DateTime? utcNow = null)
+    {
+        if (_isSleeping || IsCriticalSystemState) return;
+
+        var now = utcNow ?? DateTime.UtcNow;
+        _recentClickTimestamps.Enqueue(now);
+
+        while (_recentClickTimestamps.Count > 0 &&
+               (now - _recentClickTimestamps.Peek()) > InteractionConfig.ClickWindow)
+        {
+            _recentClickTimestamps.Dequeue();
+        }
+
+        int clicks = _recentClickTimestamps.Count;
+        int stage = clicks >= InteractionConfig.IrritationStage3Clicks ? 3
+            : clicks >= InteractionConfig.IrritationStage2Clicks ? 2
+            : clicks >= InteractionConfig.IrritationStage1Clicks ? 1
+            : 0;
+
+        if (stage > 0)
+        {
+            ActivateIrritationStage(stage);
+        }
+    }
+
+    /// <summary>
+    /// Ends any active petting or irritation overlay and smoothly restores the preserved underlying state.
+    /// </summary>
+    public void EndInteractionOverlay(bool immediate = false)
+    {
+        if (_activeOverlay == MascotInteractionOverlay.None) return;
+
+        ClearInteractionOverlay(immediate);
+        ResetInteractionCounters();
+
+        if (!_isSleeping)
+        {
+            var targetState = _isHoldingDoneState
+                ? Orbit.Models.AgentState.Completed
+                : _underlyingState;
+            ApplyVisualState(targetState);
+        }
+    }
+
+    private void OnPettingWindowExpired(object? sender, EventArgs e)
+    {
+        _pettingWindowTimer.Stop();
+        _pettingStrokeCount = 0;
+        _lastPettingStrokeUtc = null;
+    }
+
+    private void OnPettingCooldownExpired(object? sender, EventArgs e)
+    {
+        _pettingCooldownTimer.Stop();
+        if (_activeOverlay == MascotInteractionOverlay.Petting)
+        {
+            EndInteractionOverlay(immediate: false);
+        }
+    }
+
+    private void OnIrritationCooldownExpired(object? sender, EventArgs e)
+    {
+        _irritationCooldownTimer.Stop();
+        _recentClickTimestamps.Clear();
+        if (_activeOverlay == MascotInteractionOverlay.Irritated)
+        {
+            EndInteractionOverlay(immediate: false);
+        }
+    }
+
+    private void ResetInteractionCounters()
+    {
+        _isPointerInsideMascot = false;
+        _pettingStrokeCount = 0;
+        _lastPettingStrokeUtc = null;
+        _recentClickTimestamps.Clear();
+        _pettingWindowTimer.Stop();
+        _pettingCooldownTimer.Stop();
+        _irritationCooldownTimer.Stop();
+        _dragReactionTimer.Stop();
+        _clipboardReactionTimer.Stop();
+        _activeDragKind = DragContentKind.Unsupported;
+        _activeClipboardCategory = ClipboardContentCategory.None;
+    }
+
+    private void ActivatePettingStage(int stage)
+    {
+        if (_activeOverlay >= MascotInteractionOverlay.DragAndDrop || _isSleeping || IsCriticalSystemState) return;
+
+        if (_activeOverlay == MascotInteractionOverlay.Clipboard)
+        {
+            _clipboardReactionTimer.Stop();
+            _activeClipboardCategory = ClipboardContentCategory.None;
+        }
+
+        _activeOverlay = MascotInteractionOverlay.Petting;
+        _pettingStage = stage;
+        _irritationStage = 0;
+
+        _blinkTimer.Stop();
+        _glanceTimer.Stop();
+
+        _pettingCooldownTimer.Stop();
+        _pettingCooldownTimer.Interval = InteractionConfig.PettingCooldown;
+        _pettingCooldownTimer.Start();
+
+        ApplyPettingVisuals(stage);
+    }
+
+    private void ActivateIrritationStage(int stage)
+    {
+        if (_isSleeping || IsCriticalSystemState) return;
+
+        // Click irritation takes priority over DragAndDrop, Petting, and Clipboard
+        if (_activeOverlay == MascotInteractionOverlay.Petting ||
+            _activeOverlay == MascotInteractionOverlay.DragAndDrop ||
+            _activeOverlay == MascotInteractionOverlay.Clipboard)
+        {
+            _pettingCooldownTimer.Stop();
+            _pettingWindowTimer.Stop();
+            _dragReactionTimer.Stop();
+            _clipboardReactionTimer.Stop();
+            _pettingStrokeCount = 0;
+            _lastPettingStrokeUtc = null;
+            _pettingStage = 0;
+            _activeDragKind = DragContentKind.Unsupported;
+            _activeClipboardCategory = ClipboardContentCategory.None;
+        }
+
+        _activeOverlay = MascotInteractionOverlay.Irritated;
+        _irritationStage = stage;
+
+        _blinkTimer.Stop();
+        _glanceTimer.Stop();
+
+        _irritationCooldownTimer.Stop();
+        _irritationCooldownTimer.Interval = InteractionConfig.IrritationCooldown;
+        _irritationCooldownTimer.Start();
+
+        ApplyIrritationVisuals(stage);
+    }
+
+    private void ApplyPettingVisuals(int stage)
+    {
+        StopOverlayAnimations();
+        HideBaseEyesForOverlay();
+        HideIrritationOverlays(immediate: true);
+
+        var easeOut = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+        var sb = new Storyboard();
+
+        // Happy crescent eyes
+        double eyeOpacity = stage == 1 ? 0.90 : 1.0;
+        double eyeScale = stage switch { 1 => 0.94, 2 => 1.0, _ => 1.10 };
+        double glowBlur = stage switch { 1 => 13.0, 2 => 15.0, _ => 17.0 };
+
+        if (LeftHappyEye != null && RightHappyEye != null)
+        {
+            AddOverlayAnimation(sb, LeftHappyEye, OpacityProperty, new DoubleAnimation(eyeOpacity, TimeSpan.FromMilliseconds(160)) { EasingFunction = easeOut });
+            AddOverlayAnimation(sb, RightHappyEye, OpacityProperty, new DoubleAnimation(eyeOpacity, TimeSpan.FromMilliseconds(160)) { EasingFunction = easeOut });
+        }
+        if (LeftHappyEyeScale != null && RightHappyEyeScale != null)
+        {
+            AddOverlayAnimation(sb, LeftHappyEyeScale, System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(eyeScale, TimeSpan.FromMilliseconds(180)) { EasingFunction = easeOut });
+            AddOverlayAnimation(sb, LeftHappyEyeScale, System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(eyeScale, TimeSpan.FromMilliseconds(180)) { EasingFunction = easeOut });
+            AddOverlayAnimation(sb, RightHappyEyeScale, System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(eyeScale, TimeSpan.FromMilliseconds(180)) { EasingFunction = easeOut });
+            AddOverlayAnimation(sb, RightHappyEyeScale, System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(eyeScale, TimeSpan.FromMilliseconds(180)) { EasingFunction = easeOut });
+        }
+        if (LeftHappyGlow != null && RightHappyGlow != null)
+        {
+            var glowColor = stage >= 2
+                ? (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#FDE68A")
+                : (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#F9A8D4");
+            AddOverlayAnimation(sb, LeftHappyGlow, System.Windows.Media.Effects.DropShadowEffect.BlurRadiusProperty, new DoubleAnimation(glowBlur, TimeSpan.FromMilliseconds(180)));
+            AddOverlayAnimation(sb, RightHappyGlow, System.Windows.Media.Effects.DropShadowEffect.BlurRadiusProperty, new DoubleAnimation(glowBlur, TimeSpan.FromMilliseconds(180)));
+            AddOverlayAnimation(sb, LeftHappyGlow, System.Windows.Media.Effects.DropShadowEffect.ColorProperty, new ColorAnimation(glowColor, TimeSpan.FromMilliseconds(180)));
+            AddOverlayAnimation(sb, RightHappyGlow, System.Windows.Media.Effects.DropShadowEffect.ColorProperty, new ColorAnimation(glowColor, TimeSpan.FromMilliseconds(180)));
+        }
+
+        // Cheek blush (Stage 2+)
+        double blushOpacity = stage >= 3 ? 0.85 : (stage == 2 ? 0.65 : 0.0);
+        if (LeftBlush != null && RightBlush != null)
+        {
+            AddOverlayAnimation(sb, LeftBlush, OpacityProperty, new DoubleAnimation(blushOpacity, TimeSpan.FromMilliseconds(200)));
+            AddOverlayAnimation(sb, RightBlush, OpacityProperty, new DoubleAnimation(blushOpacity, TimeSpan.FromMilliseconds(200)));
+        }
+
+        // Mouth expression: happy curve
+        if (MouthPath != null)
+        {
+            // Immediately shut the surprised 'o' mouth into a satisfied closed smile after feeding
+            MouthPath.Data = GeometryMouthIdle;
+            MouthPath.Stroke = System.Windows.Media.Brushes.White;
+        }
+        if (LeftBlush != null && RightBlush != null)
+        {
+            AddOverlayAnimation(sb, LeftBlush, OpacityProperty, new DoubleAnimation(0.55, TimeSpan.FromMilliseconds(220)));
+            AddOverlayAnimation(sb, RightBlush, OpacityProperty, new DoubleAnimation(0.55, TimeSpan.FromMilliseconds(220)));
+        }
+
+        // Motion per stage (all on MascotContainer overlay transforms)
+        if (stage == 1 && MascotOverlayTranslate != null)
+        {
+            var bounce = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(320) };
+            bounce.KeyFrames.Add(new EasingDoubleKeyFrame(-2.5, KeyTime.FromPercent(0.45), easeOut));
+            bounce.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromPercent(1.0), easeOut));
+            AddOverlayAnimation(sb, MascotOverlayTranslate, System.Windows.Media.TranslateTransform.YProperty, bounce);
+        }
+        else if (stage == 2 && MascotOverlayTranslate != null && MascotOverlayScale != null)
+        {
+            var sine = new SineEase { EasingMode = EasingMode.EaseInOut };
+            AddOverlayAnimation(sb, MascotOverlayTranslate, System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(0.0, -2.0, TimeSpan.FromMilliseconds(320))
+            {
+                AutoReverse = true,
+                RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = sine
+            });
+            AddOverlayAnimation(sb, MascotOverlayScale, System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, 0.93, TimeSpan.FromMilliseconds(320))
+            {
+                AutoReverse = true,
+                RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = sine
+            });
+        }
+        else if (stage >= 3 && MascotOverlayTranslate != null && MascotOverlayRotate != null)
+        {
+            var sine = new SineEase { EasingMode = EasingMode.EaseInOut };
+            AddOverlayAnimation(sb, MascotOverlayTranslate, System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(0.0, -2.5, TimeSpan.FromMilliseconds(260))
+            {
+                AutoReverse = true,
+                RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = sine
+            });
+            AddOverlayAnimation(sb, MascotOverlayRotate, System.Windows.Media.RotateTransform.AngleProperty, new DoubleAnimation(-4.0, 4.0, TimeSpan.FromMilliseconds(280))
+            {
+                AutoReverse = true,
+                RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = sine
+            });
+
+            if (PetSparkle1 != null && PetSparkle2 != null && PetSparkle1Scale != null && PetSparkle2Scale != null)
+            {
+                AddOverlayAnimation(sb, PetSparkle1, OpacityProperty, new DoubleAnimation(0.25, 1.0, TimeSpan.FromMilliseconds(350)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
+                AddOverlayAnimation(sb, PetSparkle2, OpacityProperty, new DoubleAnimation(1.0, 0.25, TimeSpan.FromMilliseconds(350)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
+                AddOverlayAnimation(sb, PetSparkle1Scale, System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(0.6, 1.05, TimeSpan.FromMilliseconds(350)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
+                AddOverlayAnimation(sb, PetSparkle1Scale, System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(0.6, 1.05, TimeSpan.FromMilliseconds(350)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
+                AddOverlayAnimation(sb, PetSparkle2Scale, System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(1.05, 0.6, TimeSpan.FromMilliseconds(350)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
+                AddOverlayAnimation(sb, PetSparkle2Scale, System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(1.05, 0.6, TimeSpan.FromMilliseconds(350)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
+            }
+        }
+
+        _activeOverlayStoryboard = sb;
+        sb.Begin(this, true);
+    }
+
+    private void ApplyIrritationVisuals(int stage)
+    {
+        StopOverlayAnimations();
+        HidePettingOverlays(immediate: true);
+
+        var easeOut = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+        var sb = new Storyboard();
+
+        if (stage == 1)
+        {
+            // Mild irritation / suspicious: slightly narrowed normal eyes + subtle downward angle
+            if (LeftWorkingEye != null) LeftWorkingEye.Opacity = 0.0;
+            if (RightWorkingEye != null) RightWorkingEye.Opacity = 0.0;
+            if (LeftSmilingEye != null) LeftSmilingEye.Opacity = 0.0;
+            if (RightSmilingEye != null) RightSmilingEye.Opacity = 0.0;
+            if (LeftClosedEye != null) LeftClosedEye.Opacity = 0.0;
+            if (RightClosedEye != null) RightClosedEye.Opacity = 0.0;
+            if (LeftAngryEye != null) LeftAngryEye.Opacity = 0.0;
+            if (RightAngryEye != null) RightAngryEye.Opacity = 0.0;
+
+            if (LeftEyePill != null && RightEyePill != null)
+            {
+                AddOverlayAnimation(sb, LeftEyePill, OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(120)));
+                AddOverlayAnimation(sb, RightEyePill, OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(120)));
+            }
+            if (LeftEyeScale != null && RightEyeScale != null)
+            {
+                AddOverlayAnimation(sb, LeftEyeScale, System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(0.68, TimeSpan.FromMilliseconds(140)) { EasingFunction = easeOut });
+                AddOverlayAnimation(sb, RightEyeScale, System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(0.68, TimeSpan.FromMilliseconds(140)) { EasingFunction = easeOut });
+            }
+            if (MascotOverlayTranslate != null && MascotOverlayRotate != null)
+            {
+                AddOverlayAnimation(sb, MascotOverlayTranslate, System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140)));
+                AddOverlayAnimation(sb, MascotOverlayRotate, System.Windows.Media.RotateTransform.AngleProperty, new DoubleAnimation(-2.5, TimeSpan.FromMilliseconds(140)));
+            }
+            if (MouthPath != null)
+            {
+                MouthPath.Data = GeometryMouthWorking;
+                MouthPath.Stroke = System.Windows.Media.Brushes.White;
+            }
+        }
+        else
+        {
+            // Annoyed (stage 2) & Extremely Irritated (stage 3): angry eye paths
+            HideBaseEyesForOverlay();
+            if (LeftEyeScale != null && RightEyeScale != null)
+            {
+                LeftEyeScale.ScaleY = 1.0;
+                RightEyeScale.ScaleY = 1.0;
+            }
+
+            var angryColor = stage >= 3
+                ? (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#EF4444")
+                : (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#FCA5A5");
+
+            if (LeftAngryEye != null && RightAngryEye != null)
+            {
+                LeftAngryEye.Fill = new System.Windows.Media.SolidColorBrush(angryColor);
+                RightAngryEye.Fill = new System.Windows.Media.SolidColorBrush(angryColor);
+                AddOverlayAnimation(sb, LeftAngryEye, OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(120)));
+                AddOverlayAnimation(sb, RightAngryEye, OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(120)));
+            }
+            if (LeftAngryEyeScale != null && RightAngryEyeScale != null)
+            {
+                double squintY = stage >= 3 ? 0.78 : 0.88;
+                AddOverlayAnimation(sb, LeftAngryEyeScale, System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(squintY, TimeSpan.FromMilliseconds(140)));
+                AddOverlayAnimation(sb, RightAngryEyeScale, System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(squintY, TimeSpan.FromMilliseconds(140)));
+            }
+
+            if (stage == 2 && MascotOverlayTranslate != null)
+            {
+                var shift = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(260) };
+                shift.KeyFrames.Add(new EasingDoubleKeyFrame(-2.0, KeyTime.FromPercent(0.35), easeOut));
+                shift.KeyFrames.Add(new EasingDoubleKeyFrame(1.5, KeyTime.FromPercent(0.75), easeOut));
+                shift.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromPercent(1.0), easeOut));
+                AddOverlayAnimation(sb, MascotOverlayTranslate, System.Windows.Media.TranslateTransform.XProperty, shift);
+                if (MouthPath != null)
+                {
+                    MouthPath.Data = GeometryMouthError;
+                    MouthPath.Stroke = BrushAttentionBorder;
+                }
+            }
+            else if (stage >= 3 && MascotOverlayTranslate != null)
+            {
+                var shake = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(320) };
+                shake.KeyFrames.Add(new LinearDoubleKeyFrame(-3.5, KeyTime.FromPercent(0.15)));
+                shake.KeyFrames.Add(new LinearDoubleKeyFrame(3.5, KeyTime.FromPercent(0.35)));
+                shake.KeyFrames.Add(new LinearDoubleKeyFrame(-2.5, KeyTime.FromPercent(0.55)));
+                shake.KeyFrames.Add(new LinearDoubleKeyFrame(2.5, KeyTime.FromPercent(0.75)));
+                shake.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromPercent(1.0)));
+                AddOverlayAnimation(sb, MascotOverlayTranslate, System.Windows.Media.TranslateTransform.XProperty, shake);
+
+                if (IrritationPuff != null && IrritationPuffScale != null && IrritationPuffTranslate != null)
+                {
+                    var puffOpacity = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(520) };
+                    puffOpacity.KeyFrames.Add(new LinearDoubleKeyFrame(0.95, KeyTime.FromPercent(0.2)));
+                    puffOpacity.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromPercent(1.0)));
+                    AddOverlayAnimation(sb, IrritationPuff, OpacityProperty, puffOpacity);
+                    AddOverlayAnimation(sb, IrritationPuffTranslate, System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(0.0, -4.0, TimeSpan.FromMilliseconds(520)));
+                    AddOverlayAnimation(sb, IrritationPuffScale, System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(0.7, 1.15, TimeSpan.FromMilliseconds(520)));
+                    AddOverlayAnimation(sb, IrritationPuffScale, System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(0.7, 1.15, TimeSpan.FromMilliseconds(520)));
+                }
+
+                if (MouthPath != null)
+                {
+                    MouthPath.Data = GeometryMouthAttention;
+                    MouthPath.Stroke = BrushAttentionBorder;
+                }
+            }
+        }
+
+        _activeOverlayStoryboard = sb;
+        sb.Begin(this, true);
+    }
+
+    private void ClearInteractionOverlay(bool immediate)
+    {
+        _activeOverlay = MascotInteractionOverlay.None;
+        _pettingStage = 0;
+        _irritationStage = 0;
+        _isShowingDropSuccess = false;
+        _activeDragKind = DragContentKind.Unsupported;
+        _activeClipboardCategory = ClipboardContentCategory.None;
+
+        StopOverlayAnimations();
+        HidePettingOverlays(immediate);
+        HideIrritationOverlays(immediate);
+
+        if (immediate)
+        {
+            if (MascotOverlayScale != null) { MascotOverlayScale.ScaleX = 1.0; MascotOverlayScale.ScaleY = 1.0; }
+            if (MascotOverlayRotate != null) { MascotOverlayRotate.Angle = 0.0; }
+            if (MascotOverlayTranslate != null) { MascotOverlayTranslate.X = 0.0; MascotOverlayTranslate.Y = 0.0; }
+            if (LeftEyeScale != null) { LeftEyeScale.ScaleX = 1.0; LeftEyeScale.ScaleY = 1.0; }
+            if (RightEyeScale != null) { RightEyeScale.ScaleX = 1.0; RightEyeScale.ScaleY = 1.0; }
+            if (LeftPupilScale != null) { LeftPupilScale.ScaleX = 1.0; LeftPupilScale.ScaleY = 1.0; }
+            if (RightPupilScale != null) { RightPupilScale.ScaleX = 1.0; RightPupilScale.ScaleY = 1.0; }
+            if (MouthTransform != null) { MouthTransform.Y = 0.0; }
+        }
+        else
+        {
+            var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+            var dur = TimeSpan.FromMilliseconds(220);
+            MascotOverlayScale?.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
+            MascotOverlayScale?.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
+            MascotOverlayRotate?.BeginAnimation(System.Windows.Media.RotateTransform.AngleProperty, new DoubleAnimation(0.0, dur) { EasingFunction = ease });
+            MascotOverlayTranslate?.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, new DoubleAnimation(0.0, dur) { EasingFunction = ease });
+            MascotOverlayTranslate?.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(0.0, dur) { EasingFunction = ease });
+            LeftEyeScale?.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
+            LeftEyeScale?.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
+            RightEyeScale?.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
+            RightEyeScale?.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
+            LeftPupilScale?.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
+            LeftPupilScale?.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
+            RightPupilScale?.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
+            RightPupilScale?.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
+            MouthTransform?.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(0.0, dur) { EasingFunction = ease });
+        }
+
+        if (!_isSleeping && _underlyingState != Orbit.Models.AgentState.Working && !_isHoldingDoneState)
+        {
+            _blinkTimer.Start();
+            if (!_isTrackingCursor)
+            {
+                _glanceTimer.Start();
+            }
+        }
+    }
+
+    private void StopOverlayAnimations()
+    {
+        if (_activeOverlayStoryboard != null)
+        {
+            _activeOverlayStoryboard.Stop(this);
+            _activeOverlayStoryboard = null;
+        }
+    }
+
+    private void HideBaseEyesForOverlay()
+    {
+        if (LeftEyePill != null) { LeftEyePill.BeginAnimation(OpacityProperty, null); LeftEyePill.Opacity = 0.0; }
+        if (RightEyePill != null) { RightEyePill.BeginAnimation(OpacityProperty, null); RightEyePill.Opacity = 0.0; }
+        if (LeftWorkingEye != null) { LeftWorkingEye.BeginAnimation(OpacityProperty, null); LeftWorkingEye.Opacity = 0.0; }
+        if (RightWorkingEye != null) { RightWorkingEye.BeginAnimation(OpacityProperty, null); RightWorkingEye.Opacity = 0.0; }
+        if (LeftSmilingEye != null) { LeftSmilingEye.BeginAnimation(OpacityProperty, null); LeftSmilingEye.Opacity = 0.0; }
+        if (RightSmilingEye != null) { RightSmilingEye.BeginAnimation(OpacityProperty, null); RightSmilingEye.Opacity = 0.0; }
+        if (LeftClosedEye != null) { LeftClosedEye.BeginAnimation(OpacityProperty, null); LeftClosedEye.Opacity = 0.0; }
+        if (RightClosedEye != null) { RightClosedEye.BeginAnimation(OpacityProperty, null); RightClosedEye.Opacity = 0.0; }
+    }
+
+    private void HidePettingOverlays(bool immediate)
+    {
+        var dur = TimeSpan.FromMilliseconds(200);
+        SetElementOpacity(LeftHappyEye, 0.0, immediate ? TimeSpan.Zero : dur);
+        SetElementOpacity(RightHappyEye, 0.0, immediate ? TimeSpan.Zero : dur);
+        SetElementOpacity(LeftBlush, 0.0, immediate ? TimeSpan.Zero : dur);
+        SetElementOpacity(RightBlush, 0.0, immediate ? TimeSpan.Zero : dur);
+        SetElementOpacity(PetSparkle1, 0.0, immediate ? TimeSpan.Zero : dur);
+        SetElementOpacity(PetSparkle2, 0.0, immediate ? TimeSpan.Zero : dur);
+    }
+
+    private void HideIrritationOverlays(bool immediate)
+    {
+        var dur = TimeSpan.FromMilliseconds(200);
+        SetElementOpacity(LeftAngryEye, 0.0, immediate ? TimeSpan.Zero : dur);
+        SetElementOpacity(RightAngryEye, 0.0, immediate ? TimeSpan.Zero : dur);
+        SetElementOpacity(IrritationPuff, 0.0, immediate ? TimeSpan.Zero : dur);
+    }
+
+    private static void SetElementOpacity(UIElement? element, double targetOpacity, TimeSpan duration)
+    {
+        if (element == null) return;
+        element.BeginAnimation(OpacityProperty, null);
+        if (duration <= TimeSpan.Zero)
+        {
+            element.Opacity = targetOpacity;
+        }
+        else
+        {
+            element.BeginAnimation(OpacityProperty, new DoubleAnimation(targetOpacity, duration));
+        }
+    }
+
+    private static void AddOverlayAnimation(Storyboard sb, DependencyObject target, DependencyProperty property, AnimationTimeline animation)
+    {
+        Storyboard.SetTarget(animation, target);
+        Storyboard.SetTargetProperty(animation, new PropertyPath(property));
+        sb.Children.Add(animation);
+    }
+
+    #endregion
+
+    #region Drag-and-Drop & Clipboard Curiosity Overlays
+
+    /// <summary>
+    /// Activates the drag anticipation (or confused unsupported) expression when a drag enters Orbit.
+    /// </summary>
+    public void HandleDragEnter(DragContentKind kind)
+    {
+        if (_isSleeping || IsCriticalSystemState || _activeOverlay > MascotInteractionOverlay.DragAndDrop)
+        {
+            return;
+        }
+
+        if (_activeOverlay == MascotInteractionOverlay.Petting || _activeOverlay == MascotInteractionOverlay.Clipboard)
+        {
+            _pettingCooldownTimer.Stop();
+            _pettingWindowTimer.Stop();
+            _clipboardReactionTimer.Stop();
+            _pettingStrokeCount = 0;
+            _pettingStage = 0;
+            _activeClipboardCategory = ClipboardContentCategory.None;
+        }
+
+        _dragReactionTimer.Stop();
+        _isShowingDropSuccess = false;
+        _activeOverlay = MascotInteractionOverlay.DragAndDrop;
+        _activeDragKind = kind;
+        _blinkTimer.Stop();
+        _glanceTimer.Stop();
+
+        if (kind == DragContentKind.Unsupported)
+        {
+            ApplyDragConfusedVisuals();
+        }
+        else
+        {
+            ApplyDragAnticipationVisuals();
+        }
+    }
+
+    /// <summary>
+    /// Smoothly tracks the dragged pointer within the mascot boundaries.
+    /// </summary>
+    public void HandleDragOver(Point cursorRelativeToMascot, bool isSupported)
+    {
+        if (_isSleeping || IsCriticalSystemState || _activeOverlay > MascotInteractionOverlay.DragAndDrop)
+        {
+            return;
+        }
+
+        if (_activeOverlay != MascotInteractionOverlay.DragAndDrop)
+        {
+            HandleDragEnter(isSupported ? DragContentKind.File : DragContentKind.Unsupported);
+        }
+
+        if (!isSupported) return;
+
+        var (leftX, leftY) = CalculatePupilOffset(cursorRelativeToMascot.X - 11.0, cursorRelativeToMascot.Y - 13.0);
+        var (rightX, rightY) = CalculatePupilOffset(cursorRelativeToMascot.X - 43.0, cursorRelativeToMascot.Y - 13.0);
+        var (leftEyeballX, leftEyeballY) = CalculateEyeballOffset(cursorRelativeToMascot.X - 11.0, cursorRelativeToMascot.Y - 13.0);
+        var (rightEyeballX, rightEyeballY) = CalculateEyeballOffset(cursorRelativeToMascot.X - 43.0, cursorRelativeToMascot.Y - 13.0);
+
+        AnimatePupilsIndividual(leftX, leftY, rightX, rightY,
+            leftEyeballX, leftEyeballY, rightEyeballX, rightEyeballY,
+            TimeSpan.FromMilliseconds(35));
+    }
+
+    /// <summary>
+    /// Handles drag leave or cancellation with a brief confused expression before restoring state.
+    /// </summary>
+    public void HandleDragLeaveOrCancel()
+    {
+        if (_isShowingDropSuccess || _activeOverlay != MascotInteractionOverlay.DragAndDrop || _isSleeping || IsCriticalSystemState)
+        {
+            return;
+        }
+
+        ApplyDragConfusedVisuals();
+        _dragReactionTimer.Stop();
+        _dragReactionTimer.Interval = InteractionConfig.DragCancelReactionDuration;
+        _dragReactionTimer.Start();
+    }
+
+    /// <summary>
+    /// Handles a drop event: swallow + happy crescent reaction for supported content, or confused reaction for unsupported content.
+    /// </summary>
+    public void HandleDrop(bool isSupported)
+    {
+        if (_isSleeping || IsCriticalSystemState || _activeOverlay > MascotInteractionOverlay.DragAndDrop)
+        {
+            return;
+        }
+
+        if (_activeOverlay == MascotInteractionOverlay.Petting || _activeOverlay == MascotInteractionOverlay.Clipboard)
+        {
+            _pettingCooldownTimer.Stop();
+            _pettingWindowTimer.Stop();
+            _clipboardReactionTimer.Stop();
+            _pettingStrokeCount = 0;
+            _pettingStage = 0;
+            _activeClipboardCategory = ClipboardContentCategory.None;
+        }
+
+        _activeOverlay = MascotInteractionOverlay.DragAndDrop;
+        _blinkTimer.Stop();
+        _glanceTimer.Stop();
+
+        if (isSupported)
+        {
+            _isShowingDropSuccess = true;
+            ApplyDragDropSuccessVisuals();
+            _dragReactionTimer.Stop();
+            _dragReactionTimer.Interval = InteractionConfig.DragDropReactionDuration;
+            _dragReactionTimer.Start();
+        }
+        else
+        {
+            _isShowingDropSuccess = false;
+            _activeDragKind = DragContentKind.Unsupported;
+            ApplyDragConfusedVisuals();
+            _dragReactionTimer.Stop();
+            _dragReactionTimer.Interval = InteractionConfig.DragCancelReactionDuration;
+            _dragReactionTimer.Start();
+        }
+    }
+
+    /// <summary>
+    /// Triggers a brief, throttled curiosity reaction to clipboard metadata changes (never stores or logs clipboard content).
+    /// </summary>
+    public bool HandleClipboardReaction(ClipboardContentCategory category, uint? sequenceNumber = null, DateTime? utcNow = null)
+    {
+        if (category == ClipboardContentCategory.None ||
+            _isSleeping ||
+            IsCriticalSystemState ||
+            _activeOverlay > MascotInteractionOverlay.Clipboard)
+        {
+            return false;
+        }
+
+        if (sequenceNumber.HasValue && _lastClipboardSequenceNumber == sequenceNumber.Value)
+        {
+            return false;
+        }
+
+        var now = utcNow ?? DateTime.UtcNow;
+        if (_lastClipboardReactionUtc.HasValue &&
+            (now - _lastClipboardReactionUtc.Value) < InteractionConfig.ClipboardReactionThrottle)
+        {
+            return false;
+        }
+
+        if (sequenceNumber.HasValue)
+        {
+            _lastClipboardSequenceNumber = sequenceNumber.Value;
+        }
+        _lastClipboardReactionUtc = now;
+
+        _activeOverlay = MascotInteractionOverlay.Clipboard;
+        _activeClipboardCategory = category;
+        _blinkTimer.Stop();
+        _glanceTimer.Stop();
+
+        ApplyClipboardVisuals(category);
+
+        _clipboardReactionTimer.Stop();
+        _clipboardReactionTimer.Interval = InteractionConfig.ClipboardReactionDuration;
+        _clipboardReactionTimer.Start();
+        return true;
+    }
+
+    private void OnDragReactionTimerExpired(object? sender, EventArgs e)
+    {
+        _dragReactionTimer.Stop();
+        if (_activeOverlay == MascotInteractionOverlay.DragAndDrop)
+        {
+            EndInteractionOverlay(immediate: false);
+        }
+    }
+
+    private void OnClipboardReactionTimerExpired(object? sender, EventArgs e)
+    {
+        _clipboardReactionTimer.Stop();
+        if (_activeOverlay == MascotInteractionOverlay.Clipboard)
+        {
+            EndInteractionOverlay(immediate: false);
+        }
+    }
+
+    private void ApplyDragAnticipationVisuals()
+    {
+        StopOverlayAnimations();
+        HidePettingOverlays(immediate: true);
+        HideIrritationOverlays(immediate: true);
+
+        if (LeftWorkingEye != null) LeftWorkingEye.Opacity = 0.0;
+        if (RightWorkingEye != null) RightWorkingEye.Opacity = 0.0;
+        if (LeftSmilingEye != null) LeftSmilingEye.Opacity = 0.0;
+        if (RightSmilingEye != null) RightSmilingEye.Opacity = 0.0;
+        if (LeftClosedEye != null) LeftClosedEye.Opacity = 0.0;
+        if (RightClosedEye != null) RightClosedEye.Opacity = 0.0;
+
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+        var sb = new Storyboard();
+
+        if (LeftEyePill != null && RightEyePill != null)
+        {
+            AddOverlayAnimation(sb, LeftEyePill, OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(120)));
+            AddOverlayAnimation(sb, RightEyePill, OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(120)));
+        }
+        if (LeftEyeScale != null && RightEyeScale != null)
+        {
+            AddOverlayAnimation(sb, LeftEyeScale, System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(1.12, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+            AddOverlayAnimation(sb, LeftEyeScale, System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(1.14, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+            AddOverlayAnimation(sb, RightEyeScale, System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(1.12, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+            AddOverlayAnimation(sb, RightEyeScale, System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(1.14, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+        }
+        if (LeftPupilScale != null && RightPupilScale != null)
+        {
+            AddOverlayAnimation(sb, LeftPupilScale, System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(1.18, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+            AddOverlayAnimation(sb, LeftPupilScale, System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(1.18, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+            AddOverlayAnimation(sb, RightPupilScale, System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(1.18, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+            AddOverlayAnimation(sb, RightPupilScale, System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(1.18, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+        }
+        if (MascotOverlayTranslate != null)
+        {
+            var bounce = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(280) };
+            bounce.KeyFrames.Add(new EasingDoubleKeyFrame(-2.5, KeyTime.FromPercent(0.45), ease));
+            bounce.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromPercent(1.0), ease));
+            AddOverlayAnimation(sb, MascotOverlayTranslate, System.Windows.Media.TranslateTransform.YProperty, bounce);
+        }
+        if (MouthPath != null)
+        {
+            MouthPath.Data = GeometryMouthSurprised;
+            MouthPath.Stroke = System.Windows.Media.Brushes.White;
+        }
+
+        _activeOverlayStoryboard = sb;
+        sb.Begin(this, true);
+    }
+
+    private void ApplyDragDropSuccessVisuals()
+    {
+        StopOverlayAnimations();
+        HideBaseEyesForOverlay();
+        HideIrritationOverlays(immediate: true);
+
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+        var sb = new Storyboard();
+
+        // Brief close -> happy crescent eyes + swallow mouth dip + sparkle
+        // (Each eye/sparkle must have its own AnimationTimeline instance in WPF Storyboards.)
+        if (LeftClosedEye != null && RightClosedEye != null)
+        {
+            var leftClosedPulse = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(260) };
+            leftClosedPulse.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromPercent(0.2)));
+            leftClosedPulse.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromPercent(1.0)));
+
+            var rightClosedPulse = leftClosedPulse.Clone();
+
+            AddOverlayAnimation(sb, LeftClosedEye, OpacityProperty, leftClosedPulse);
+            AddOverlayAnimation(sb, RightClosedEye, OpacityProperty, rightClosedPulse);
+        }
+        if (LeftHappyEye != null && RightHappyEye != null)
+        {
+            var leftHappyIn = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(360) };
+            leftHappyIn.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromPercent(0.35)));
+            leftHappyIn.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromPercent(1.0), ease));
+
+            var rightHappyIn = leftHappyIn.Clone();
+
+            AddOverlayAnimation(sb, LeftHappyEye, OpacityProperty, leftHappyIn);
+            AddOverlayAnimation(sb, RightHappyEye, OpacityProperty, rightHappyIn);
+        }
+        if (MouthPath != null)
+        {
+            // Immediately shut the surprised 'o' mouth into a satisfied closed smile after feeding
+            MouthPath.Data = GeometryMouthIdle;
+            MouthPath.Stroke = System.Windows.Media.Brushes.White;
+        }
+        if (LeftBlush != null && RightBlush != null)
+        {
+            AddOverlayAnimation(sb, LeftBlush, OpacityProperty, new DoubleAnimation(0.55, TimeSpan.FromMilliseconds(220)));
+            AddOverlayAnimation(sb, RightBlush, OpacityProperty, new DoubleAnimation(0.55, TimeSpan.FromMilliseconds(220)));
+        }
+        if (MouthTransform != null)
+        {
+            var swallow = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(340) };
+            swallow.KeyFrames.Add(new EasingDoubleKeyFrame(2.5, KeyTime.FromPercent(0.35), ease));
+            swallow.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromPercent(1.0), ease));
+            AddOverlayAnimation(sb, MouthTransform, System.Windows.Media.TranslateTransform.YProperty, swallow);
+        }
+        if (MascotOverlayTranslate != null)
+        {
+            var bounce = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(360) };
+            bounce.KeyFrames.Add(new EasingDoubleKeyFrame(1.2, KeyTime.FromPercent(0.3), ease));
+            bounce.KeyFrames.Add(new EasingDoubleKeyFrame(-2.0, KeyTime.FromPercent(0.65), ease));
+            bounce.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromPercent(1.0), ease));
+            AddOverlayAnimation(sb, MascotOverlayTranslate, System.Windows.Media.TranslateTransform.YProperty, bounce);
+        }
+        if (PetSparkle1 != null && PetSparkle2 != null)
+        {
+            var sparkle1 = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(550) };
+            sparkle1.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromPercent(0.25)));
+            sparkle1.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromPercent(0.55)));
+            sparkle1.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromPercent(1.0)));
+
+            var sparkle2 = sparkle1.Clone();
+
+            AddOverlayAnimation(sb, PetSparkle1, OpacityProperty, sparkle1);
+            AddOverlayAnimation(sb, PetSparkle2, OpacityProperty, sparkle2);
+        }
+
+        _activeOverlayStoryboard = sb;
+        sb.Begin(this, true);
+    }
+
+    private void ApplyDragConfusedVisuals()
+    {
+        StopOverlayAnimations();
+        HidePettingOverlays(immediate: true);
+        HideIrritationOverlays(immediate: true);
+
+        if (LeftWorkingEye != null) LeftWorkingEye.Opacity = 0.0;
+        if (RightWorkingEye != null) RightWorkingEye.Opacity = 0.0;
+        if (LeftSmilingEye != null) LeftSmilingEye.Opacity = 0.0;
+        if (RightSmilingEye != null) RightSmilingEye.Opacity = 0.0;
+        if (LeftClosedEye != null) LeftClosedEye.Opacity = 0.0;
+        if (RightClosedEye != null) RightClosedEye.Opacity = 0.0;
+
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+        var sb = new Storyboard();
+
+        if (LeftEyePill != null && RightEyePill != null)
+        {
+            AddOverlayAnimation(sb, LeftEyePill, OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(100)));
+            AddOverlayAnimation(sb, RightEyePill, OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(100)));
+        }
+        if (LeftEyeScale != null && RightEyeScale != null)
+        {
+            AddOverlayAnimation(sb, LeftEyeScale, System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(0.75, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+            AddOverlayAnimation(sb, RightEyeScale, System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(1.04, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+        }
+        if (MascotOverlayRotate != null)
+        {
+            AddOverlayAnimation(sb, MascotOverlayRotate, System.Windows.Media.RotateTransform.AngleProperty, new DoubleAnimation(4.0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
+        }
+        if (MouthPath != null)
+        {
+            MouthPath.Data = GeometryMouthWorking;
+            MouthPath.Stroke = System.Windows.Media.Brushes.White;
+        }
+
+        AnimatePupilsIndividual(-2.2, -0.4, -2.2, -0.4, -0.8, -0.2, -0.8, -0.2, TimeSpan.FromMilliseconds(140));
+
+        _activeOverlayStoryboard = sb;
+        sb.Begin(this, true);
+    }
+
+    private void ApplyClipboardVisuals(ClipboardContentCategory category)
+    {
+        StopOverlayAnimations();
+        HidePettingOverlays(immediate: true);
+        HideIrritationOverlays(immediate: true);
+
+        if (LeftWorkingEye != null) LeftWorkingEye.Opacity = 0.0;
+        if (RightWorkingEye != null) RightWorkingEye.Opacity = 0.0;
+        if (LeftSmilingEye != null) LeftSmilingEye.Opacity = 0.0;
+        if (RightSmilingEye != null) RightSmilingEye.Opacity = 0.0;
+        if (LeftClosedEye != null) LeftClosedEye.Opacity = 0.0;
+        if (RightClosedEye != null) RightClosedEye.Opacity = 0.0;
+
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+        var sb = new Storyboard();
+
+        if (LeftEyePill != null && RightEyePill != null)
+        {
+            AddOverlayAnimation(sb, LeftEyePill, OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(100)));
+            AddOverlayAnimation(sb, RightEyePill, OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(100)));
+        }
+
+        switch (category)
+        {
+            case ClipboardContentCategory.SmallText:
+            case ClipboardContentCategory.File:
+                AnimatePupilsIndividual(2.2, 0.2, 2.2, 0.2, 0.8, 0.1, 0.8, 0.1, TimeSpan.FromMilliseconds(140));
+                break;
+
+            case ClipboardContentCategory.LargeText:
+                if (LeftEyeScale != null && RightEyeScale != null)
+                {
+                    AddOverlayAnimation(sb, LeftEyeScale, System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(1.08, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+                    AddOverlayAnimation(sb, LeftEyeScale, System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(1.10, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+                    AddOverlayAnimation(sb, RightEyeScale, System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(1.08, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+                    AddOverlayAnimation(sb, RightEyeScale, System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(1.10, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+                }
+                if (MascotOverlayTranslate != null)
+                {
+                    var bounce = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(260) };
+                    bounce.KeyFrames.Add(new EasingDoubleKeyFrame(-1.8, KeyTime.FromPercent(0.45), ease));
+                    bounce.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromPercent(1.0), ease));
+                    AddOverlayAnimation(sb, MascotOverlayTranslate, System.Windows.Media.TranslateTransform.YProperty, bounce);
+                }
+                if (MouthPath != null)
+                {
+                    MouthPath.Data = GeometryMouthSurprised;
+                }
+                break;
+
+            case ClipboardContentCategory.Url:
+                AnimatePupilsIndividual(-2.4, -0.5, -2.4, -0.5, -0.8, -0.2, -0.8, -0.2, TimeSpan.FromMilliseconds(140));
+                if (MascotOverlayRotate != null)
+                {
+                    AddOverlayAnimation(sb, MascotOverlayRotate, System.Windows.Media.RotateTransform.AngleProperty, new DoubleAnimation(3.0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
+                }
+                break;
+
+            case ClipboardContentCategory.Image:
+                if (LeftEyeScale != null && RightEyeScale != null)
+                {
+                    AddOverlayAnimation(sb, LeftEyeScale, System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(1.08, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+                    AddOverlayAnimation(sb, LeftEyeScale, System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(1.10, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+                    AddOverlayAnimation(sb, RightEyeScale, System.Windows.Media.ScaleTransform.ScaleXProperty, new DoubleAnimation(1.08, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+                    AddOverlayAnimation(sb, RightEyeScale, System.Windows.Media.ScaleTransform.ScaleYProperty, new DoubleAnimation(1.10, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+                }
+                if (PetSparkle1 != null)
+                {
+                    var sparkle = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(450) };
+                    sparkle.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromPercent(0.4)));
+                    sparkle.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromPercent(1.0)));
+                    AddOverlayAnimation(sb, PetSparkle1, OpacityProperty, sparkle);
+                }
+                if (MouthPath != null)
+                {
+                    MouthPath.Data = GeometryMouthCompleted;
+                }
+                break;
+        }
+
+        _activeOverlayStoryboard = sb;
+        sb.Begin(this, true);
+    }
+
+    #endregion
 }

@@ -43,6 +43,9 @@ public sealed class OrbitSettings
     [JsonPropertyName("mobileClipboardSyncEnabled")]
     public bool MobileClipboardSyncEnabled { get; set; } = false;
 
+    [JsonPropertyName("clipboardReactionsEnabled")]
+    public bool ClipboardReactionsEnabled { get; set; } = true;
+
     [JsonPropertyName("lastSavedUtc")]
     public DateTime? LastSavedUtc { get; set; }
 
@@ -65,6 +68,7 @@ public sealed class OrbitSettings
             QuickNotesIdleDelaySeconds = QuickNotesIdleDelaySeconds,
             QuickNotesTranslucentOpacityPercent = QuickNotesTranslucentOpacityPercent,
             MobileClipboardSyncEnabled = MobileClipboardSyncEnabled,
+            ClipboardReactionsEnabled = ClipboardReactionsEnabled,
             LastSavedUtc = LastSavedUtc
         };
     }

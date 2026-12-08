@@ -5,10 +5,18 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              mc:Ignorable="d" 
              d:DesignHeight="32" d:DesignWidth="60"
+             Background="Transparent"
              HorizontalAlignment="Center" VerticalAlignment="Center">
 
     <!-- Mascot Face Surface (Pure cyber-companion: Two glowing white capsule eyes + cute smile) -->
-    <Grid x:Name="MascotContainer" HorizontalAlignment="Center" VerticalAlignment="Center">
+    <Grid x:Name="MascotContainer" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+        <Grid.RenderTransform>
+            <TransformGroup>
+                <ScaleTransform x:Name="MascotOverlayScale" ScaleX="1" ScaleY="1"/>
+                <RotateTransform x:Name="MascotOverlayRotate" Angle="0"/>
+                <TranslateTransform x:Name="MascotOverlayTranslate" X="0" Y="0"/>
+            </TransformGroup>
+        </Grid.RenderTransform>
         <Grid.RowDefinitions>
             <!-- Row 0: Eyes Row -->
             <RowDefinition Height="Auto"/>
@@ -55,9 +63,13 @@
                             CornerRadius="2.5"
                             Background="#0A0812"
                             HorizontalAlignment="Center"
-                            VerticalAlignment="Center">
+                            VerticalAlignment="Center"
+                            RenderTransformOrigin="0.5,0.5">
                         <Border.RenderTransform>
-                            <TranslateTransform x:Name="LeftPupilTransform"/>
+                            <TransformGroup>
+                                <ScaleTransform x:Name="LeftPupilScale" ScaleX="1" ScaleY="1"/>
+                                <TranslateTransform x:Name="LeftPupilTransform"/>
+                            </TransformGroup>
                         </Border.RenderTransform>
                     </Border>
                 </Border>
@@ -104,6 +116,46 @@
                         <DropShadowEffect x:Name="LeftClosedGlow" Color="#FFFFFF" BlurRadius="10" ShadowDepth="0" Opacity="0.95"/>
                     </Path.Effect>
                 </Path>
+
+                <!-- 5. Left Happy Petting Eye Arch (◠) -->
+                <Path x:Name="LeftHappyEye"
+                      Data="M 1,14 Q 10,2 19,14"
+                      Stroke="#FFFFFF"
+                      StrokeThickness="3.2"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      IsHitTestVisible="False"
+                      RenderTransformOrigin="0.5,0.5"
+                      Opacity="0">
+                    <Path.RenderTransform>
+                        <ScaleTransform x:Name="LeftHappyEyeScale" ScaleX="1" ScaleY="1"/>
+                    </Path.RenderTransform>
+                    <Path.Effect>
+                        <DropShadowEffect x:Name="LeftHappyGlow" Color="#F9A8D4" BlurRadius="10" ShadowDepth="0" Opacity="0.9"/>
+                    </Path.Effect>
+                </Path>
+
+                <!-- 6. Left Irritated/Angry Eye -->
+                <Path x:Name="LeftAngryEye"
+                      Data="M 4,6 L 17,11 L 17,17 C 17,19 15.5,20.5 13.5,20.5 L 6.5,20.5 C 4.5,20.5 3,19 3,17 L 3,9 C 3,7 3.4,6 4,6 Z"
+                      Fill="#F87171"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      IsHitTestVisible="False"
+                      RenderTransformOrigin="0.5,0.5"
+                      Opacity="0">
+                    <Path.RenderTransform>
+                        <TransformGroup>
+                            <ScaleTransform x:Name="LeftAngryEyeScale" ScaleX="1" ScaleY="1"/>
+                            <RotateTransform x:Name="LeftAngryEyeRotate" Angle="0"/>
+                        </TransformGroup>
+                    </Path.RenderTransform>
+                    <Path.Effect>
+                        <DropShadowEffect x:Name="LeftAngryGlow" Color="#EF4444" BlurRadius="10" ShadowDepth="0" Opacity="0.9"/>
+                    </Path.Effect>
+                </Path>
             </Grid>
 
             <!-- Right Eye Container -->
@@ -138,9 +190,13 @@
                             CornerRadius="2.5"
                             Background="#0A0812"
                             HorizontalAlignment="Center"
-                            VerticalAlignment="Center">
+                            VerticalAlignment="Center"
+                            RenderTransformOrigin="0.5,0.5">
                         <Border.RenderTransform>
-                            <TranslateTransform x:Name="RightPupilTransform"/>
+                            <TransformGroup>
+                                <ScaleTransform x:Name="RightPupilScale" ScaleX="1" ScaleY="1"/>
+                                <TranslateTransform x:Name="RightPupilTransform"/>
+                            </TransformGroup>
                         </Border.RenderTransform>
                     </Border>
                 </Border>
@@ -187,8 +243,117 @@
                         <DropShadowEffect x:Name="RightClosedGlow" Color="#FFFFFF" BlurRadius="10" ShadowDepth="0" Opacity="0.95"/>
                     </Path.Effect>
                 </Path>
+
+                <!-- 5. Right Happy Petting Eye Arch (◠) -->
+                <Path x:Name="RightHappyEye"
+                      Data="M 1,14 Q 10,2 19,14"
+                      Stroke="#FFFFFF"
+                      StrokeThickness="3.2"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      IsHitTestVisible="False"
+                      RenderTransformOrigin="0.5,0.5"
+                      Opacity="0">
+                    <Path.RenderTransform>
+                        <ScaleTransform x:Name="RightHappyEyeScale" ScaleX="1" ScaleY="1"/>
+                    </Path.RenderTransform>
+                    <Path.Effect>
+                        <DropShadowEffect x:Name="RightHappyGlow" Color="#F9A8D4" BlurRadius="10" ShadowDepth="0" Opacity="0.9"/>
+                    </Path.Effect>
+                </Path>
+
+                <!-- 6. Right Irritated/Angry Eye -->
+                <Path x:Name="RightAngryEye"
+                      Data="M 16,6 L 3,11 L 3,17 C 3,19 4.5,20.5 6.5,20.5 L 13.5,20.5 C 15.5,20.5 17,19 17,17 L 17,9 C 17,7 16.6,6 16,6 Z"
+                      Fill="#F87171"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      IsHitTestVisible="False"
+                      RenderTransformOrigin="0.5,0.5"
+                      Opacity="0">
+                    <Path.RenderTransform>
+                        <TransformGroup>
+                            <ScaleTransform x:Name="RightAngryEyeScale" ScaleX="1" ScaleY="1"/>
+                            <RotateTransform x:Name="RightAngryEyeRotate" Angle="0"/>
+                        </TransformGroup>
+                    </Path.RenderTransform>
+                    <Path.Effect>
+                        <DropShadowEffect x:Name="RightAngryGlow" Color="#EF4444" BlurRadius="10" ShadowDepth="0" Opacity="0.9"/>
+                    </Path.Effect>
+                </Path>
             </Grid>
         </StackPanel>
+
+        <!-- Subtle Cheek Blush (Petting Stage 2+) -->
+        <Ellipse x:Name="LeftBlush"
+                 Grid.Row="0"
+                 Width="8" Height="4"
+                 Fill="#FB7185"
+                 HorizontalAlignment="Left"
+                 VerticalAlignment="Bottom"
+                 Margin="-2,0,0,1"
+                 Opacity="0"
+                 IsHitTestVisible="False"/>
+        <Ellipse x:Name="RightBlush"
+                 Grid.Row="0"
+                 Width="8" Height="4"
+                 Fill="#FB7185"
+                 HorizontalAlignment="Right"
+                 VerticalAlignment="Bottom"
+                 Margin="0,0,-2,1"
+                 Opacity="0"
+                 IsHitTestVisible="False"/>
+
+        <!-- Compact Sparkles (Petting Stage 3) -->
+        <Path x:Name="PetSparkle1"
+              Grid.Row="0"
+              Data="M 3,0 L 3.9,2.1 L 6,3 L 3.9,3.9 L 3,6 L 2.1,3.9 L 0,3 L 2.1,2.1 Z"
+              Fill="#FDE68A"
+              HorizontalAlignment="Left"
+              VerticalAlignment="Top"
+              Margin="-4,-1,0,0"
+              Opacity="0"
+              IsHitTestVisible="False"
+              RenderTransformOrigin="0.5,0.5">
+            <Path.RenderTransform>
+                <ScaleTransform x:Name="PetSparkle1Scale" ScaleX="0.6" ScaleY="0.6"/>
+            </Path.RenderTransform>
+        </Path>
+        <Path x:Name="PetSparkle2"
+              Grid.Row="0"
+              Data="M 2.5,0 L 3.2,1.8 L 5,2.5 L 3.2,3.2 L 2.5,5 L 1.8,3.2 L 0,2.5 L 1.8,1.8 Z"
+              Fill="#F9A8D4"
+              HorizontalAlignment="Right"
+              VerticalAlignment="Top"
+              Margin="0,-2,-3,0"
+              Opacity="0"
+              IsHitTestVisible="False"
+              RenderTransformOrigin="0.5,0.5">
+            <Path.RenderTransform>
+                <ScaleTransform x:Name="PetSparkle2Scale" ScaleX="0.6" ScaleY="0.6"/>
+            </Path.RenderTransform>
+        </Path>
+
+        <!-- Tiny Frustration Puff (Extreme Irritation) -->
+        <Path x:Name="IrritationPuff"
+              Grid.Row="0"
+              Data="M 2,6 C 0.5,6 0,4.5 1,3.5 C 0.5,2 2,0.5 3.8,1.2 C 5,0 7,0.8 6.8,2.5 C 8,3 7.8,5 6.2,5.4 C 5.8,6.5 3.5,6.5 2,6 Z"
+              Fill="#FCA5A5"
+              HorizontalAlignment="Right"
+              VerticalAlignment="Top"
+              Margin="0,-3,-4,0"
+              Opacity="0"
+              IsHitTestVisible="False"
+              RenderTransformOrigin="0.5,0.5">
+            <Path.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="IrritationPuffScale" ScaleX="0.7" ScaleY="0.7"/>
+                    <TranslateTransform x:Name="IrritationPuffTranslate" X="0" Y="0"/>
+                </TransformGroup>
+            </Path.RenderTransform>
+        </Path>
 
         <!-- Cute Curved Smile Beneath Eyes -->
         <Path x:Name="MouthPath"
