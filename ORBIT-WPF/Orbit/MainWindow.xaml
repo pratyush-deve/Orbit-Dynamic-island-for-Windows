@@ -53,6 +53,45 @@
               MouseLeftButtonDown="OnMascotClick"
               Data="M 0,0 L 18,0 C 25,0 33,7 36,14 C 39,21 46,30 54,30 L 106,30 C 114,30 121,21 124,14 C 127,7 135,0 142,0 L 160,0 Z"/>
 
+        <!-- 1.5 Electric Atmosphere Background (Strictly behind ExpandedView, clipped to rounded dashboard bounds) -->
+        <Grid x:Name="ChargingAtmosphereHost"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Stretch"
+              IsHitTestVisible="False"
+              Visibility="Collapsed"
+              Opacity="0">
+            <!-- Subtle edge ambient illumination -->
+            <Border x:Name="ChargingAmbientLeftGlow"
+                    IsHitTestVisible="False"
+                    Opacity="0">
+                <Border.Background>
+                    <RadialGradientBrush Center="0.08,0.88" GradientOrigin="0.08,0.88" RadiusX="0.58" RadiusY="0.65">
+                        <GradientStop Color="#2238BDF8" Offset="0.0"/>
+                        <GradientStop Color="#0D00D4FF" Offset="0.45"/>
+                        <GradientStop Color="#00000000" Offset="1.0"/>
+                    </RadialGradientBrush>
+                </Border.Background>
+            </Border>
+
+            <Border x:Name="ChargingAmbientRightGlow"
+                    IsHitTestVisible="False"
+                    Opacity="0">
+                <Border.Background>
+                    <RadialGradientBrush Center="0.92,0.22" GradientOrigin="0.92,0.22" RadiusX="0.55" RadiusY="0.62">
+                        <GradientStop Color="#1E00D4FF" Offset="0.0"/>
+                        <GradientStop Color="#0B38BDF8" Offset="0.48"/>
+                        <GradientStop Color="#00000000" Offset="1.0"/>
+                    </RadialGradientBrush>
+                </Border.Background>
+            </Border>
+
+            <!-- Bounded travelling electrical arcs -->
+            <Canvas x:Name="ChargingAtmosphereArcCanvas"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Stretch"
+                    IsHitTestVisible="False"/>
+        </Grid>
+
         <!-- 2. EXPANDED ISLAND CONTENT (Cards, header, subviews - fades in during Stage 2) -->
         <Grid x:Name="ExpandedView"
               Opacity="0.0"
@@ -1749,5 +1788,78 @@
                                   Opacity="0.20"/>
             </Path.Effect>
         </Path>
+
+        <!-- Independent Layer 2 Charging Border Overlay (Electric-blue track + battery progress along exact notch cradle) -->
+        <Path x:Name="ChargingTrackOutline"
+              Stroke="#550EA5E9"
+              StrokeThickness="1.2"
+              StrokeStartLineCap="Round"
+              StrokeEndLineCap="Round"
+              StrokeLineJoin="Round"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Stretch"
+              IsHitTestVisible="False"
+              Visibility="Collapsed"
+              Opacity="0"
+              Data="M 18,0 C 25,0 33,7 36,14 C 39,21 46,30 54,30 L 106,30 C 114,30 121,21 124,14 C 127,7 135,0 142,0">
+            <Path.Effect>
+                <DropShadowEffect Color="#0EA5E9" BlurRadius="5" ShadowDepth="0" Opacity="0.35"/>
+            </Path.Effect>
+        </Path>
+
+        <Path x:Name="ChargingProgressOutline"
+              Stroke="#38BDF8"
+              StrokeThickness="1.8"
+              StrokeStartLineCap="Round"
+              StrokeEndLineCap="Round"
+              StrokeLineJoin="Round"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Stretch"
+              IsHitTestVisible="False"
+              Visibility="Collapsed"
+              Opacity="0"
+              Data="M 18,0 C 25,0 33,7 36,14 C 39,21 46,30 54,30 L 106,30 C 114,30 121,21 124,14 C 127,7 135,0 142,0">
+            <Path.Effect>
+                <DropShadowEffect x:Name="ChargingProgressGlow"
+                                  Color="#0EA5E9"
+                                  BlurRadius="6"
+                                  ShadowDepth="0"
+                                  Opacity="0.75"/>
+            </Path.Effect>
+        </Path>
+
+        <!-- Travelling cyan/near-white energy pulse along the filled charging progress -->
+        <Path x:Name="ChargingPulseGlowOutline"
+              Stroke="#7DD3FC"
+              StrokeThickness="2.4"
+              StrokeStartLineCap="Round"
+              StrokeEndLineCap="Round"
+              StrokeLineJoin="Round"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Stretch"
+              IsHitTestVisible="False"
+              Visibility="Collapsed"
+              Opacity="0"
+              Data="M 18,0 C 25,0 33,7 36,14 C 39,21 46,30 54,30 L 106,30 C 114,30 121,21 124,14 C 127,7 135,0 142,0">
+            <Path.Effect>
+                <DropShadowEffect Color="#38BDF8"
+                                  BlurRadius="10"
+                                  ShadowDepth="0"
+                                  Opacity="0.95"/>
+            </Path.Effect>
+        </Path>
+
+        <Path x:Name="ChargingPulseCoreOutline"
+              Stroke="#E0F7FF"
+              StrokeThickness="1.6"
+              StrokeStartLineCap="Round"
+              StrokeEndLineCap="Round"
+              StrokeLineJoin="Round"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Stretch"
+              IsHitTestVisible="False"
+              Visibility="Collapsed"
+              Opacity="0"
+              Data="M 18,0 C 25,0 33,7 36,14 C 39,21 46,30 54,30 L 106,30 C 114,30 121,21 124,14 C 127,7 135,0 142,0"/>
     </Grid>
 </Window>

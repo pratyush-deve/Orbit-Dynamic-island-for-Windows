@@ -81,6 +81,7 @@ public sealed class OrbitApplication : IDisposable
         // 8. Built-in Notes Service & System Hardware Monitor
         services.AddSingleton<INotesService, NotesService>();
         services.AddSingleton<ISystemMonitorService, SystemMonitorService>();
+        services.AddSingleton<IBatteryMonitorService, BatteryMonitorService>();
 
         // 8.5 Voice Assistant (WASAPI Audio Capture & Streaming Sherpa-ONNX Transcription)
         services.AddSingleton<IAudioCaptureService, WasapiAudioCaptureService>();
@@ -218,6 +219,8 @@ public sealed class OrbitApplication : IDisposable
             _serviceProvider.GetService<Orbit.Services.Mobile.Firebase.IFirebaseAiSyncService>()?.Dispose();
             _serviceProvider.GetService<Orbit.Services.Mobile.Firebase.IFirebasePresenceService>()?.Dispose();
             _serviceProvider.GetService<Orbit.Services.Mobile.Firebase.IFirebaseAuthService>()?.Dispose();
+            _serviceProvider.GetService<ISystemMonitorService>()?.Dispose();
+            _serviceProvider.GetService<IBatteryMonitorService>()?.Dispose();
             _serviceProvider.Dispose();
         }
         catch (Exception ex)

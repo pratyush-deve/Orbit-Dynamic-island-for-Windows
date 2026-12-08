@@ -137,6 +137,26 @@
                     </Path.Effect>
                 </Path>
 
+                <!-- 5.5 Left Electric-Blue Charging Eye Arch (◠) - Layer 2 -->
+                <Path x:Name="LeftChargingEye"
+                      Data="M 1,14 Q 10,2 19,14"
+                      Stroke="#38BDF8"
+                      StrokeThickness="3.2"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      IsHitTestVisible="False"
+                      RenderTransformOrigin="0.5,0.5"
+                      Opacity="0">
+                    <Path.RenderTransform>
+                        <ScaleTransform x:Name="LeftChargingEyeScale" ScaleX="1" ScaleY="1"/>
+                    </Path.RenderTransform>
+                    <Path.Effect>
+                        <DropShadowEffect x:Name="LeftChargingGlow" Color="#00D4FF" BlurRadius="11" ShadowDepth="0" Opacity="0.95"/>
+                    </Path.Effect>
+                </Path>
+
                 <!-- 6. Left Irritated/Angry Eye -->
                 <Path x:Name="LeftAngryEye"
                       Data="M 4,6 L 17,11 L 17,17 C 17,19 15.5,20.5 13.5,20.5 L 6.5,20.5 C 4.5,20.5 3,19 3,17 L 3,9 C 3,7 3.4,6 4,6 Z"
@@ -261,6 +281,26 @@
                     </Path.RenderTransform>
                     <Path.Effect>
                         <DropShadowEffect x:Name="RightHappyGlow" Color="#F9A8D4" BlurRadius="10" ShadowDepth="0" Opacity="0.9"/>
+                    </Path.Effect>
+                </Path>
+
+                <!-- 5.5 Right Electric-Blue Charging Eye Arch (◠) - Layer 2 -->
+                <Path x:Name="RightChargingEye"
+                      Data="M 1,14 Q 10,2 19,14"
+                      Stroke="#38BDF8"
+                      StrokeThickness="3.2"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      IsHitTestVisible="False"
+                      RenderTransformOrigin="0.5,0.5"
+                      Opacity="0">
+                    <Path.RenderTransform>
+                        <ScaleTransform x:Name="RightChargingEyeScale" ScaleX="1" ScaleY="1"/>
+                    </Path.RenderTransform>
+                    <Path.Effect>
+                        <DropShadowEffect x:Name="RightChargingGlow" Color="#00D4FF" BlurRadius="11" ShadowDepth="0" Opacity="0.95"/>
                     </Path.Effect>
                 </Path>
 

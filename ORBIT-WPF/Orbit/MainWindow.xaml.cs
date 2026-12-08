@@ -86,6 +86,7 @@ public partial class MainWindow : Window
     private readonly IWorkHubService? _workHubService;
     private readonly INotesService? _notesService;
     private readonly ISystemMonitorService? _systemMonitorService;
+    private readonly IBatteryMonitorService? _batteryMonitorService;
     private readonly IFileDockService _fileDockService;
     private readonly IVoiceSessionManager _voiceSessionManager;
     private readonly ICommandParser? _commandParser;
@@ -163,6 +164,59 @@ public partial class MainWindow : Window
     private bool _isHoverExpanding = false;
     private bool _isHoverCollapsing = false;
     private bool _isTransitioningToFullExpand = false;
+
+    // Layer 2 Charging Animation & Progress Border State
+    private const int WM_POWERBROADCAST = 0x0218;
+    private const int PBT_APMPOWERSTATUSCHANGE = 0x000A;
+    private readonly DispatcherTimer _chargingCelebrationTimer;
+    private bool _isChargingCelebrationActive = false;
+    private bool _isChargingHoverActive = false;
+    private bool _isChargingBorderVisible = false;
+    private bool _isChargingPulseRunning = false;
+    private double _chargingNotchPathLength = 152.0;
+    private Orbit.UI.Effects.ChargingAtmosphereController? _chargingAtmosphereController;
+
+    public static readonly DependencyProperty ChargingPulsePhaseProperty =
+        DependencyProperty.Register(
+            nameof(ChargingPulsePhase),
+            typeof(double),
+            typeof(MainWindow),
+            new PropertyMetadata(0.0, OnChargingPulsePhasePropertyChanged));
+
+    public double ChargingPulsePhase
+    {
+        get => (double)GetValue(ChargingPulsePhaseProperty);
+        set => SetValue(ChargingPulsePhaseProperty, value);
+    }
+
+    private static void OnChargingPulsePhasePropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is MainWindow window)
+        {
+            window.ApplyChargingPulse((double)e.NewValue);
+        }
+    }
+
+    public static readonly DependencyProperty ChargingProgressProperty =
+        DependencyProperty.Register(
+            nameof(ChargingProgress),
+            typeof(double),
+            typeof(MainWindow),
+            new PropertyMetadata(0.0, OnChargingProgressPropertyChanged));
+
+    public double ChargingProgress
+    {
+        get => (double)GetValue(ChargingProgressProperty);
+        set => SetValue(ChargingProgressProperty, value);
+    }
+
+    private static void OnChargingProgressPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is MainWindow window)
+        {
+            window.ApplyChargingBorderDashArray((double)e.NewValue);
+        }
+    }
 
     // Notch outline & shelf brushes for synchronized state transitions (Idle/Working = Purple, Completed = Emerald Green, Attention/Error = Red)
     private static readonly LinearGradientBrush BrushPurpleNotchOutline = CreatePurpleOutlineBrush();
@@ -277,7 +331,8 @@ public partial class MainWindow : Window
         IAiAssistantService? aiAssistantService = null,
         Orbit.Services.Ai.IOllamaServerManager? ollamaServerManager = null,
         Orbit.UI.Panels.MobileDeviceViewModel? mobileDeviceViewModel = null,
-        Orbit.Services.Mobile.IWindowsClipboardMonitorService? windowsClipboardMonitor = null)
+        Orbit.Services.Mobile.IWindowsClipboardMonitorService? windowsClipboardMonitor = null,
+        IBatteryMonitorService? batteryMonitorService = null)
     {
         InitializeComponent();
 
@@ -296,6 +351,7 @@ public partial class MainWindow : Window
         _workHubService = workHubService;
         _notesService = notesService;
         _systemMonitorService = systemMonitorService;
+        _batteryMonitorService = batteryMonitorService;
         _fileDockService = fileDockService ?? new FileDockService();
         _voiceSessionManager = voiceSessionManager ?? new VoiceSessionManager(new WasapiAudioCaptureService());
         _commandParser = commandParser;
@@ -304,6 +360,12 @@ public partial class MainWindow : Window
         _ollamaServerManager = ollamaServerManager;
         _mobileDeviceViewModel = mobileDeviceViewModel;
         _windowsClipboardMonitor = windowsClipboardMonitor;
+
+        _chargingCelebrationTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(10)
+        };
+        _chargingCelebrationTimer.Tick += OnChargingCelebrationTimerTick;
 
         // Wire AI Assistant events
         if (_aiAssistantService != null)
@@ -432,7 +494,11 @@ public partial class MainWindow : Window
 
     private IntPtr ClipboardWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == Orbit.Services.Mobile.WindowsClipboardMonitorService.WM_CLIPBOARDUPDATE)
+        if (msg == WM_POWERBROADCAST && wParam.ToInt32() == PBT_APMPOWERSTATUSCHANGE)
+        {
+            _batteryMonitorService?.NotifyPowerStatusChanged();
+        }
+        else if (msg == Orbit.Services.Mobile.WindowsClipboardMonitorService.WM_CLIPBOARDUPDATE)
         {
             _windowsClipboardMonitor?.OnClipboardUpdate();
 
@@ -621,6 +687,34 @@ public partial class MainWindow : Window
 
         FileDockPanel.Initialize(_fileDockService);
         FileDockPanel.FilesDropped += OnFileDockPanelFilesDropped;
+
+        if (_batteryMonitorService != null)
+        {
+            _batteryMonitorService.ChargingStarted += OnBatteryChargingStarted;
+            _batteryMonitorService.ChargingStopped += OnBatteryChargingStopped;
+            _batteryMonitorService.BatteryPercentageChanged += OnBatteryPercentageChanged;
+            _batteryMonitorService.Start();
+
+            var initialBattery = _batteryMonitorService.CurrentState;
+            if (initialBattery.HasBattery && initialBattery.BatteryPercent >= 0)
+            {
+                ChargingProgress = Math.Clamp(initialBattery.BatteryPercent / 100.0, 0.0, 1.0);
+            }
+        }
+
+        if (ChargingAtmosphereHost != null &&
+            ChargingAtmosphereArcCanvas != null &&
+            ChargingAmbientLeftGlow != null &&
+            ChargingAmbientRightGlow != null)
+        {
+            _chargingAtmosphereController = new Orbit.UI.Effects.ChargingAtmosphereController(
+                ChargingAtmosphereHost,
+                ChargingAtmosphereArcCanvas,
+                ChargingAmbientLeftGlow,
+                ChargingAmbientRightGlow);
+            bool initialCharging = _batteryMonitorService?.CurrentState is { HasBattery: true, IsCharging: true };
+            _chargingAtmosphereController.SetChargingState(initialCharging);
+        }
 
         if (_attentionManager != null)
         {
@@ -1536,6 +1630,17 @@ public partial class MainWindow : Window
         {
             PauseAiDismissTimer();
         }
+
+        if (_batteryMonitorService != null)
+        {
+            var state = _batteryMonitorService.CurrentState;
+            if (state.HasBattery && state.IsCharging && IsChargingVisualEligible())
+            {
+                _isChargingHoverActive = true;
+                AnimateChargingProgress(state.BatteryPercent, immediate: !_isChargingBorderVisible);
+                SyncChargingVisualState();
+            }
+        }
         // Hover-based activation removed; Quick Actions tray expansion is now triggered specifically by clicking the left eye.
     }
 
@@ -1544,6 +1649,14 @@ public partial class MainWindow : Window
         if (_isAiResponseBubbleOpen)
         {
             ResumeAiDismissTimerIfCursorOutside();
+        }
+
+        if (_isChargingHoverActive &&
+            MascotContainerGrid?.IsMouseOver != true &&
+            CollapsedNotchBg?.IsMouseOver != true)
+        {
+            _isChargingHoverActive = false;
+            SyncChargingVisualState();
         }
 
         if (_isHovering && !_isQuickActionsOpen && !_isHoverExpanding)
@@ -5413,6 +5526,37 @@ public partial class MainWindow : Window
         {
             MascotNotchBoundaryIndicator.Data = notchShelfGeom;
         }
+        if (ChargingTrackOutline != null)
+        {
+            ChargingTrackOutline.Data = notchShelfGeom;
+        }
+        if (ChargingProgressOutline != null)
+        {
+            ChargingProgressOutline.Data = notchShelfGeom;
+            _chargingNotchPathLength = ComputeGeometryLength(notchShelfGeom);
+            ApplyChargingBorderDashArray(ChargingProgress);
+        }
+        if (ChargingPulseGlowOutline != null)
+        {
+            ChargingPulseGlowOutline.Data = notchShelfGeom;
+        }
+        if (ChargingPulseCoreOutline != null)
+        {
+            ChargingPulseCoreOutline.Data = notchShelfGeom;
+        }
+        if (_isChargingPulseRunning)
+        {
+            ApplyChargingPulse(ChargingPulsePhase);
+        }
+        if (_chargingAtmosphereController != null)
+        {
+            bool isExpandedDashboard = (ExpandedView != null && ExpandedView.Visibility == Visibility.Visible) &&
+                                       _lifecycleService?.CurrentState != CompanionState.Collapsing &&
+                                       _lifecycleService?.CurrentState != CompanionState.Collapsed;
+            _chargingAtmosphereController.UpdateBounds(width, height, bgGeom);
+            _chargingAtmosphereController.SetExpandedState(isExpandedDashboard);
+        }
+        SyncChargingVisualState();
     }
 
     private (Geometry bg, Geometry outline, Geometry notchShelf) BuildContourGeometries(double width, double height)
@@ -5915,6 +6059,19 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _chargingAtmosphereController?.Dispose();
+        _chargingAtmosphereController = null;
+        StopChargingPulseAnimation();
+        _chargingCelebrationTimer.Stop();
+        _chargingCelebrationTimer.Tick -= OnChargingCelebrationTimerTick;
+        if (_batteryMonitorService != null)
+        {
+            _batteryMonitorService.ChargingStarted -= OnBatteryChargingStarted;
+            _batteryMonitorService.ChargingStopped -= OnBatteryChargingStopped;
+            _batteryMonitorService.BatteryPercentageChanged -= OnBatteryPercentageChanged;
+            _batteryMonitorService.Stop();
+        }
+
         CancelFileDockAutoCollapse();
         if (FileDockPanel != null)
         {
@@ -6225,6 +6382,312 @@ public partial class MainWindow : Window
             };
             MascotNotchBoundaryIndicator.BeginAnimation(OpacityProperty, shelfAnim);
         }
+    }
+
+    #endregion
+
+    #region Charging Animation & Progress Border
+
+    private void OnBatteryChargingStarted(BatteryStateSnapshot snapshot)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!snapshot.HasBattery || !snapshot.IsCharging) return;
+
+            _isChargingCelebrationActive = true;
+            _chargingCelebrationTimer.Stop();
+            _chargingCelebrationTimer.Interval = TimeSpan.FromSeconds(10);
+            _chargingCelebrationTimer.Start();
+
+            AnimateChargingProgress(snapshot.BatteryPercent, immediate: !_isChargingBorderVisible);
+            _chargingAtmosphereController?.SetChargingState(true);
+            SyncChargingVisualState();
+        });
+    }
+
+    private void OnBatteryChargingStopped(BatteryStateSnapshot snapshot)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            _chargingCelebrationTimer.Stop();
+            _isChargingCelebrationActive = false;
+            _isChargingHoverActive = false;
+            _chargingAtmosphereController?.SetChargingState(false);
+            SyncChargingVisualState();
+        });
+    }
+
+    private void OnBatteryPercentageChanged(int percent)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            // Only update the progress border smoothly; never restart the 10s timer or facial animations
+            AnimateChargingProgress(percent, immediate: !_isChargingBorderVisible);
+        });
+    }
+
+    private void OnChargingCelebrationTimerTick(object? sender, EventArgs e)
+    {
+        _chargingCelebrationTimer.Stop();
+        _isChargingCelebrationActive = false;
+        SyncChargingVisualState();
+    }
+
+    private bool IsChargingVisualEligible()
+    {
+        bool isCollapsed = _lifecycleService == null || _lifecycleService.CurrentState == CompanionState.Collapsed;
+        return isCollapsed &&
+               !_isQuickActionsOpen &&
+               !_isHoverExpanding &&
+               !_isTransitioningToFullExpand &&
+               !_isFileDockOpen &&
+               !_isFileDockTransitioning &&
+               !_isVoiceModeActive &&
+               !_isAnnotationModeActive &&
+               !_isAiGenerating &&
+               !_isAiResponseBubbleOpen &&
+               !PillMascot.IsExpanded;
+    }
+
+    private void SyncChargingVisualState()
+    {
+        bool isChargingNow = _batteryMonitorService?.CurrentState is { HasBattery: true, IsCharging: true };
+        bool eligible = isChargingNow && IsChargingVisualEligible();
+        bool shouldShow = eligible && (_isChargingCelebrationActive || _isChargingHoverActive);
+
+        SetChargingBorderVisible(shouldShow);
+        PillMascot?.SetChargingVisualActive(shouldShow);
+    }
+
+    private void SetChargingBorderVisible(bool visible)
+    {
+        if (ChargingTrackOutline == null || ChargingProgressOutline == null) return;
+        if (_isChargingBorderVisible == visible) return;
+        _isChargingBorderVisible = visible;
+
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+
+        if (visible)
+        {
+            ChargingTrackOutline.Visibility = Visibility.Visible;
+            ChargingProgressOutline.Visibility = Visibility.Visible;
+            if (ChargingPulseGlowOutline != null) ChargingPulseGlowOutline.Visibility = Visibility.Visible;
+            if (ChargingPulseCoreOutline != null) ChargingPulseCoreOutline.Visibility = Visibility.Visible;
+
+            var fadeIn = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease };
+            ChargingTrackOutline.BeginAnimation(OpacityProperty, fadeIn);
+            ChargingProgressOutline.BeginAnimation(OpacityProperty, fadeIn);
+            StartChargingPulseAnimation();
+        }
+        else
+        {
+            StopChargingPulseAnimation();
+
+            var fadeOutTrack = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease };
+            fadeOutTrack.Completed += (_, _) =>
+            {
+                if (!_isChargingBorderVisible && ChargingTrackOutline != null)
+                {
+                    ChargingTrackOutline.Visibility = Visibility.Collapsed;
+                }
+            };
+            ChargingTrackOutline.BeginAnimation(OpacityProperty, fadeOutTrack);
+
+            var fadeOutProg = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease };
+            fadeOutProg.Completed += (_, _) =>
+            {
+                if (!_isChargingBorderVisible && ChargingProgressOutline != null)
+                {
+                    ChargingProgressOutline.Visibility = Visibility.Collapsed;
+                }
+            };
+            ChargingProgressOutline.BeginAnimation(OpacityProperty, fadeOutProg);
+        }
+    }
+
+    private void StartChargingPulseAnimation()
+    {
+        if (_isChargingPulseRunning) return;
+        _isChargingPulseRunning = true;
+
+        ApplyChargingPulse(0.0);
+
+        if (!IsLoaded) return;
+
+        var pulseAnim = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(1800))
+        {
+            RepeatBehavior = RepeatBehavior.Forever
+        };
+        BeginAnimation(ChargingPulsePhaseProperty, pulseAnim);
+    }
+
+    private void StopChargingPulseAnimation()
+    {
+        if (_isChargingPulseRunning)
+        {
+            _isChargingPulseRunning = false;
+            BeginAnimation(ChargingPulsePhaseProperty, null);
+            ChargingPulsePhase = 0.0;
+        }
+
+        if (ChargingPulseGlowOutline != null)
+        {
+            ChargingPulseGlowOutline.Opacity = 0.0;
+            ChargingPulseGlowOutline.Visibility = Visibility.Collapsed;
+        }
+        if (ChargingPulseCoreOutline != null)
+        {
+            ChargingPulseCoreOutline.Opacity = 0.0;
+            ChargingPulseCoreOutline.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void ApplyChargingPulse(double phase)
+    {
+        if (ChargingPulseGlowOutline == null || ChargingPulseCoreOutline == null) return;
+
+        if (!_isChargingBorderVisible || !_isChargingPulseRunning)
+        {
+            ChargingPulseGlowOutline.Opacity = 0.0;
+            ChargingPulseCoreOutline.Opacity = 0.0;
+            return;
+        }
+
+        var layout = ComputeChargingPulseLayout(_chargingNotchPathLength, ChargingProgress, phase);
+        if (layout.Envelope <= 0.001 || layout.GlowLength <= 0.001)
+        {
+            ChargingPulseGlowOutline.Opacity = 0.0;
+            ChargingPulseCoreOutline.Opacity = 0.0;
+            return;
+        }
+
+        double gapTail = Math.Max(10.0, _chargingNotchPathLength * 2.0);
+
+        double glowThickness = Math.Max(0.1, ChargingPulseGlowOutline.StrokeThickness);
+        ChargingPulseGlowOutline.StrokeDashArray = new System.Windows.Media.DoubleCollection
+        {
+            0.0,
+            layout.GlowStart / glowThickness,
+            layout.GlowLength / glowThickness,
+            gapTail / glowThickness
+        };
+        ChargingPulseGlowOutline.StrokeDashOffset = 0.0;
+        ChargingPulseGlowOutline.Opacity = layout.Envelope * 0.78;
+
+        double coreThickness = Math.Max(0.1, ChargingPulseCoreOutline.StrokeThickness);
+        ChargingPulseCoreOutline.StrokeDashArray = new System.Windows.Media.DoubleCollection
+        {
+            0.0,
+            layout.CoreStart / coreThickness,
+            layout.CoreLength / coreThickness,
+            gapTail / coreThickness
+        };
+        ChargingPulseCoreOutline.StrokeDashOffset = 0.0;
+        ChargingPulseCoreOutline.Opacity = layout.Envelope * 0.96;
+    }
+
+    internal readonly record struct ChargingPulseLayout(
+        double GlowStart,
+        double GlowLength,
+        double CoreStart,
+        double CoreLength,
+        double Envelope);
+
+    internal static ChargingPulseLayout ComputeChargingPulseLayout(double totalLength, double progress, double phase)
+    {
+        double clampedProgress = Math.Clamp(progress, 0.0, 1.0);
+        double filledLength = clampedProgress * Math.Max(0.0, totalLength);
+        if (filledLength < 4.0)
+        {
+            return new ChargingPulseLayout(0, 0, 0, 0, 0);
+        }
+
+        // ~10% of total outline length, gracefully scaled down if battery % is very low
+        double glowLength = Math.Min(totalLength * 0.10, filledLength * 0.65);
+        double coreLength = glowLength * 0.50;
+
+        double clampedPhase = Math.Clamp(phase, 0.0, 1.0);
+        double travelDistance = Math.Max(0.0, filledLength - glowLength);
+        double glowStart = clampedPhase * travelDistance;
+        double coreStart = glowStart + (glowLength - coreLength) * 0.5;
+
+        // Smoothstep fade-in / fade-out at travel endpoints for seamless looping
+        double fadeIn = Math.Clamp(clampedPhase / 0.15, 0.0, 1.0);
+        double fadeOut = Math.Clamp((1.0 - clampedPhase) / 0.15, 0.0, 1.0);
+        double t = Math.Min(fadeIn, fadeOut);
+        double envelope = t * t * (3.0 - 2.0 * t);
+
+        return new ChargingPulseLayout(glowStart, glowLength, coreStart, coreLength, envelope);
+    }
+
+    private void AnimateChargingProgress(int batteryPercent, bool immediate = false)
+    {
+        if (batteryPercent < 0) return;
+        double target = Math.Clamp(batteryPercent / 100.0, 0.0, 1.0);
+
+        if (immediate || !IsLoaded)
+        {
+            BeginAnimation(ChargingProgressProperty, null);
+            ChargingProgress = target;
+            return;
+        }
+
+        var anim = new DoubleAnimation(target, TimeSpan.FromMilliseconds(350))
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+        };
+        BeginAnimation(ChargingProgressProperty, anim);
+    }
+
+    private void ApplyChargingBorderDashArray(double progress)
+    {
+        if (ChargingProgressOutline == null) return;
+
+        double thickness = Math.Max(0.1, ChargingProgressOutline.StrokeThickness);
+        double totalUnits = Math.Max(1.0, _chargingNotchPathLength / thickness);
+        double clamped = Math.Clamp(progress, 0.0, 1.0);
+        double filledUnits = clamped * totalUnits;
+
+        if (filledUnits <= 0.001)
+        {
+            ChargingProgressOutline.StrokeDashArray = new System.Windows.Media.DoubleCollection { 0.0, totalUnits };
+        }
+        else
+        {
+            ChargingProgressOutline.StrokeDashArray = new System.Windows.Media.DoubleCollection { filledUnits, totalUnits };
+        }
+        ChargingProgressOutline.StrokeDashOffset = 0.0;
+    }
+
+    private static double ComputeGeometryLength(System.Windows.Media.Geometry? geometry)
+    {
+        if (geometry == null) return 152.0;
+
+        var flattened = geometry.GetFlattenedPathGeometry(0.25, System.Windows.Media.ToleranceType.Absolute);
+        double totalLength = 0.0;
+
+        foreach (var figure in flattened.Figures)
+        {
+            Point current = figure.StartPoint;
+            foreach (var segment in figure.Segments)
+            {
+                if (segment is System.Windows.Media.LineSegment line)
+                {
+                    totalLength += (line.Point - current).Length;
+                    current = line.Point;
+                }
+                else if (segment is System.Windows.Media.PolyLineSegment poly)
+                {
+                    foreach (var pt in poly.Points)
+                    {
+                        totalLength += (pt - current).Length;
+                        current = pt;
+                    }
+                }
+            }
+        }
+
+        return totalLength > 1.0 ? totalLength : 152.0;
     }
 
     #endregion

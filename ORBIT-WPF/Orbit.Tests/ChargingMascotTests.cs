@@ -1,0 +1,307 @@
+using System.Windows;
+using System.Windows.Controls;
+using Orbit.Models;
+using Orbit.Services.SystemMonitor;
+using Orbit.UI.Effects;
+using Orbit.UI.Mascot;
+using Xunit;
+
+namespace Orbit.Tests;
+
+[Collection("UITests")]
+public class ChargingMascotTests
+{
+    private static void RunOnSta(Action action)
+    {
+        Exception? exception = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (Application.Current == null)
+                {
+                    try { _ = new Application(); } catch { }
+                }
+
+                action();
+            }
+            catch (Exception ex)
+            {
+                exception = ex;
+            }
+        });
+
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (exception != null)
+        {
+            throw new Exception("STA test execution failed: " + exception);
+        }
+    }
+
+    [Fact]
+    public void BatteryMonitor_StartWhileAlreadyCharging_DoesNotRaiseChargingStarted()
+    {
+        var current = new BatteryStateSnapshot(HasBattery: true, IsPluggedIn: true, IsCharging: true, BatteryPercent: 64);
+        using var service = new BatteryMonitorService(() => current);
+
+        int startedCount = 0;
+        service.ChargingStarted += _ => startedCount++;
+
+        service.Start();
+        service.EvaluatePowerState(emitEvents: true);
+
+        Assert.Equal(0, startedCount);
+        Assert.True(service.CurrentState.IsCharging);
+        Assert.Equal(64, service.CurrentState.BatteryPercent);
+    }
+
+    [Fact]
+    public void BatteryMonitor_NotChargingToCharging_RaisesOnceAndHandlesUnplug()
+    {
+        var current = new BatteryStateSnapshot(HasBattery: true, IsPluggedIn: false, IsCharging: false, BatteryPercent: 45);
+        using var service = new BatteryMonitorService(() => current);
+
+        int startedCount = 0;
+        int stoppedCount = 0;
+        int lastPercent = -1;
+
+        service.ChargingStarted += _ => startedCount++;
+        service.ChargingStopped += _ => stoppedCount++;
+        service.BatteryPercentageChanged += p => lastPercent = p;
+
+        service.Start();
+
+        // Transition: Not Charging -> Charging
+        current = new BatteryStateSnapshot(HasBattery: true, IsPluggedIn: true, IsCharging: true, BatteryPercent: 45);
+        service.EvaluatePowerState(emitEvents: true);
+        Assert.Equal(1, startedCount);
+
+        // Duplicate status notification while still charging must NOT re-trigger celebration
+        service.EvaluatePowerState(emitEvents: true);
+        Assert.Equal(1, startedCount);
+
+        // Percentage update
+        current = new BatteryStateSnapshot(HasBattery: true, IsPluggedIn: true, IsCharging: true, BatteryPercent: 46);
+        service.EvaluatePowerState(emitEvents: true);
+        Assert.Equal(46, lastPercent);
+        Assert.Equal(1, startedCount);
+
+        // Transition: Charging -> Not Charging
+        current = new BatteryStateSnapshot(HasBattery: true, IsPluggedIn: false, IsCharging: false, BatteryPercent: 46);
+        service.EvaluatePowerState(emitEvents: true);
+        Assert.Equal(1, stoppedCount);
+    }
+
+    [Fact]
+    public void BatteryMonitor_DesktopWithoutBatteryAndInvalidPercent_HandledGracefully()
+    {
+        var current = new BatteryStateSnapshot(HasBattery: false, IsPluggedIn: true, IsCharging: true, BatteryPercent: 255);
+        using var service = new BatteryMonitorService(() => current);
+
+        int startedCount = 0;
+        service.ChargingStarted += _ => startedCount++;
+        service.Start();
+        service.EvaluatePowerState(emitEvents: true);
+
+        Assert.Equal(0, startedCount);
+        Assert.False(service.CurrentState.HasBattery);
+        Assert.False(service.CurrentState.IsCharging);
+        Assert.Equal(-1, service.CurrentState.BatteryPercent);
+    }
+
+    [Fact]
+    public void BatteryMonitor_OemChargeLimitPluggedInAt95Percent_StillConsideredCharging()
+    {
+        var current = new BatteryStateSnapshot(HasBattery: true, IsPluggedIn: false, IsCharging: false, BatteryPercent: 95);
+        using var service = new BatteryMonitorService(() => current);
+
+        int startedCount = 0;
+        service.ChargingStarted += _ => startedCount++;
+        service.Start();
+
+        // Simulate AC plugged in when Windows reports IsPluggedIn=true (ACLineStatus=1) at 95%
+        current = new BatteryStateSnapshot(HasBattery: true, IsPluggedIn: true, IsCharging: true, BatteryPercent: 95);
+        service.EvaluatePowerState(emitEvents: true);
+
+        Assert.Equal(1, startedCount);
+        Assert.True(service.CurrentState.IsCharging);
+    }
+
+    [Fact]
+    public void EyeMascot_PettingDuringCharging_EscalatesAllStagesAndRestoresChargingEyes()
+    {
+        RunOnSta(() =>
+        {
+            var mascot = new EyeMascot();
+            mascot.SetChargingVisualActive(true);
+
+            Assert.True(mascot.IsChargingVisualActive);
+            Assert.Equal(MascotInteractionOverlay.None, mascot.ActiveOverlay);
+
+            var leftCharging = mascot.FindName("LeftChargingEye") as UIElement;
+            var leftHappy = mascot.FindName("LeftHappyEye") as UIElement;
+            Assert.NotNull(leftCharging);
+            Assert.NotNull(leftHappy);
+            Assert.Equal(1.0, leftCharging!.Opacity, 3);
+
+            // Perform 6 strokes to reach Petting Stage 3 while charging is active
+            var t0 = DateTime.UtcNow;
+            for (int i = 0; i < 6; i++)
+            {
+                mascot.HandlePettingMouseEnter(t0.AddMilliseconds(i * 150));
+                mascot.HandlePettingMouseLeave(t0.AddMilliseconds(i * 150 + 60));
+            }
+
+            Assert.Equal(MascotInteractionOverlay.Petting, mascot.ActiveOverlay);
+            Assert.Equal(3, mascot.PettingStage);
+            Assert.Equal(0.0, leftCharging.Opacity, 3);
+
+            // Ending petting while charging is still active must restore charging eyes
+            mascot.EndInteractionOverlay(immediate: true);
+            Assert.Equal(MascotInteractionOverlay.None, mascot.ActiveOverlay);
+            Assert.True(mascot.IsChargingVisualActive);
+            Assert.Equal(1.0, leftCharging.Opacity, 3);
+        });
+    }
+
+    [Fact]
+    public void EyeMascot_ChargingStoppedDuringPetting_DoesNotInterruptPetting()
+    {
+        RunOnSta(() =>
+        {
+            var mascot = new EyeMascot();
+            mascot.SetChargingVisualActive(true);
+
+            var t0 = DateTime.UtcNow;
+            for (int i = 0; i < 2; i++)
+            {
+                mascot.HandlePettingMouseEnter(t0.AddMilliseconds(i * 150));
+                mascot.HandlePettingMouseLeave(t0.AddMilliseconds(i * 150 + 60));
+            }
+
+            Assert.Equal(MascotInteractionOverlay.Petting, mascot.ActiveOverlay);
+            Assert.Equal(1, mascot.PettingStage);
+
+            // Unplug during petting
+            mascot.SetChargingVisualActive(false);
+
+            Assert.False(mascot.IsChargingVisualActive);
+            Assert.Equal(MascotInteractionOverlay.Petting, mascot.ActiveOverlay);
+            Assert.Equal(1, mascot.PettingStage);
+        });
+    }
+
+    [Fact]
+    public void EyeMascot_AgentStateWorking_TakesPrecedenceOverChargingEyes()
+    {
+        RunOnSta(() =>
+        {
+            var mascot = new EyeMascot();
+            mascot.SetChargingVisualActive(true);
+
+            var leftCharging = mascot.FindName("LeftChargingEye") as UIElement;
+            Assert.NotNull(leftCharging);
+            Assert.Equal(1.0, leftCharging!.Opacity, 3);
+
+            mascot.SetAiState(AgentState.Working);
+            Assert.Equal(0.0, leftCharging.Opacity, 3);
+            Assert.True(mascot.IsChargingVisualActive);
+
+            mascot.SetAiState(AgentState.Idle);
+            Assert.Equal(1.0, leftCharging.Opacity, 3);
+        });
+    }
+
+    [Theory]
+    [InlineData(0.20)]
+    [InlineData(0.50)]
+    [InlineData(0.85)]
+    [InlineData(1.00)]
+    public void ChargingPulse_StaysStrictlyWithinFilledBorderAtAllBatteryLevels(double progress)
+    {
+        const double totalLen = 152.0;
+        double filledLen = totalLen * progress;
+
+        foreach (double phase in new[] { 0.0, 0.15, 0.5, 0.85, 1.0 })
+        {
+            var layout = Orbit.MainWindow.ComputeChargingPulseLayout(totalLen, progress, phase);
+            Assert.True(layout.GlowStart >= 0.0);
+            Assert.True(layout.GlowStart + layout.GlowLength <= filledLen + 1e-6);
+            Assert.True(layout.CoreStart >= layout.GlowStart);
+            Assert.True(layout.CoreStart + layout.CoreLength <= layout.GlowStart + layout.GlowLength + 1e-6);
+        }
+
+        // Seamless loop endpoints
+        Assert.Equal(0.0, Orbit.MainWindow.ComputeChargingPulseLayout(totalLen, progress, 0.0).Envelope, 3);
+        Assert.Equal(0.0, Orbit.MainWindow.ComputeChargingPulseLayout(totalLen, progress, 1.0).Envelope, 3);
+        Assert.Equal(1.0, Orbit.MainWindow.ComputeChargingPulseLayout(totalLen, progress, 0.5).Envelope, 3);
+    }
+
+    [Fact]
+    public void ChargingPulse_LowBatteryScalesDownGracefully()
+    {
+        const double totalLen = 152.0;
+        double progress = 0.05; // 5% -> 7.6 DIPs
+        double filledLen = totalLen * progress;
+
+        var layout = Orbit.MainWindow.ComputeChargingPulseLayout(totalLen, progress, 0.5);
+        Assert.True(layout.GlowLength > 0.0);
+        Assert.True(layout.GlowLength < totalLen * 0.10);
+        Assert.True(layout.GlowStart + layout.GlowLength <= filledLen + 1e-6);
+    }
+
+    [Fact]
+    public void ChargingAtmosphere_OnlyRunsWhenExpandedAndCharging()
+    {
+        RunOnSta(() =>
+        {
+            var host = new Grid { Visibility = Visibility.Collapsed, Opacity = 0.0 };
+            var canvas = new Canvas();
+            var leftGlow = new Border { Opacity = 0.0 };
+            var rightGlow = new Border { Opacity = 0.0 };
+
+            using var controller = new ChargingAtmosphereController(host, canvas, leftGlow, rightGlow);
+
+            // Expanded while NOT charging -> stays stopped & collapsed
+            controller.SetExpandedState(true);
+            Assert.False(controller.IsRunning);
+            Assert.Equal(Visibility.Collapsed, host.Visibility);
+
+            // Collapsed while charging -> stays stopped & collapsed
+            controller.SetExpandedState(false);
+            controller.SetChargingState(true);
+            Assert.False(controller.IsRunning);
+            Assert.Equal(Visibility.Collapsed, host.Visibility);
+
+            // Expanded while charging -> starts
+            controller.SetExpandedState(true);
+            Assert.True(controller.IsRunning);
+            Assert.Equal(Visibility.Visible, host.Visibility);
+
+            // Collapse while charging -> stops immediately
+            controller.SetExpandedState(false);
+            Assert.False(controller.IsRunning);
+            Assert.Equal(Visibility.Collapsed, host.Visibility);
+            Assert.Equal(0, controller.ActiveArcCount);
+        });
+    }
+
+    [Fact]
+    public void ChargingAtmosphere_GenerateArcPath_ProducesBoundedFrozenGeometry()
+    {
+        var rng = new Random(42);
+        for (int i = 0; i < 15; i++)
+        {
+            var arc = ChargingAtmosphereController.GenerateArcPath(440, 240, rng);
+            Assert.True(arc.MainGeometry.IsFrozen);
+            Assert.True(arc.MainLength > 10.0);
+            Assert.InRange(arc.MainGeometry.Bounds.Left, 0.0, 440.0);
+            Assert.InRange(arc.MainGeometry.Bounds.Right, 0.0, 440.0);
+            Assert.InRange(arc.MainGeometry.Bounds.Top, 0.0, 240.0);
+            Assert.InRange(arc.MainGeometry.Bounds.Bottom, 0.0, 240.0);
+        }
+    }
+}

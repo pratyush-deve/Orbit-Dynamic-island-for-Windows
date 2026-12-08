@@ -99,6 +99,7 @@ public partial class EyeMascot : UserControl
     private DragContentKind _activeDragKind = DragContentKind.Unsupported;
     private ClipboardContentCategory _activeClipboardCategory = ClipboardContentCategory.None;
     private bool _isSleeping = false;
+    private bool _isChargingVisualActive = false;
     private bool _isInteractionSubscribed = false;
     private bool _isShowingDropSuccess = false;
 
@@ -123,6 +124,7 @@ public partial class EyeMascot : UserControl
     public DragContentKind ActiveDragKind => _activeDragKind;
     public ClipboardContentCategory ActiveClipboardCategory => _activeClipboardCategory;
     public bool IsSleeping => _isSleeping;
+    public bool IsChargingVisualActive => _isChargingVisualActive;
     private bool IsCriticalSystemState => _underlyingState is Orbit.Models.AgentState.Attention or Orbit.Models.AgentState.Error;
 
     /// <summary>
@@ -267,6 +269,8 @@ public partial class EyeMascot : UserControl
         _dragReactionTimer.Stop();
         _clipboardReactionTimer.Stop();
         StopOverlayAnimations();
+        HideChargingEyes(immediate: true);
+        _isChargingVisualActive = false;
         CancelDoneHold();
     }
 
@@ -275,6 +279,8 @@ public partial class EyeMascot : UserControl
         _isGlowEnabled = enabled;
         if (LeftClosedGlow != null) LeftClosedGlow.Opacity = enabled ? 0.95 : 0.0;
         if (RightClosedGlow != null) RightClosedGlow.Opacity = enabled ? 0.95 : 0.0;
+        if (LeftChargingGlow != null) LeftChargingGlow.Opacity = enabled ? 0.95 : 0.0;
+        if (RightChargingGlow != null) RightChargingGlow.Opacity = enabled ? 0.95 : 0.0;
     }
 
     /// <summary>
@@ -289,6 +295,7 @@ public partial class EyeMascot : UserControl
         if (_underlyingState != Orbit.Models.AgentState.Idle || _isHoldingDoneState) return;
 
         _isSleeping = true;
+        HideChargingEyes(immediate: true);
         if (_activeOverlay != MascotInteractionOverlay.None)
         {
             ClearInteractionOverlay(immediate: true);
@@ -394,6 +401,26 @@ public partial class EyeMascot : UserControl
             return;
         }
 
+        if (ShouldDisplayChargingEyes())
+        {
+            if (duration <= TimeSpan.Zero)
+            {
+                LeftClosedEye.BeginAnimation(OpacityProperty, null);
+                RightClosedEye.BeginAnimation(OpacityProperty, null);
+                LeftClosedEye.Opacity = 0.0;
+                RightClosedEye.Opacity = 0.0;
+            }
+            else
+            {
+                var fadeEase = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+                var closedFadeOut = new DoubleAnimation(0.0, duration) { EasingFunction = fadeEase };
+                LeftClosedEye.BeginAnimation(OpacityProperty, closedFadeOut);
+                RightClosedEye.BeginAnimation(OpacityProperty, closedFadeOut);
+            }
+            ShowChargingEyes(animate: duration > TimeSpan.Zero);
+            return;
+        }
+
         if (duration <= TimeSpan.Zero)
         {
             LeftClosedEye.BeginAnimation(OpacityProperty, null);
@@ -434,7 +461,8 @@ public partial class EyeMascot : UserControl
     {
         if (_underlyingState == Orbit.Models.AgentState.Working ||
             _activeOverlay != MascotInteractionOverlay.None ||
-            _isSleeping)
+            _isSleeping ||
+            ShouldDisplayChargingEyes())
         {
             return; // Maintain rock-solid, focused concentration during active work or interaction overlays
         }
@@ -1046,6 +1074,7 @@ public partial class EyeMascot : UserControl
                 // WORKING: Determined focused eye expression (narrowed, inward-angled upper lid) with vibrant neon purple glow
                 _glanceTimer.Stop();
                 _blinkTimer.Stop();
+                HideChargingEyes(immediate: !IsLoaded);
                 AnimatePupilsIndividual(0.0, 0.0, 0.0, 0.0, TimeSpan.FromMilliseconds(180));
 
                 LeftSmilingEye.BeginAnimation(OpacityProperty, null);
@@ -1118,6 +1147,7 @@ public partial class EyeMascot : UserControl
                 // COMPLETED: Smiling eye arches (◠ ◠) in emerald green (#10B981) + uplifted friendly green smile
                 StopEyeRings();
                 ResetWorkingEyeState();
+                HideChargingEyes(immediate: !IsLoaded);
 
                 if (!IsLoaded)
                 {
@@ -1162,9 +1192,15 @@ public partial class EyeMascot : UserControl
 
             default:
             {
-                // IDLE: Standard expressive white eyes, gentle smile, organic glance
+                // IDLE: Standard expressive white eyes, gentle smile, organic glance (or Layer 2 charging eyes if active)
                 StopEyeRings();
                 ResetWorkingEyeState();
+                if (ShouldDisplayChargingEyes())
+                {
+                    ShowChargingEyes(animate: true);
+                    if (MouthPath != null) MouthPath.Stroke = System.Windows.Media.Brushes.White;
+                    break;
+                }
                 RestoreNormalEyes();
                 if (MouthPath != null) MouthPath.Stroke = System.Windows.Media.Brushes.White;
                 if (!_isTrackingCursor)
@@ -1200,6 +1236,13 @@ public partial class EyeMascot : UserControl
             RightClosedEye.BeginAnimation(OpacityProperty, null);
             RightClosedEye.Opacity = 0.0;
         }
+
+        if (ShouldDisplayChargingEyes())
+        {
+            ShowChargingEyes(animate: true);
+            return;
+        }
+        HideChargingEyes(immediate: true);
 
         if (LeftWorkingEye != null)
         {
@@ -1290,6 +1333,136 @@ public partial class EyeMascot : UserControl
         ApplyVisualState(Orbit.Models.AgentState.Idle);
         RestoreNormalEyes(immediate ? TimeSpan.Zero : TimeSpan.FromMilliseconds(200));
     }
+
+    #region Layer 2: Charging Visuals
+
+    /// <summary>
+    /// Activates or deactivates the independent Layer 2 electric-blue charging facial expression.
+    /// Never interrupts or resets active petting/irritation/drag overlays or their storyboards.
+    /// </summary>
+    public void SetChargingVisualActive(bool active)
+    {
+        if (_isChargingVisualActive == active) return;
+        _isChargingVisualActive = active;
+
+        if (_activeOverlay != MascotInteractionOverlay.None || _isSleeping)
+        {
+            // Keep Layer 2 state updated, but let active Layer 3 overlay / sleep finish undisturbed
+            if (!active)
+            {
+                HideChargingEyes(immediate: true);
+            }
+            return;
+        }
+
+        if (active)
+        {
+            if (ShouldDisplayChargingEyes())
+            {
+                ShowChargingEyes(animate: IsLoaded);
+            }
+        }
+        else
+        {
+            HideChargingEyes(immediate: !IsLoaded);
+            if (_underlyingState == Orbit.Models.AgentState.Idle && !_isHoldingDoneState)
+            {
+                RestoreNormalEyes();
+                if (!_isTrackingCursor)
+                {
+                    _glanceTimer.Start();
+                }
+                _blinkTimer.Start();
+            }
+        }
+    }
+
+    private bool ShouldDisplayChargingEyes()
+    {
+        return _isChargingVisualActive &&
+               _activeOverlay == MascotInteractionOverlay.None &&
+               !_isSleeping &&
+               _underlyingState == Orbit.Models.AgentState.Idle &&
+               !_isHoldingDoneState;
+    }
+
+    private void ShowChargingEyes(bool animate)
+    {
+        if (LeftChargingEye == null || RightChargingEye == null ||
+            LeftEyePill == null || RightEyePill == null)
+        {
+            return;
+        }
+
+        _blinkTimer.Stop();
+        _glanceTimer.Stop();
+
+        if (!animate || !IsLoaded)
+        {
+            LeftEyePill.BeginAnimation(OpacityProperty, null);
+            RightEyePill.BeginAnimation(OpacityProperty, null);
+            LeftEyePill.Opacity = 0.0;
+            RightEyePill.Opacity = 0.0;
+
+            LeftChargingEye.BeginAnimation(OpacityProperty, null);
+            RightChargingEye.BeginAnimation(OpacityProperty, null);
+            LeftChargingEye.Opacity = 1.0;
+            RightChargingEye.Opacity = 1.0;
+
+            if (LeftChargingEyeScale != null && RightChargingEyeScale != null)
+            {
+                LeftChargingEyeScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, null);
+                LeftChargingEyeScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, null);
+                RightChargingEyeScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, null);
+                RightChargingEyeScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, null);
+                LeftChargingEyeScale.ScaleX = 1.0;
+                LeftChargingEyeScale.ScaleY = 1.0;
+                RightChargingEyeScale.ScaleX = 1.0;
+                RightChargingEyeScale.ScaleY = 1.0;
+            }
+            return;
+        }
+
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+        var fadeOutDur = TimeSpan.FromMilliseconds(140);
+        var fadeInDur = TimeSpan.FromMilliseconds(180);
+
+        LeftEyePill.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, fadeOutDur) { EasingFunction = ease });
+        RightEyePill.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, fadeOutDur) { EasingFunction = ease });
+
+        LeftChargingEye.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, fadeInDur) { EasingFunction = ease });
+        RightChargingEye.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, fadeInDur) { EasingFunction = ease });
+
+        if (LeftChargingEyeScale != null && RightChargingEyeScale != null)
+        {
+            var scaleIn = new DoubleAnimation(0.92, 1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease };
+            LeftChargingEyeScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, scaleIn);
+            LeftChargingEyeScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, scaleIn);
+            RightChargingEyeScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, scaleIn);
+            RightChargingEyeScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, scaleIn);
+        }
+    }
+
+    private void HideChargingEyes(bool immediate)
+    {
+        if (LeftChargingEye == null || RightChargingEye == null) return;
+
+        if (immediate || !IsLoaded)
+        {
+            LeftChargingEye.BeginAnimation(OpacityProperty, null);
+            RightChargingEye.BeginAnimation(OpacityProperty, null);
+            LeftChargingEye.Opacity = 0.0;
+            RightChargingEye.Opacity = 0.0;
+            return;
+        }
+
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+        var fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease };
+        LeftChargingEye.BeginAnimation(OpacityProperty, fadeOut);
+        RightChargingEye.BeginAnimation(OpacityProperty, fadeOut);
+    }
+
+    #endregion
 
     #region Petting & Irritated Interaction Overlays
 
@@ -1778,7 +1951,7 @@ public partial class EyeMascot : UserControl
             MouthTransform?.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, new DoubleAnimation(0.0, dur) { EasingFunction = ease });
         }
 
-        if (!_isSleeping && _underlyingState != Orbit.Models.AgentState.Working && !_isHoldingDoneState)
+        if (!_isSleeping && _underlyingState != Orbit.Models.AgentState.Working && !_isHoldingDoneState && !ShouldDisplayChargingEyes())
         {
             _blinkTimer.Start();
             if (!_isTrackingCursor)
@@ -1807,6 +1980,8 @@ public partial class EyeMascot : UserControl
         if (RightSmilingEye != null) { RightSmilingEye.BeginAnimation(OpacityProperty, null); RightSmilingEye.Opacity = 0.0; }
         if (LeftClosedEye != null) { LeftClosedEye.BeginAnimation(OpacityProperty, null); LeftClosedEye.Opacity = 0.0; }
         if (RightClosedEye != null) { RightClosedEye.BeginAnimation(OpacityProperty, null); RightClosedEye.Opacity = 0.0; }
+        if (LeftChargingEye != null) { LeftChargingEye.BeginAnimation(OpacityProperty, null); LeftChargingEye.Opacity = 0.0; }
+        if (RightChargingEye != null) { RightChargingEye.BeginAnimation(OpacityProperty, null); RightChargingEye.Opacity = 0.0; }
     }
 
     private void HidePettingOverlays(bool immediate)
