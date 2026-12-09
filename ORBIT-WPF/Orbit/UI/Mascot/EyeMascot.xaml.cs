@@ -540,9 +540,12 @@ public partial class EyeMascot : UserControl
     {
         if (_underlyingState == Orbit.Models.AgentState.Working ||
             _activeOverlay != MascotInteractionOverlay.None ||
-            _isSleeping)
+            _isSleeping ||
+            _isChargingVisualActive ||
+            _isSystemFeedbackActive ||
+            _isHoldingDoneState)
         {
-            return; // Maintain rock-solid, focused concentration during active work or interaction overlays
+            return; // Maintain rock-solid, focused concentration during active work, charging, system feedback, or interaction overlays
         }
 
         bool wasIdle = !_isTrackingCursor;
@@ -611,15 +614,16 @@ public partial class EyeMascot : UserControl
         _lastEyeballRightY = 0.0;
         _consecutiveInactiveTicks = 0;
 
-        // Smoothly glide both white capsules and black eyeballs to resting center
-        AnimatePupilsIndividual(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, TimeSpan.FromMilliseconds(280));
-
-        // Resume natural idle glance timer only in Idle state
-        if (_underlyingState == Orbit.Models.AgentState.Idle &&
-            !_isHoldingDoneState &&
-            _activeOverlay == MascotInteractionOverlay.None &&
-            !_isSleeping)
+        if (_activeOverlay == MascotInteractionOverlay.None &&
+            !_isSleeping &&
+            !_isChargingVisualActive &&
+            !_isSystemFeedbackActive &&
+            _underlyingState != Orbit.Models.AgentState.Working &&
+            !_isHoldingDoneState)
         {
+            // Smoothly glide both white capsules and black eyeballs to resting center
+            AnimatePupilsIndividual(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, TimeSpan.FromMilliseconds(280));
+
             _glanceTimer.Interval = TimeSpan.FromSeconds(2.0 + (_random.NextDouble() * 1.5));
             _glanceTimer.Start();
         }

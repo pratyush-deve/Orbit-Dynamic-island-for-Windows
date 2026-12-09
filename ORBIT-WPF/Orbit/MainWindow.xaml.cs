@@ -186,6 +186,13 @@ public partial class MainWindow : Window
     private int _lastSystemBrightnessPct = -1;
     private bool _isBrightnessFeedbackSupported = false;
 
+    // Proximity Attention (cursor snap within approach halo around collapsed notch)
+    private readonly DispatcherTimer _proximityCursorTimer;
+    private bool _isCursorInProximityHalo = false;
+    private NativeMethods.POINT _lastProximityCursorPt = new(0, 0);
+    private int _proximityIdleTicks = 0;
+    private const int ProximityIdleThresholdTicks = 45; // ~2.5s at 55ms cadence
+
     private static readonly System.Windows.Media.SolidColorBrush BrushVolumeFeedbackTrack = CreateFrozenBrush("#55A855F7");
     private static readonly System.Windows.Media.SolidColorBrush BrushVolumeFeedbackProgress = CreateFrozenBrush("#E879F9");
     private static readonly System.Windows.Media.SolidColorBrush BrushBrightnessFeedbackTrack = CreateFrozenBrush("#55CA8A04");
@@ -417,6 +424,12 @@ public partial class MainWindow : Window
             Interval = TimeSpan.FromMilliseconds(1200)
         };
         _systemFeedbackTimer.Tick += OnSystemFeedbackTimerTick;
+
+        _proximityCursorTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(55)
+        };
+        _proximityCursorTimer.Tick += OnProximityCursorTimerTick;
 
         // Wire AI Assistant events
         if (_aiAssistantService != null)
@@ -817,6 +830,8 @@ public partial class MainWindow : Window
         {
             _ = _workHubService.InitializeAsync();
         }
+
+        SyncProximityTimerState();
 
         OrbitLogger.Info(LogCategory, $"MainWindow loaded at top-centre [{Left:0.#}, {Top:0.#}]. State: {_lifecycleService.CurrentState}");
     }
@@ -1350,6 +1365,7 @@ public partial class MainWindow : Window
                     break;
 
                 case CompanionState.Hidden:
+                    StopProximityTracking();
                     CancelHoverTimer();
                     CancelCollapseDelay();
 
@@ -1513,7 +1529,10 @@ public partial class MainWindow : Window
 
     private void OnWindowMouseLeave(object sender, MouseEventArgs e)
     {
-        PillMascot.OnWindowMouseLeave();
+        if (!_isCursorInProximityHalo)
+        {
+            PillMascot.OnWindowMouseLeave();
+        }
 
         if (_isAiResponseBubbleOpen)
         {
@@ -5622,6 +5641,7 @@ public partial class MainWindow : Window
         {
             HideSystemFeedbackVisuals(immediate: true);
         }
+        SyncProximityTimerState();
         SyncChargingVisualState();
     }
 
@@ -6125,6 +6145,8 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        StopProximityTracking();
+        _proximityCursorTimer.Tick -= OnProximityCursorTimerTick;
         _systemFeedbackTimer.Stop();
         _systemFeedbackTimer.Tick -= OnSystemFeedbackTimerTick;
         if (_systemControlsService != null)
@@ -6999,6 +7021,129 @@ public partial class MainWindow : Window
             SystemFeedbackProgressOutline.StrokeDashArray = new System.Windows.Media.DoubleCollection { filledUnits, totalUnits };
         }
         SystemFeedbackProgressOutline.StrokeDashOffset = 0.0;
+    }
+
+    #endregion
+
+    #region Proximity Attention (Cursor Approach Tracking)
+
+    private void SyncProximityTimerState()
+    {
+        bool shouldRun = IsVisible &&
+                         _lifecycleService?.CurrentState == CompanionState.Collapsed &&
+                         !_isQuickActionsOpen &&
+                         !_isHoverExpanding &&
+                         !_isTransitioningToFullExpand &&
+                         !_isFileDockOpen &&
+                         !_isFileDockTransitioning &&
+                         !_isVoiceModeActive &&
+                         !_isAnnotationModeActive &&
+                         !PillMascot.IsExpanded;
+
+        if (shouldRun)
+        {
+            if (!_proximityCursorTimer.IsEnabled)
+            {
+                _proximityCursorTimer.Start();
+            }
+        }
+        else
+        {
+            StopProximityTracking();
+        }
+    }
+
+    private void StopProximityTracking()
+    {
+        if (_proximityCursorTimer.IsEnabled)
+        {
+            _proximityCursorTimer.Stop();
+        }
+        if (_isCursorInProximityHalo)
+        {
+            _isCursorInProximityHalo = false;
+            _proximityIdleTicks = 0;
+            PillMascot?.OnWindowMouseLeave();
+        }
+    }
+
+    private void OnProximityCursorTimerTick(object? sender, EventArgs e)
+    {
+        if (!IsVisible || !IsLoaded || _lifecycleService?.CurrentState != CompanionState.Collapsed)
+        {
+            StopProximityTracking();
+            return;
+        }
+
+        if (!NativeMethods.GetCursorPos(out var pt))
+        {
+            return;
+        }
+
+        var source = PresentationSource.FromVisual(this);
+        if (source?.CompositionTarget == null)
+        {
+            return;
+        }
+
+        var fromDevice = source.CompositionTarget.TransformFromDevice;
+        Point cursorDip = fromDevice.Transform(new Point(pt.X, pt.Y));
+
+        double notchCenterX = Left + (Width / 2.0);
+        double notchCenterY = Top + 16.0;
+        double dx = cursorDip.X - notchCenterX;
+        double dy = cursorDip.Y - notchCenterY;
+
+        bool inside = IsWithinProximityHalo(dx, dy, _isCursorInProximityHalo);
+        if (!inside)
+        {
+            if (_isCursorInProximityHalo)
+            {
+                _isCursorInProximityHalo = false;
+                _proximityIdleTicks = 0;
+                PillMascot?.OnWindowMouseLeave();
+            }
+            return;
+        }
+
+        bool moved = Math.Abs(pt.X - _lastProximityCursorPt.X) > 2 ||
+                     Math.Abs(pt.Y - _lastProximityCursorPt.Y) > 2;
+        if (moved)
+        {
+            _lastProximityCursorPt = pt;
+            _proximityIdleTicks = 0;
+        }
+        else
+        {
+            _proximityIdleTicks++;
+        }
+
+        _isCursorInProximityHalo = true;
+
+        if (_proximityIdleTicks >= ProximityIdleThresholdTicks)
+        {
+            // Relax back to center if cursor is parked motionless inside the halo
+            PillMascot?.OnWindowMouseLeave();
+            return;
+        }
+
+        try
+        {
+            Point relativeToMascot = PillMascot.PointFromScreen(new Point(pt.X, pt.Y));
+            PillMascot.TrackCursor(relativeToMascot);
+        }
+        catch
+        {
+            // Ignore transient visual-tree disconnect
+        }
+    }
+
+    internal static bool IsWithinProximityHalo(double dx, double dy, bool currentlyInside)
+    {
+        double maxAbsX = currentlyInside ? 240.0 : 210.0;
+        double minY = currentlyInside ? -40.0 : -24.0;
+        double maxY = currentlyInside ? 175.0 : 145.0;
+        return Math.Abs(dx) <= maxAbsX && dy >= minY && dy <= maxY;
     }
 
     #endregion

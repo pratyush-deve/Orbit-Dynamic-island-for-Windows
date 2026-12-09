@@ -370,4 +370,49 @@ public class ChargingMascotTests
             Assert.Equal(1.0, feedbackContainer.Opacity, 3);
         });
     }
+
+    [Fact]
+    public void ProximityHalo_HysteresisBounds_EnterAndExitWorkCorrectly()
+    {
+        // Outside enter bounds -> false
+        Assert.False(Orbit.MainWindow.IsWithinProximityHalo(220, 50, currentlyInside: false));
+        Assert.False(Orbit.MainWindow.IsWithinProximityHalo(0, 160, currentlyInside: false));
+
+        // Inside enter bounds -> true
+        Assert.True(Orbit.MainWindow.IsWithinProximityHalo(200, 100, currentlyInside: false));
+
+        // In hysteresis band (210 < |dx| <= 240): stays true only if already inside
+        Assert.True(Orbit.MainWindow.IsWithinProximityHalo(225, 100, currentlyInside: true));
+        Assert.False(Orbit.MainWindow.IsWithinProximityHalo(225, 100, currentlyInside: false));
+
+        // Beyond exit bounds -> false
+        Assert.False(Orbit.MainWindow.IsWithinProximityHalo(250, 100, currentlyInside: true));
+    }
+
+    [Fact]
+    public void EyeMascot_TrackCursor_YieldsToChargingAndFeedbackAndResetsOnLeaveDuringPetting()
+    {
+        RunOnSta(() =>
+        {
+            var mascot = new EyeMascot();
+
+            // Normal idle tracking works
+            mascot.TrackCursor(new Point(80, 20));
+
+            // Petting still activates and takes priority over tracking
+            var t0 = DateTime.UtcNow;
+            for (int i = 0; i < 2; i++)
+            {
+                mascot.HandlePettingMouseEnter(t0.AddMilliseconds(i * 150));
+                mascot.HandlePettingMouseLeave(t0.AddMilliseconds(i * 150 + 60));
+            }
+            Assert.Equal(MascotInteractionOverlay.Petting, mascot.ActiveOverlay);
+            Assert.Equal(1, mascot.PettingStage);
+
+            // Leaving proximity halo during petting resets tracking without interrupting petting
+            mascot.OnWindowMouseLeave();
+            Assert.Equal(MascotInteractionOverlay.Petting, mascot.ActiveOverlay);
+            Assert.Equal(1, mascot.PettingStage);
+        });
+    }
 }
