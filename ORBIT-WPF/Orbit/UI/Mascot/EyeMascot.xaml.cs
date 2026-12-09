@@ -91,6 +91,32 @@ public partial class EyeMascot : UserControl
     private static readonly System.Windows.Media.Geometry GeometryMouthCompleted = System.Windows.Media.Geometry.Parse("M 0,0 Q 4,2.8 8,0");
     private static readonly System.Windows.Media.Geometry GeometryMouthSurprised = System.Windows.Media.Geometry.Parse("M 2,1 A 2,2 0 1 1 6,1 A 2,2 0 1 1 2,1");
 
+    // Geometries for Layer 3 Temporary System Feedback (Volume & Brightness)
+    private static readonly System.Windows.Media.Geometry GeometryVolumeMuted = CreateFrozenGeometry("M 3,7 L 7,7 L 12,3 L 12,15 L 7,11 L 3,11 Z M 15.5,6.5 L 20.5,11.5 M 20.5,6.5 L 15.5,11.5");
+    private static readonly System.Windows.Media.Geometry GeometryVolumeLow = CreateFrozenGeometry("M 3,7 L 7,7 L 12,3 L 12,15 L 7,11 L 3,11 Z M 15.5,6.8 Q 17.5,9 15.5,11.2");
+    private static readonly System.Windows.Media.Geometry GeometryVolumeMedium = CreateFrozenGeometry("M 3,7 L 7,7 L 12,3 L 12,15 L 7,11 L 3,11 Z M 15.2,6.8 Q 17.2,9 15.2,11.2 M 17.8,4.8 Q 20.8,9 17.8,13.2");
+    private static readonly System.Windows.Media.Geometry GeometryVolumeHigh = CreateFrozenGeometry("M 3,7 L 7,7 L 12,3 L 12,15 L 7,11 L 3,11 Z M 14.8,7 Q 16.5,9 14.8,11 M 17.3,5.2 Q 19.8,9 17.3,12.8 M 19.8,3.4 Q 23.1,9 19.8,14.6");
+    private static readonly System.Windows.Media.Geometry GeometryBrightnessSun = CreateFrozenGeometry("M 12,5.5 A 3.5,3.5 0 1 1 11.99,5.5 Z M 12,1.5 L 12,3.5 M 12,14.5 L 12,16.5 M 4.5,9 L 6.5,9 M 17.5,9 L 19.5,9 M 6.7,3.7 L 8.1,5.1 M 15.9,12.9 L 17.3,14.3 M 17.3,3.7 L 15.9,5.1 M 8.1,12.9 L 6.7,14.3");
+    private static readonly System.Windows.Media.Geometry GeometryAccentTickLeft = CreateFrozenGeometry("M 0,4 L 2,0 M 4,5 L 6,2");
+    private static readonly System.Windows.Media.Geometry GeometryAccentTickRight = CreateFrozenGeometry("M 2,0 L 4,4 M 0,2 L 2,5");
+    private static readonly System.Windows.Media.Geometry GeometryAccentSparkle = CreateFrozenGeometry("M 3,0 L 3.8,2.2 L 6,3 L 3.8,3.8 L 3,6 L 2.2,3.8 L 0,3 L 2.2,2.2 Z");
+    private static readonly System.Windows.Media.SolidColorBrush BrushVolumeAccent = CreateFrozenBrush("#E879F9");
+    private static readonly System.Windows.Media.SolidColorBrush BrushBrightnessAccent = CreateFrozenBrush("#FACC15");
+
+    private static System.Windows.Media.Geometry CreateFrozenGeometry(string data)
+    {
+        var g = System.Windows.Media.Geometry.Parse(data);
+        g.Freeze();
+        return g;
+    }
+
+    private static System.Windows.Media.SolidColorBrush CreateFrozenBrush(string hex)
+    {
+        var b = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex));
+        b.Freeze();
+        return b;
+    }
+
     private Orbit.Models.AgentState _currentMouthState = Orbit.Models.AgentState.Idle;
     private Orbit.Models.AgentState _underlyingState = Orbit.Models.AgentState.Idle;
     private MascotInteractionOverlay _activeOverlay = MascotInteractionOverlay.None;
@@ -100,6 +126,7 @@ public partial class EyeMascot : UserControl
     private ClipboardContentCategory _activeClipboardCategory = ClipboardContentCategory.None;
     private bool _isSleeping = false;
     private bool _isChargingVisualActive = false;
+    private bool _isSystemFeedbackActive = false;
     private bool _isInteractionSubscribed = false;
     private bool _isShowingDropSuccess = false;
 
@@ -125,6 +152,7 @@ public partial class EyeMascot : UserControl
     public ClipboardContentCategory ActiveClipboardCategory => _activeClipboardCategory;
     public bool IsSleeping => _isSleeping;
     public bool IsChargingVisualActive => _isChargingVisualActive;
+    public bool IsSystemFeedbackActive => _isSystemFeedbackActive;
     private bool IsCriticalSystemState => _underlyingState is Orbit.Models.AgentState.Attention or Orbit.Models.AgentState.Error;
 
     /// <summary>
@@ -271,6 +299,7 @@ public partial class EyeMascot : UserControl
         StopOverlayAnimations();
         HideChargingEyes(immediate: true);
         _isChargingVisualActive = false;
+        HideSystemFeedback(immediate: true);
         CancelDoneHold();
     }
 
@@ -281,6 +310,7 @@ public partial class EyeMascot : UserControl
         if (RightClosedGlow != null) RightClosedGlow.Opacity = enabled ? 0.95 : 0.0;
         if (LeftChargingGlow != null) LeftChargingGlow.Opacity = enabled ? 0.95 : 0.0;
         if (RightChargingGlow != null) RightChargingGlow.Opacity = enabled ? 0.95 : 0.0;
+        if (SystemFeedbackIconGlow != null) SystemFeedbackIconGlow.Opacity = enabled ? 0.85 : 0.0;
     }
 
     /// <summary>
@@ -296,6 +326,7 @@ public partial class EyeMascot : UserControl
 
         _isSleeping = true;
         HideChargingEyes(immediate: true);
+        HideSystemFeedbackContainer(immediate: true);
         if (_activeOverlay != MascotInteractionOverlay.None)
         {
             ClearInteractionOverlay(immediate: true);
@@ -1052,7 +1083,19 @@ public partial class EyeMascot : UserControl
 
     private void ApplyVisualState(Orbit.Models.AgentState state)
     {
+        if (ShouldDisplaySystemFeedback())
+        {
+            ShowSystemFeedbackContainer(animate: IsLoaded);
+            VisualStateChanged?.Invoke(state);
+            return;
+        }
+
         SetMouthExpression(state);
+        if (MouthPath != null)
+        {
+            MouthPath.BeginAnimation(OpacityProperty, null);
+            MouthPath.Opacity = 1.0;
+        }
         ApplyEyeMicroInteractions(state);
         VisualStateChanged?.Invoke(state);
     }
@@ -1345,9 +1388,9 @@ public partial class EyeMascot : UserControl
         if (_isChargingVisualActive == active) return;
         _isChargingVisualActive = active;
 
-        if (_activeOverlay != MascotInteractionOverlay.None || _isSleeping)
+        if (_activeOverlay != MascotInteractionOverlay.None || _isSleeping || _isSystemFeedbackActive)
         {
-            // Keep Layer 2 state updated, but let active Layer 3 overlay / sleep finish undisturbed
+            // Keep Layer 2 state updated, but let active Layer 3 overlay / system feedback / sleep finish undisturbed
             if (!active)
             {
                 HideChargingEyes(immediate: true);
@@ -1380,11 +1423,177 @@ public partial class EyeMascot : UserControl
     private bool ShouldDisplayChargingEyes()
     {
         return _isChargingVisualActive &&
+               !_isSystemFeedbackActive &&
                _activeOverlay == MascotInteractionOverlay.None &&
                !_isSleeping &&
                _underlyingState == Orbit.Models.AgentState.Idle &&
                !_isHoldingDoneState;
     }
+
+    #region Layer 3: Temporary System Feedback (Volume & Brightness)
+
+    /// <summary>
+    /// Temporarily displays a centered speaker or sun icon in place of ORBIT's eyes.
+    /// Never interrupts or resets active petting, irritation, or drag overlays.
+    /// </summary>
+    public void ShowSystemFeedback(Orbit.Services.SystemControls.SystemControlType controlType, int percentage, bool isMuted = false)
+    {
+        bool wasActive = _isSystemFeedbackActive;
+        _isSystemFeedbackActive = true;
+
+        UpdateSystemFeedbackIconGeometry(controlType, percentage, isMuted);
+
+        if (_activeOverlay != MascotInteractionOverlay.None || _isSleeping)
+        {
+            // Defer visual icon while petting/irritation/drag is active
+            return;
+        }
+
+        ShowSystemFeedbackContainer(animate: !wasActive && IsLoaded);
+    }
+
+    /// <summary>
+    /// Hides the temporary system feedback icon and smoothly restores Layer 1 or Layer 2 eyes.
+    /// </summary>
+    public void HideSystemFeedback(bool immediate = false)
+    {
+        if (!_isSystemFeedbackActive) return;
+        _isSystemFeedbackActive = false;
+
+        HideSystemFeedbackContainer(immediate || !IsLoaded);
+
+        if (_activeOverlay == MascotInteractionOverlay.None && !_isSleeping)
+        {
+            var targetState = _isHoldingDoneState ? Orbit.Models.AgentState.Completed : _underlyingState;
+            ApplyVisualState(targetState);
+        }
+    }
+
+    private bool ShouldDisplaySystemFeedback()
+    {
+        return _isSystemFeedbackActive &&
+               _activeOverlay == MascotInteractionOverlay.None &&
+               !_isSleeping;
+    }
+
+    private void UpdateSystemFeedbackIconGeometry(Orbit.Services.SystemControls.SystemControlType controlType, int percentage, bool isMuted)
+    {
+        if (SystemFeedbackIconPath == null) return;
+
+        int clamped = Math.Clamp(percentage, 0, 100);
+        if (controlType == Orbit.Services.SystemControls.SystemControlType.SystemVolume)
+        {
+            SystemFeedbackIconPath.Data = (isMuted || clamped == 0)
+                ? GeometryVolumeMuted
+                : clamped <= 33
+                    ? GeometryVolumeLow
+                    : clamped <= 75
+                        ? GeometryVolumeMedium
+                        : GeometryVolumeHigh;
+
+            if (SystemFeedbackIconGlow != null)
+            {
+                SystemFeedbackIconGlow.Color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#E879F9");
+            }
+
+            if (SystemFeedbackAccentLeft != null && SystemFeedbackAccentRight != null)
+            {
+                bool showAccent = !isMuted && clamped == 100;
+                SystemFeedbackAccentLeft.Data = GeometryAccentTickLeft;
+                SystemFeedbackAccentRight.Data = GeometryAccentTickRight;
+                SystemFeedbackAccentLeft.Stroke = BrushVolumeAccent;
+                SystemFeedbackAccentRight.Stroke = BrushVolumeAccent;
+                SystemFeedbackAccentLeft.Fill = System.Windows.Media.Brushes.Transparent;
+                SystemFeedbackAccentRight.Fill = System.Windows.Media.Brushes.Transparent;
+                SystemFeedbackAccentLeft.Opacity = showAccent ? 0.9 : 0.0;
+                SystemFeedbackAccentRight.Opacity = showAccent ? 0.9 : 0.0;
+            }
+        }
+        else if (controlType == Orbit.Services.SystemControls.SystemControlType.Brightness)
+        {
+            SystemFeedbackIconPath.Data = GeometryBrightnessSun;
+            if (SystemFeedbackIconGlow != null)
+            {
+                SystemFeedbackIconGlow.Color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#FACC15");
+            }
+
+            if (SystemFeedbackAccentLeft != null && SystemFeedbackAccentRight != null)
+            {
+                bool showSparkles = clamped == 100;
+                SystemFeedbackAccentLeft.Data = GeometryAccentSparkle;
+                SystemFeedbackAccentRight.Data = GeometryAccentSparkle;
+                SystemFeedbackAccentLeft.Stroke = System.Windows.Media.Brushes.Transparent;
+                SystemFeedbackAccentRight.Stroke = System.Windows.Media.Brushes.Transparent;
+                SystemFeedbackAccentLeft.Fill = BrushBrightnessAccent;
+                SystemFeedbackAccentRight.Fill = BrushBrightnessAccent;
+                SystemFeedbackAccentLeft.Opacity = showSparkles ? 0.95 : 0.0;
+                SystemFeedbackAccentRight.Opacity = showSparkles ? 0.95 : 0.0;
+            }
+        }
+    }
+
+    private void ShowSystemFeedbackContainer(bool animate)
+    {
+        if (SystemFeedbackContainer == null) return;
+
+        _blinkTimer.Stop();
+        _glanceTimer.Stop();
+
+        HideBaseEyesForOverlay();
+        if (MouthPath != null)
+        {
+            MouthPath.BeginAnimation(OpacityProperty, null);
+            MouthPath.Opacity = 0.0;
+        }
+
+        SystemFeedbackContainer.Visibility = Visibility.Visible;
+        if (!animate)
+        {
+            SystemFeedbackContainer.BeginAnimation(OpacityProperty, null);
+            SystemFeedbackContainer.Opacity = 1.0;
+            if (SystemFeedbackScale != null)
+            {
+                SystemFeedbackScale.ScaleX = 1.0;
+                SystemFeedbackScale.ScaleY = 1.0;
+            }
+            return;
+        }
+
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+        SystemFeedbackContainer.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+        if (SystemFeedbackScale != null)
+        {
+            var scaleIn = new DoubleAnimation(0.88, 1.0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease };
+            SystemFeedbackScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, scaleIn);
+            SystemFeedbackScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, scaleIn);
+        }
+    }
+
+    private void HideSystemFeedbackContainer(bool immediate)
+    {
+        if (SystemFeedbackContainer == null) return;
+
+        if (immediate)
+        {
+            SystemFeedbackContainer.BeginAnimation(OpacityProperty, null);
+            SystemFeedbackContainer.Opacity = 0.0;
+            SystemFeedbackContainer.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+        var fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease };
+        fadeOut.Completed += (_, _) =>
+        {
+            if (!_isSystemFeedbackActive && SystemFeedbackContainer != null)
+            {
+                SystemFeedbackContainer.Visibility = Visibility.Collapsed;
+            }
+        };
+        SystemFeedbackContainer.BeginAnimation(OpacityProperty, fadeOut);
+    }
+
+    #endregion
 
     private void ShowChargingEyes(bool animate)
     {
@@ -1982,6 +2191,12 @@ public partial class EyeMascot : UserControl
         if (RightClosedEye != null) { RightClosedEye.BeginAnimation(OpacityProperty, null); RightClosedEye.Opacity = 0.0; }
         if (LeftChargingEye != null) { LeftChargingEye.BeginAnimation(OpacityProperty, null); LeftChargingEye.Opacity = 0.0; }
         if (RightChargingEye != null) { RightChargingEye.BeginAnimation(OpacityProperty, null); RightChargingEye.Opacity = 0.0; }
+        if (_activeOverlay != MascotInteractionOverlay.None && SystemFeedbackContainer != null)
+        {
+            SystemFeedbackContainer.BeginAnimation(OpacityProperty, null);
+            SystemFeedbackContainer.Opacity = 0.0;
+            SystemFeedbackContainer.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void HidePettingOverlays(bool immediate)

@@ -176,6 +176,51 @@ public partial class MainWindow : Window
     private double _chargingNotchPathLength = 152.0;
     private Orbit.UI.Effects.ChargingAtmosphereController? _chargingAtmosphereController;
 
+    // Layer 3 Temporary System Feedback (Volume & Brightness)
+    private readonly DispatcherTimer _systemFeedbackTimer;
+    private bool _isSystemFeedbackBorderVisible = false;
+    private bool _hasSystemVolumeBaseline = false;
+    private int _lastSystemVolumePct = -1;
+    private bool _lastSystemVolumeMuted = false;
+    private bool _hasSystemBrightnessBaseline = false;
+    private int _lastSystemBrightnessPct = -1;
+    private bool _isBrightnessFeedbackSupported = false;
+
+    private static readonly System.Windows.Media.SolidColorBrush BrushVolumeFeedbackTrack = CreateFrozenBrush("#55A855F7");
+    private static readonly System.Windows.Media.SolidColorBrush BrushVolumeFeedbackProgress = CreateFrozenBrush("#E879F9");
+    private static readonly System.Windows.Media.SolidColorBrush BrushBrightnessFeedbackTrack = CreateFrozenBrush("#55CA8A04");
+    private static readonly System.Windows.Media.SolidColorBrush BrushBrightnessFeedbackProgress = CreateFrozenBrush("#FACC15");
+    private static readonly System.Windows.Media.Color ColorVolumeFeedbackGlow = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#E879F9");
+    private static readonly System.Windows.Media.Color ColorBrightnessFeedbackGlow = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#FACC15");
+
+    private static System.Windows.Media.SolidColorBrush CreateFrozenBrush(string hex)
+    {
+        var b = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex));
+        b.Freeze();
+        return b;
+    }
+
+    public static readonly DependencyProperty SystemFeedbackProgressProperty =
+        DependencyProperty.Register(
+            nameof(SystemFeedbackProgress),
+            typeof(double),
+            typeof(MainWindow),
+            new PropertyMetadata(0.0, OnSystemFeedbackProgressPropertyChanged));
+
+    public double SystemFeedbackProgress
+    {
+        get => (double)GetValue(SystemFeedbackProgressProperty);
+        set => SetValue(SystemFeedbackProgressProperty, value);
+    }
+
+    private static void OnSystemFeedbackProgressPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is MainWindow window)
+        {
+            window.ApplySystemFeedbackDashArray((double)e.NewValue);
+        }
+    }
+
     public static readonly DependencyProperty ChargingPulsePhaseProperty =
         DependencyProperty.Register(
             nameof(ChargingPulsePhase),
@@ -366,6 +411,12 @@ public partial class MainWindow : Window
             Interval = TimeSpan.FromSeconds(10)
         };
         _chargingCelebrationTimer.Tick += OnChargingCelebrationTimerTick;
+
+        _systemFeedbackTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(1200)
+        };
+        _systemFeedbackTimer.Tick += OnSystemFeedbackTimerTick;
 
         // Wire AI Assistant events
         if (_aiAssistantService != null)
@@ -747,7 +798,9 @@ public partial class MainWindow : Window
 
         if (_systemControlsService != null)
         {
-            _ = _systemControlsService.InitializeAsync();
+            _systemControlsService.SystemVolumeChanged += OnSystemVolumeChangedForMascot;
+            _systemControlsService.BrightnessChanged += OnSystemBrightnessChangedForMascot;
+            _ = InitializeSystemControlsAndSeedBaselineAsync();
         }
 
         if (_devWorkspaceService != null)
@@ -5544,6 +5597,15 @@ public partial class MainWindow : Window
         {
             ChargingPulseCoreOutline.Data = notchShelfGeom;
         }
+        if (SystemFeedbackTrackOutline != null)
+        {
+            SystemFeedbackTrackOutline.Data = notchShelfGeom;
+        }
+        if (SystemFeedbackProgressOutline != null)
+        {
+            SystemFeedbackProgressOutline.Data = notchShelfGeom;
+            ApplySystemFeedbackDashArray(SystemFeedbackProgress);
+        }
         if (_isChargingPulseRunning)
         {
             ApplyChargingPulse(ChargingPulsePhase);
@@ -5555,6 +5617,10 @@ public partial class MainWindow : Window
                                        _lifecycleService?.CurrentState != CompanionState.Collapsed;
             _chargingAtmosphereController.UpdateBounds(width, height, bgGeom);
             _chargingAtmosphereController.SetExpandedState(isExpandedDashboard);
+        }
+        if (_isSystemFeedbackBorderVisible && !IsChargingVisualEligible())
+        {
+            HideSystemFeedbackVisuals(immediate: true);
         }
         SyncChargingVisualState();
     }
@@ -6059,6 +6125,14 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _systemFeedbackTimer.Stop();
+        _systemFeedbackTimer.Tick -= OnSystemFeedbackTimerTick;
+        if (_systemControlsService != null)
+        {
+            _systemControlsService.SystemVolumeChanged -= OnSystemVolumeChangedForMascot;
+            _systemControlsService.BrightnessChanged -= OnSystemBrightnessChangedForMascot;
+        }
+
         _chargingAtmosphereController?.Dispose();
         _chargingAtmosphereController = null;
         StopChargingPulseAnimation();
@@ -6452,7 +6526,7 @@ public partial class MainWindow : Window
     private void SyncChargingVisualState()
     {
         bool isChargingNow = _batteryMonitorService?.CurrentState is { HasBattery: true, IsCharging: true };
-        bool eligible = isChargingNow && IsChargingVisualEligible();
+        bool eligible = isChargingNow && IsChargingVisualEligible() && !_isSystemFeedbackBorderVisible;
         bool shouldShow = eligible && (_isChargingCelebrationActive || _isChargingHoverActive);
 
         SetChargingBorderVisible(shouldShow);
@@ -6688,6 +6762,243 @@ public partial class MainWindow : Window
         }
 
         return totalLength > 1.0 ? totalLength : 152.0;
+    }
+
+    #endregion
+
+    #region Layer 3: Temporary System Feedback (Volume & Brightness)
+
+    private async Task InitializeSystemControlsAndSeedBaselineAsync()
+    {
+        if (_systemControlsService == null) return;
+
+        await _systemControlsService.InitializeAsync();
+
+        await Dispatcher.InvokeAsync(() =>
+        {
+            if (_systemControlsService == null) return;
+
+            _lastSystemVolumePct = _systemControlsService.GetSystemVolumePercentage();
+            var volStatus = _systemControlsService.GetStatus(SystemControlType.SystemVolume);
+            _lastSystemVolumeMuted = volStatus.IsAvailable && !volStatus.IsEnabled;
+            _hasSystemVolumeBaseline = true;
+
+            var brightness = _systemControlsService.GetBrightnessStatus();
+            _isBrightnessFeedbackSupported = brightness.IsAvailable;
+            if (brightness.IsAvailable && brightness.CurrentPercentage is >= 0 and <= 100)
+            {
+                _lastSystemBrightnessPct = brightness.CurrentPercentage;
+                _hasSystemBrightnessBaseline = true;
+            }
+        });
+    }
+
+    private void OnSystemVolumeChangedForMascot(int percentage, bool isMuted)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            int clamped = Math.Clamp(percentage, 0, 100);
+            if (!_hasSystemVolumeBaseline)
+            {
+                _lastSystemVolumePct = clamped;
+                _lastSystemVolumeMuted = isMuted;
+                _hasSystemVolumeBaseline = true;
+                return;
+            }
+
+            if (clamped == _lastSystemVolumePct && isMuted == _lastSystemVolumeMuted)
+            {
+                return;
+            }
+
+            _lastSystemVolumePct = clamped;
+            _lastSystemVolumeMuted = isMuted;
+
+            if (!IsChargingVisualEligible()) return;
+
+            TriggerSystemFeedback(
+                SystemControlType.SystemVolume,
+                clamped,
+                isMuted,
+                BrushVolumeFeedbackTrack,
+                BrushVolumeFeedbackProgress,
+                ColorVolumeFeedbackGlow);
+        });
+    }
+
+    private void OnSystemBrightnessChangedForMascot(int percentage)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (percentage < 0 || percentage > 100) return;
+
+            if (!_hasSystemBrightnessBaseline)
+            {
+                _lastSystemBrightnessPct = percentage;
+                _hasSystemBrightnessBaseline = true;
+                _isBrightnessFeedbackSupported = true;
+                return;
+            }
+
+            if (!_isBrightnessFeedbackSupported && _systemControlsService != null)
+            {
+                _isBrightnessFeedbackSupported = _systemControlsService.GetBrightnessStatus().IsAvailable;
+                if (!_isBrightnessFeedbackSupported) return;
+            }
+
+            if (percentage == _lastSystemBrightnessPct)
+            {
+                return;
+            }
+
+            _lastSystemBrightnessPct = percentage;
+
+            if (!IsChargingVisualEligible()) return;
+
+            TriggerSystemFeedback(
+                SystemControlType.Brightness,
+                percentage,
+                isMuted: false,
+                BrushBrightnessFeedbackTrack,
+                BrushBrightnessFeedbackProgress,
+                ColorBrightnessFeedbackGlow);
+        });
+    }
+
+    private void TriggerSystemFeedback(
+        SystemControlType controlType,
+        int percentage,
+        bool isMuted,
+        System.Windows.Media.Brush trackBrush,
+        System.Windows.Media.Brush progressBrush,
+        System.Windows.Media.Color glowColor)
+    {
+        if (SystemFeedbackTrackOutline != null)
+        {
+            SystemFeedbackTrackOutline.Stroke = trackBrush;
+        }
+        if (SystemFeedbackProgressOutline != null)
+        {
+            SystemFeedbackProgressOutline.Stroke = progressBrush;
+        }
+        if (SystemFeedbackProgressGlow != null)
+        {
+            SystemFeedbackProgressGlow.Color = glowColor;
+        }
+
+        double targetProgress = isMuted ? 0.0 : Math.Clamp(percentage / 100.0, 0.0, 1.0);
+        AnimateSystemFeedbackProgress(targetProgress, immediate: !_isSystemFeedbackBorderVisible);
+        SetSystemFeedbackBorderVisible(true);
+
+        // Temporarily override charging border if active, without touching _chargingCelebrationTimer
+        SyncChargingVisualState();
+
+        PillMascot?.ShowSystemFeedback(controlType, percentage, isMuted);
+
+        // Reset 1.2s inactivity timer without restarting any fade-in animation
+        _systemFeedbackTimer.Stop();
+        _systemFeedbackTimer.Interval = TimeSpan.FromMilliseconds(1200);
+        _systemFeedbackTimer.Start();
+    }
+
+    private void OnSystemFeedbackTimerTick(object? sender, EventArgs e)
+    {
+        _systemFeedbackTimer.Stop();
+        HideSystemFeedbackVisuals(immediate: false);
+    }
+
+    private void HideSystemFeedbackVisuals(bool immediate)
+    {
+        SetSystemFeedbackBorderVisible(false, immediate);
+        PillMascot?.HideSystemFeedback(immediate);
+        SyncChargingVisualState();
+    }
+
+    private void SetSystemFeedbackBorderVisible(bool visible, bool immediate = false)
+    {
+        if (SystemFeedbackTrackOutline == null || SystemFeedbackProgressOutline == null) return;
+        if (_isSystemFeedbackBorderVisible == visible) return;
+        _isSystemFeedbackBorderVisible = visible;
+
+        if (immediate || !IsLoaded)
+        {
+            SystemFeedbackTrackOutline.BeginAnimation(OpacityProperty, null);
+            SystemFeedbackProgressOutline.BeginAnimation(OpacityProperty, null);
+            SystemFeedbackTrackOutline.Opacity = visible ? 1.0 : 0.0;
+            SystemFeedbackProgressOutline.Opacity = visible ? 1.0 : 0.0;
+            SystemFeedbackTrackOutline.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            SystemFeedbackProgressOutline.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            return;
+        }
+
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+        if (visible)
+        {
+            SystemFeedbackTrackOutline.Visibility = Visibility.Visible;
+            SystemFeedbackProgressOutline.Visibility = Visibility.Visible;
+            var fadeIn = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease };
+            SystemFeedbackTrackOutline.BeginAnimation(OpacityProperty, fadeIn);
+            SystemFeedbackProgressOutline.BeginAnimation(OpacityProperty, fadeIn);
+        }
+        else
+        {
+            var fadeOutTrack = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease };
+            fadeOutTrack.Completed += (_, _) =>
+            {
+                if (!_isSystemFeedbackBorderVisible && SystemFeedbackTrackOutline != null)
+                {
+                    SystemFeedbackTrackOutline.Visibility = Visibility.Collapsed;
+                }
+            };
+            SystemFeedbackTrackOutline.BeginAnimation(OpacityProperty, fadeOutTrack);
+
+            var fadeOutProg = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease };
+            fadeOutProg.Completed += (_, _) =>
+            {
+                if (!_isSystemFeedbackBorderVisible && SystemFeedbackProgressOutline != null)
+                {
+                    SystemFeedbackProgressOutline.Visibility = Visibility.Collapsed;
+                }
+            };
+            SystemFeedbackProgressOutline.BeginAnimation(OpacityProperty, fadeOutProg);
+        }
+    }
+
+    private void AnimateSystemFeedbackProgress(double target, bool immediate)
+    {
+        double clamped = Math.Clamp(target, 0.0, 1.0);
+        if (immediate || !IsLoaded)
+        {
+            BeginAnimation(SystemFeedbackProgressProperty, null);
+            SystemFeedbackProgress = clamped;
+            return;
+        }
+
+        var anim = new DoubleAnimation(clamped, TimeSpan.FromMilliseconds(140))
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+        };
+        BeginAnimation(SystemFeedbackProgressProperty, anim);
+    }
+
+    private void ApplySystemFeedbackDashArray(double progress)
+    {
+        if (SystemFeedbackProgressOutline == null) return;
+
+        double thickness = Math.Max(0.1, SystemFeedbackProgressOutline.StrokeThickness);
+        double totalUnits = Math.Max(1.0, _chargingNotchPathLength / thickness);
+        double clamped = Math.Clamp(progress, 0.0, 1.0);
+        double filledUnits = clamped * totalUnits;
+
+        if (filledUnits <= 0.001)
+        {
+            SystemFeedbackProgressOutline.StrokeDashArray = new System.Windows.Media.DoubleCollection { 0.0, totalUnits };
+        }
+        else
+        {
+            SystemFeedbackProgressOutline.StrokeDashArray = new System.Windows.Media.DoubleCollection { filledUnits, totalUnits };
+        }
+        SystemFeedbackProgressOutline.StrokeDashOffset = 0.0;
     }
 
     #endregion

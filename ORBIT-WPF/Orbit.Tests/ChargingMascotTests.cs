@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using Orbit.Models;
+using Orbit.Services.SystemControls;
 using Orbit.Services.SystemMonitor;
 using Orbit.UI.Effects;
 using Orbit.UI.Mascot;
@@ -303,5 +304,70 @@ public class ChargingMascotTests
             Assert.InRange(arc.MainGeometry.Bounds.Top, 0.0, 240.0);
             Assert.InRange(arc.MainGeometry.Bounds.Bottom, 0.0, 240.0);
         }
+    }
+
+    [Fact]
+    public void EyeMascot_SystemFeedback_OverridesChargingAndRestoresChargingOnHide()
+    {
+        RunOnSta(() =>
+        {
+            var mascot = new EyeMascot();
+            mascot.SetChargingVisualActive(true);
+
+            var leftCharging = mascot.FindName("LeftChargingEye") as UIElement;
+            var feedbackContainer = mascot.FindName("SystemFeedbackContainer") as UIElement;
+            var accentLeft = mascot.FindName("SystemFeedbackAccentLeft") as UIElement;
+            Assert.NotNull(leftCharging);
+            Assert.NotNull(feedbackContainer);
+            Assert.NotNull(accentLeft);
+            Assert.Equal(1.0, leftCharging!.Opacity, 3);
+
+            // Volume 100% -> charging eyes hidden, feedback container visible, 100% accent visible
+            mascot.ShowSystemFeedback(SystemControlType.SystemVolume, 100, isMuted: false);
+            Assert.True(mascot.IsSystemFeedbackActive);
+            Assert.Equal(0.0, leftCharging.Opacity, 3);
+            Assert.Equal(Visibility.Visible, feedbackContainer!.Visibility);
+            Assert.Equal(1.0, feedbackContainer.Opacity, 3);
+            Assert.Equal(0.9, accentLeft!.Opacity, 3);
+
+            // Hide feedback -> charging eyes return if charging is still active
+            mascot.HideSystemFeedback(immediate: true);
+            Assert.False(mascot.IsSystemFeedbackActive);
+            Assert.Equal(Visibility.Collapsed, feedbackContainer.Visibility);
+            Assert.Equal(1.0, leftCharging.Opacity, 3);
+        });
+    }
+
+    [Fact]
+    public void EyeMascot_SystemFeedback_DoesNotInterruptPettingAndDefersUntilPettingEnds()
+    {
+        RunOnSta(() =>
+        {
+            var mascot = new EyeMascot();
+            var feedbackContainer = mascot.FindName("SystemFeedbackContainer") as UIElement;
+            Assert.NotNull(feedbackContainer);
+
+            // Start petting Stage 1
+            var t0 = DateTime.UtcNow;
+            for (int i = 0; i < 2; i++)
+            {
+                mascot.HandlePettingMouseEnter(t0.AddMilliseconds(i * 150));
+                mascot.HandlePettingMouseLeave(t0.AddMilliseconds(i * 150 + 60));
+            }
+            Assert.Equal(MascotInteractionOverlay.Petting, mascot.ActiveOverlay);
+            Assert.Equal(1, mascot.PettingStage);
+
+            // Trigger volume feedback while petting -> petting stays uninterrupted, icon deferred
+            mascot.ShowSystemFeedback(SystemControlType.Brightness, 70, isMuted: false);
+            Assert.Equal(MascotInteractionOverlay.Petting, mascot.ActiveOverlay);
+            Assert.Equal(1, mascot.PettingStage);
+            Assert.Equal(Visibility.Collapsed, feedbackContainer!.Visibility);
+
+            // End petting while feedback is still active -> deferred feedback icon appears
+            mascot.EndInteractionOverlay(immediate: true);
+            Assert.Equal(MascotInteractionOverlay.None, mascot.ActiveOverlay);
+            Assert.Equal(Visibility.Visible, feedbackContainer.Visibility);
+            Assert.Equal(1.0, feedbackContainer.Opacity, 3);
+        });
     }
 }

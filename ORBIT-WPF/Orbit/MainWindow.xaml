@@ -1861,5 +1861,40 @@
               Visibility="Collapsed"
               Opacity="0"
               Data="M 18,0 C 25,0 33,7 36,14 C 39,21 46,30 54,30 L 106,30 C 114,30 121,21 124,14 C 127,7 135,0 142,0"/>
+
+        <!-- Independent Layer 3 Temporary System Feedback Border (Volume = Magenta/Purple, Brightness = Gold) -->
+        <Path x:Name="SystemFeedbackTrackOutline"
+              Stroke="#55A855F7"
+              StrokeThickness="1.2"
+              StrokeStartLineCap="Round"
+              StrokeEndLineCap="Round"
+              StrokeLineJoin="Round"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Stretch"
+              IsHitTestVisible="False"
+              Visibility="Collapsed"
+              Opacity="0"
+              Data="M 18,0 C 25,0 33,7 36,14 C 39,21 46,30 54,30 L 106,30 C 114,30 121,21 124,14 C 127,7 135,0 142,0"/>
+
+        <Path x:Name="SystemFeedbackProgressOutline"
+              Stroke="#E879F9"
+              StrokeThickness="1.9"
+              StrokeStartLineCap="Round"
+              StrokeEndLineCap="Round"
+              StrokeLineJoin="Round"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Stretch"
+              IsHitTestVisible="False"
+              Visibility="Collapsed"
+              Opacity="0"
+              Data="M 18,0 C 25,0 33,7 36,14 C 39,21 46,30 54,30 L 106,30 C 114,30 121,21 124,14 C 127,7 135,0 142,0">
+            <Path.Effect>
+                <DropShadowEffect x:Name="SystemFeedbackProgressGlow"
+                                  Color="#E879F9"
+                                  BlurRadius="8"
+                                  ShadowDepth="0"
+                                  Opacity="0.90"/>
+            </Path.Effect>
+        </Path>
     </Grid>
 </Window>
