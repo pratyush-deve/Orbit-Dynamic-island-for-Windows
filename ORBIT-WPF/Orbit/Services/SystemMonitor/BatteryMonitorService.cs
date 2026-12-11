@@ -16,6 +16,7 @@ public sealed class BatteryMonitorService : IBatteryMonitorService
     private const byte BatteryFlagUnknown = 255;
     private const byte AcLineOnline = 1;
     private static readonly TimeSpan ChargingPollInterval = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan BatteryPollInterval = TimeSpan.FromSeconds(45);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct SYSTEM_POWER_STATUS
@@ -237,15 +238,20 @@ public sealed class BatteryMonitorService : IBatteryMonitorService
 
     private void SyncChargingTimerLocked()
     {
-        if (_currentState.IsCharging && _currentState.HasBattery)
+        if (_currentState.HasBattery)
         {
+            var interval = _currentState.IsCharging ? ChargingPollInterval : BatteryPollInterval;
             if (_chargingPollTimer == null)
             {
                 _chargingPollTimer = new System.Threading.Timer(
                     _ => NotifyPowerStatusChanged(),
                     null,
-                    ChargingPollInterval,
-                    ChargingPollInterval);
+                    interval,
+                    interval);
+            }
+            else
+            {
+                _chargingPollTimer.Change(interval, interval);
             }
         }
         else

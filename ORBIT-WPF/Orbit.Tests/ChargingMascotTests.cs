@@ -415,4 +415,88 @@ public class ChargingMascotTests
             Assert.Equal(1, mascot.PettingStage);
         });
     }
+
+    [Fact]
+    public void EyeMascot_LowBatterySevere_DroopsEyesAndClearsWhenPluggedIn()
+    {
+        RunOnSta(() =>
+        {
+            var mascot = new EyeMascot();
+            var leftEyeScale = mascot.FindName("LeftEyeScale") as System.Windows.Media.ScaleTransform;
+            var mouthPath = mascot.FindName("MouthPath") as System.Windows.Shapes.Path;
+            Assert.NotNull(leftEyeScale);
+            Assert.NotNull(mouthPath);
+
+            var initialMouth = mouthPath!.Data;
+
+            mascot.SetLowBatteryState(isLowBattery: true, isSevereLowBattery: true);
+            Assert.True(mascot.IsLowBattery);
+            Assert.Equal(0.82, leftEyeScale!.ScaleY, 2);
+            Assert.NotEqual(initialMouth, mouthPath.Data);
+
+            // Plugged in -> clears low-battery droop and restores normal smile
+            mascot.SetLowBatteryState(isLowBattery: false, isSevereLowBattery: false);
+            Assert.False(mascot.IsLowBattery);
+            Assert.Equal(1.0, leftEyeScale.ScaleY, 2);
+            Assert.NotNull(mouthPath.Data);
+        });
+    }
+
+    [Fact]
+    public void EyeMascot_IdleSleep_TransitionsAwakeToDrowsyToAsleepAndWakesOnInput()
+    {
+        RunOnSta(() =>
+        {
+            uint fakeIdleMs = 0;
+            var mascot = new EyeMascot();
+            mascot.SetIdleTimeProviderForTesting(() => fakeIdleMs);
+
+            var leftEyeScale = mascot.FindName("LeftEyeScale") as System.Windows.Media.ScaleTransform;
+            var leftClosed = mascot.FindName("LeftClosedEye") as UIElement;
+            Assert.NotNull(leftEyeScale);
+            Assert.NotNull(leftClosed);
+
+            // Awake (< 2 min)
+            mascot.EvaluateIdleSleepForTesting();
+            Assert.Equal(MascotIdleSleepStage.Awake, mascot.IdleSleepStage);
+
+            // Drowsy (>= 2 min)
+            fakeIdleMs = 125_000;
+            mascot.EvaluateIdleSleepForTesting();
+            Assert.Equal(MascotIdleSleepStage.Drowsy, mascot.IdleSleepStage);
+            Assert.Equal(0.65, leftEyeScale!.ScaleY, 2);
+
+            // Asleep (>= 5 min)
+            fakeIdleMs = 305_000;
+            mascot.EvaluateIdleSleepForTesting();
+            Assert.Equal(MascotIdleSleepStage.Asleep, mascot.IdleSleepStage);
+            Assert.Equal(1.0, leftClosed!.Opacity, 2);
+
+            // Wake on input / proximity approach
+            fakeIdleMs = 0;
+            mascot.EvaluateIdleSleepForTesting();
+            Assert.Equal(MascotIdleSleepStage.Awake, mascot.IdleSleepStage);
+            Assert.Equal(1.0, leftEyeScale.ScaleY, 2);
+        });
+    }
+
+    [Fact]
+    public void EyeMascot_IdleSleep_DoesNotActivateDuringWorkingOrCharging()
+    {
+        RunOnSta(() =>
+        {
+            uint fakeIdleMs = 400_000;
+            var mascot = new EyeMascot();
+            mascot.SetIdleTimeProviderForTesting(() => fakeIdleMs);
+
+            mascot.SetAiState(AgentState.Working);
+            mascot.EvaluateIdleSleepForTesting();
+            Assert.Equal(MascotIdleSleepStage.Awake, mascot.IdleSleepStage);
+
+            mascot.SetAiState(AgentState.Idle);
+            mascot.SetChargingVisualActive(true);
+            mascot.EvaluateIdleSleepForTesting();
+            Assert.Equal(MascotIdleSleepStage.Awake, mascot.IdleSleepStage);
+        });
+    }
 }

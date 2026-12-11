@@ -173,6 +173,7 @@ public partial class MainWindow : Window
     private bool _isChargingHoverActive = false;
     private bool _isChargingBorderVisible = false;
     private bool _isChargingPulseRunning = false;
+    private bool _isLowBatteryBorderVisible = false;
     private double _chargingNotchPathLength = 152.0;
     private Orbit.UI.Effects.ChargingAtmosphereController? _chargingAtmosphereController;
 
@@ -721,6 +722,7 @@ public partial class MainWindow : Window
                     }
                 }
                 UpdateCompactNotchGlow(state);
+                SyncLowBatteryVisualState();
             });
         };
 
@@ -764,6 +766,7 @@ public partial class MainWindow : Window
             {
                 ChargingProgress = Math.Clamp(initialBattery.BatteryPercent / 100.0, 0.0, 1.0);
             }
+            SyncLowBatteryVisualState();
         }
 
         if (ChargingAtmosphereHost != null &&
@@ -5598,6 +5601,10 @@ public partial class MainWindow : Window
         {
             MascotNotchBoundaryIndicator.Data = notchShelfGeom;
         }
+        if (LowBatteryOutline != null)
+        {
+            LowBatteryOutline.Data = notchShelfGeom;
+        }
         if (ChargingTrackOutline != null)
         {
             ChargingTrackOutline.Data = notchShelfGeom;
@@ -5643,6 +5650,7 @@ public partial class MainWindow : Window
         }
         SyncProximityTimerState();
         SyncChargingVisualState();
+        SyncLowBatteryVisualState();
     }
 
     private (Geometry bg, Geometry outline, Geometry notchShelf) BuildContourGeometries(double width, double height)
@@ -6145,6 +6153,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        LowBatteryOutline?.BeginAnimation(OpacityProperty, null);
         StopProximityTracking();
         _proximityCursorTimer.Tick -= OnProximityCursorTimerTick;
         _systemFeedbackTimer.Stop();
@@ -6497,6 +6506,7 @@ public partial class MainWindow : Window
 
             AnimateChargingProgress(snapshot.BatteryPercent, immediate: !_isChargingBorderVisible);
             _chargingAtmosphereController?.SetChargingState(true);
+            SyncLowBatteryVisualState();
             SyncChargingVisualState();
         });
     }
@@ -6510,6 +6520,7 @@ public partial class MainWindow : Window
             _isChargingHoverActive = false;
             _chargingAtmosphereController?.SetChargingState(false);
             SyncChargingVisualState();
+            SyncLowBatteryVisualState();
         });
     }
 
@@ -6519,6 +6530,7 @@ public partial class MainWindow : Window
         {
             // Only update the progress border smoothly; never restart the 10s timer or facial animations
             AnimateChargingProgress(percent, immediate: !_isChargingBorderVisible);
+            SyncLowBatteryVisualState();
         });
     }
 
@@ -6543,6 +6555,42 @@ public partial class MainWindow : Window
                !_isAiGenerating &&
                !_isAiResponseBubbleOpen &&
                !PillMascot.IsExpanded;
+    }
+
+    private void SyncLowBatteryVisualState()
+    {
+        var state = _batteryMonitorService?.CurrentState;
+        bool isLow = state is { HasBattery: true, IsCharging: false, BatteryPercent: > 0 and <= 30 };
+        bool isSevere = isLow && state!.Value.BatteryPercent <= 20;
+
+        PillMascot?.SetLowBatteryState(isLow, isSevere);
+
+        bool shouldShowBorder = isLow &&
+                                IsChargingVisualEligible() &&
+                                !_isSystemFeedbackBorderVisible &&
+                                _currentAgentState == Orbit.Models.AgentState.Idle &&
+                                !PillMascot.IsHoldingDoneState;
+
+        if (LowBatteryOutline == null || _isLowBatteryBorderVisible == shouldShowBorder) return;
+        _isLowBatteryBorderVisible = shouldShowBorder;
+
+        if (shouldShowBorder)
+        {
+            LowBatteryOutline.Visibility = Visibility.Visible;
+            var breathe = new DoubleAnimation(0.25, 0.72, TimeSpan.FromSeconds(1.3))
+            {
+                AutoReverse = true,
+                RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+            };
+            LowBatteryOutline.BeginAnimation(OpacityProperty, breathe);
+        }
+        else
+        {
+            LowBatteryOutline.BeginAnimation(OpacityProperty, null);
+            LowBatteryOutline.Opacity = 0.0;
+            LowBatteryOutline.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void SyncChargingVisualState()
@@ -6914,6 +6962,7 @@ public partial class MainWindow : Window
 
         // Temporarily override charging border if active, without touching _chargingCelebrationTimer
         SyncChargingVisualState();
+        SyncLowBatteryVisualState();
 
         PillMascot?.ShowSystemFeedback(controlType, percentage, isMuted);
 
@@ -6934,6 +6983,7 @@ public partial class MainWindow : Window
         SetSystemFeedbackBorderVisible(false, immediate);
         PillMascot?.HideSystemFeedback(immediate);
         SyncChargingVisualState();
+        SyncLowBatteryVisualState();
     }
 
     private void SetSystemFeedbackBorderVisible(bool visible, bool immediate = false)

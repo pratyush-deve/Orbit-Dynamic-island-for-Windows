@@ -16,6 +16,13 @@ public enum MascotInteractionOverlay
     Irritated
 }
 
+public enum MascotIdleSleepStage
+{
+    Awake,
+    Drowsy,
+    Asleep
+}
+
 public enum DragContentKind
 {
     Unsupported,
@@ -127,6 +134,13 @@ public partial class EyeMascot : UserControl
     private bool _isSleeping = false;
     private bool _isChargingVisualActive = false;
     private bool _isSystemFeedbackActive = false;
+    private bool _isLowBattery = false;
+    private bool _isSevereLowBattery = false;
+    private MascotIdleSleepStage _idleSleepStage = MascotIdleSleepStage.Awake;
+    private Func<uint> _idleTimeProvider = NativeMethods.GetSystemIdleTimeMs;
+    private DateTime? _lastYawnUtc;
+    private const uint DrowsyIdleThresholdMs = 120_000; // 2 minutes
+    private const uint AsleepIdleThresholdMs = 300_000; // 5 minutes
     private bool _isInteractionSubscribed = false;
     private bool _isShowingDropSuccess = false;
 
@@ -153,6 +167,8 @@ public partial class EyeMascot : UserControl
     public bool IsSleeping => _isSleeping;
     public bool IsChargingVisualActive => _isChargingVisualActive;
     public bool IsSystemFeedbackActive => _isSystemFeedbackActive;
+    public bool IsLowBattery => _isLowBattery;
+    public MascotIdleSleepStage IdleSleepStage => _idleSleepStage;
     private bool IsCriticalSystemState => _underlyingState is Orbit.Models.AgentState.Attention or Orbit.Models.AgentState.Error;
 
     /// <summary>
@@ -300,6 +316,8 @@ public partial class EyeMascot : UserControl
         HideChargingEyes(immediate: true);
         _isChargingVisualActive = false;
         HideSystemFeedback(immediate: true);
+        StopIdleSleepBreathing();
+        _idleSleepStage = MascotIdleSleepStage.Awake;
         CancelDoneHold();
     }
 
@@ -325,6 +343,8 @@ public partial class EyeMascot : UserControl
         if (_underlyingState != Orbit.Models.AgentState.Idle || _isHoldingDoneState) return;
 
         _isSleeping = true;
+        StopIdleSleepBreathing();
+        _idleSleepStage = MascotIdleSleepStage.Awake;
         HideChargingEyes(immediate: true);
         HideSystemFeedbackContainer(immediate: true);
         if (_activeOverlay != MascotInteractionOverlay.None)
@@ -493,26 +513,30 @@ public partial class EyeMascot : UserControl
         if (_underlyingState == Orbit.Models.AgentState.Working ||
             _activeOverlay != MascotInteractionOverlay.None ||
             _isSleeping ||
+            _idleSleepStage == MascotIdleSleepStage.Asleep ||
+            _isSystemFeedbackActive ||
             ShouldDisplayChargingEyes())
         {
             return; // Maintain rock-solid, focused concentration during active work or interaction overlays
         }
 
+        double restScaleY = GetTargetIdleEyeScaleY();
         var blinkAnimation = new DoubleAnimationUsingKeyFrames
         {
             Duration = TimeSpan.FromMilliseconds(180)
         };
 
         // Keyframe sequence: Open -> Closed -> Open
-        blinkAnimation.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromPercent(0.0)));
+        blinkAnimation.KeyFrames.Add(new LinearDoubleKeyFrame(restScaleY, KeyTime.FromPercent(0.0)));
         blinkAnimation.KeyFrames.Add(new SplineDoubleKeyFrame(0.06, KeyTime.FromPercent(0.45), new KeySpline(0.4, 0.0, 0.2, 1.0)));
-        blinkAnimation.KeyFrames.Add(new SplineDoubleKeyFrame(1.0, KeyTime.FromPercent(1.0), new KeySpline(0.1, 0.0, 0.2, 1.0)));
+        blinkAnimation.KeyFrames.Add(new SplineDoubleKeyFrame(restScaleY, KeyTime.FromPercent(1.0), new KeySpline(0.1, 0.0, 0.2, 1.0)));
 
         LeftEyeScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, blinkAnimation);
         RightEyeScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, blinkAnimation);
 
-        // Reset timer with organic variation
-        _blinkTimer.Interval = TimeSpan.FromSeconds(2.5 + (_random.NextDouble() * 3.5));
+        // Reset timer with organic variation (slower when drowsy)
+        double baseBlink = _idleSleepStage == MascotIdleSleepStage.Drowsy ? 4.8 : 2.5;
+        _blinkTimer.Interval = TimeSpan.FromSeconds(baseBlink + (_random.NextDouble() * 3.5));
 
         // Occasional natural double-blink (15% chance)
         if (!isDoubleBlink && _random.NextDouble() < 0.15)
@@ -546,6 +570,11 @@ public partial class EyeMascot : UserControl
             _isHoldingDoneState)
         {
             return; // Maintain rock-solid, focused concentration during active work, charging, system feedback, or interaction overlays
+        }
+
+        if (_idleSleepStage != MascotIdleSleepStage.Awake)
+        {
+            WakeFromIdleSleep();
         }
 
         bool wasIdle = !_isTrackingCursor;
@@ -703,6 +732,35 @@ public partial class EyeMascot : UserControl
             _underlyingState == Orbit.Models.AgentState.Working ||
             _activeOverlay != MascotInteractionOverlay.None ||
             _isSleeping) return;
+
+        // Evaluate system-wide idle time (keyboard + mouse) for Drowsy / Sleepy Mode
+        if (CanEvaluateIdleSleep())
+        {
+            uint idleMs = _idleTimeProvider();
+            if (idleMs >= AsleepIdleThresholdMs)
+            {
+                TransitionIdleSleepStage(MascotIdleSleepStage.Asleep);
+                return;
+            }
+            if (idleMs >= DrowsyIdleThresholdMs)
+            {
+                TransitionIdleSleepStage(MascotIdleSleepStage.Drowsy);
+                MaybeTriggerDrowsyYawn();
+            }
+            else if (_idleSleepStage != MascotIdleSleepStage.Awake)
+            {
+                WakeFromIdleSleep();
+            }
+        }
+        else if (_idleSleepStage != MascotIdleSleepStage.Awake)
+        {
+            WakeFromIdleSleep();
+        }
+
+        if (_idleSleepStage == MascotIdleSleepStage.Asleep)
+        {
+            return;
+        }
 
         // Sample global cursor position via Win32 (sub-microsecond instantaneous check)
         bool hasCursor = NativeMethods.GetCursorPos(out NativeMethods.POINT cursorPt);
@@ -1036,7 +1094,7 @@ public partial class EyeMascot : UserControl
             Orbit.Models.AgentState.Completed => GeometryMouthCompleted,
             Orbit.Models.AgentState.Attention => GeometryMouthAttention,
             Orbit.Models.AgentState.Error => GeometryMouthError,
-            _ => GeometryMouthIdle
+            _ => (_isLowBattery && !_isChargingVisualActive) ? GeometryMouthError : GeometryMouthIdle
         };
 
         if (_currentMouthState == state && MouthPath.Data == targetGeometry)
@@ -1381,6 +1439,202 @@ public partial class EyeMascot : UserControl
         RestoreNormalEyes(immediate ? TimeSpan.Zero : TimeSpan.FromMilliseconds(200));
     }
 
+    /// <summary>
+    /// Updates low-battery visual state (gentle eye droop when severe &lt;= 15% and Idle).
+    /// </summary>
+    public void SetLowBatteryState(bool isLowBattery, bool isSevereLowBattery)
+    {
+        if (_isLowBattery == isLowBattery && _isSevereLowBattery == isSevereLowBattery) return;
+        _isLowBattery = isLowBattery;
+        _isSevereLowBattery = isSevereLowBattery;
+
+        if (_activeOverlay == MascotInteractionOverlay.None &&
+            !_isSleeping &&
+            !_isChargingVisualActive &&
+            !_isSystemFeedbackActive &&
+            _underlyingState == Orbit.Models.AgentState.Idle &&
+            !_isHoldingDoneState)
+        {
+            SetMouthExpression(Orbit.Models.AgentState.Idle);
+            if (_idleSleepStage == MascotIdleSleepStage.Awake)
+            {
+                ApplyIdleEyeScaleY(GetTargetIdleEyeScaleY());
+            }
+        }
+    }
+
+    internal void SetIdleTimeProviderForTesting(Func<uint> provider)
+    {
+        _idleTimeProvider = provider ?? NativeMethods.GetSystemIdleTimeMs;
+    }
+
+    internal void EvaluateIdleSleepForTesting()
+    {
+        if (!CanEvaluateIdleSleep())
+        {
+            if (_idleSleepStage != MascotIdleSleepStage.Awake)
+            {
+                WakeFromIdleSleep();
+            }
+            return;
+        }
+
+        uint idleMs = _idleTimeProvider();
+        if (idleMs >= AsleepIdleThresholdMs)
+        {
+            TransitionIdleSleepStage(MascotIdleSleepStage.Asleep);
+        }
+        else if (idleMs >= DrowsyIdleThresholdMs)
+        {
+            TransitionIdleSleepStage(MascotIdleSleepStage.Drowsy);
+        }
+        else if (_idleSleepStage != MascotIdleSleepStage.Awake)
+        {
+            WakeFromIdleSleep();
+        }
+    }
+
+    private bool CanEvaluateIdleSleep()
+    {
+        return _underlyingState == Orbit.Models.AgentState.Idle &&
+               !_isHoldingDoneState &&
+               _activeOverlay == MascotInteractionOverlay.None &&
+               !_isSleeping &&
+               !_isChargingVisualActive &&
+               !_isSystemFeedbackActive;
+    }
+
+    private double GetTargetIdleEyeScaleY()
+    {
+        if (_idleSleepStage == MascotIdleSleepStage.Drowsy) return 0.65;
+        if (_isSevereLowBattery) return 0.82;
+        return 1.0;
+    }
+
+    private void ApplyIdleEyeScaleY(double targetScaleY)
+    {
+        if (LeftEyeScale == null || RightEyeScale == null) return;
+        if (!IsLoaded)
+        {
+            LeftEyeScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, null);
+            RightEyeScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, null);
+            LeftEyeScale.ScaleY = targetScaleY;
+            RightEyeScale.ScaleY = targetScaleY;
+            return;
+        }
+
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseInOut };
+        var anim = new DoubleAnimation(targetScaleY, TimeSpan.FromMilliseconds(320)) { EasingFunction = ease };
+        LeftEyeScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, anim);
+        RightEyeScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, anim);
+    }
+
+    private void TransitionIdleSleepStage(MascotIdleSleepStage nextStage)
+    {
+        if (_idleSleepStage == nextStage) return;
+        _idleSleepStage = nextStage;
+
+        if (nextStage == MascotIdleSleepStage.Drowsy)
+        {
+            StopIdleSleepBreathing();
+            ApplyIdleEyeScaleY(0.65);
+            if (IsLoaded && LeftClosedEye != null && RightClosedEye != null && LeftEyePill != null && RightEyePill != null)
+            {
+                LeftClosedEye.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(220)));
+                RightClosedEye.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(220)));
+                LeftEyePill.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(220)));
+                RightEyePill.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(220)));
+            }
+        }
+        else if (nextStage == MascotIdleSleepStage.Asleep)
+        {
+            _blinkTimer.Stop();
+            AnimatePupilsIndividual(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, TimeSpan.FromMilliseconds(240));
+            if (LeftEyePill != null && RightEyePill != null && LeftClosedEye != null && RightClosedEye != null)
+            {
+                if (!IsLoaded)
+                {
+                    LeftEyePill.Opacity = 0.0;
+                    RightEyePill.Opacity = 0.0;
+                    LeftClosedEye.Opacity = 1.0;
+                    RightClosedEye.Opacity = 1.0;
+                }
+                else
+                {
+                    var ease = new QuadraticEase { EasingMode = EasingMode.EaseInOut };
+                    var dur = TimeSpan.FromMilliseconds(380);
+                    LeftEyePill.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, dur) { EasingFunction = ease });
+                    RightEyePill.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, dur) { EasingFunction = ease });
+                    LeftClosedEye.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
+                    RightClosedEye.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, dur) { EasingFunction = ease });
+                }
+            }
+            StartIdleSleepBreathing();
+        }
+    }
+
+    public void WakeFromIdleSleep()
+    {
+        if (_idleSleepStage == MascotIdleSleepStage.Awake) return;
+        _idleSleepStage = MascotIdleSleepStage.Awake;
+        StopIdleSleepBreathing();
+
+        if (_activeOverlay == MascotInteractionOverlay.None &&
+            !_isSleeping &&
+            !_isChargingVisualActive &&
+            !_isSystemFeedbackActive &&
+            _underlyingState == Orbit.Models.AgentState.Idle &&
+            !_isHoldingDoneState)
+        {
+            ApplyIdleEyeScaleY(GetTargetIdleEyeScaleY());
+            RestoreNormalEyes(IsLoaded ? TimeSpan.FromMilliseconds(220) : TimeSpan.Zero);
+        }
+    }
+
+    private void StartIdleSleepBreathing()
+    {
+        if (!IsLoaded || MascotOverlayScale == null) return;
+        var sine = new SineEase { EasingMode = EasingMode.EaseInOut };
+        var breathe = new DoubleAnimation(1.0, 1.035, TimeSpan.FromSeconds(1.8))
+        {
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever,
+            EasingFunction = sine
+        };
+        MascotOverlayScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, breathe);
+        MascotOverlayScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, breathe);
+    }
+
+    private void StopIdleSleepBreathing()
+    {
+        if (MascotOverlayScale == null) return;
+        MascotOverlayScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, null);
+        MascotOverlayScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, null);
+        MascotOverlayScale.ScaleX = 1.0;
+        MascotOverlayScale.ScaleY = 1.0;
+    }
+
+    private void MaybeTriggerDrowsyYawn()
+    {
+        if (!IsLoaded || MouthPath == null || _idleSleepStage != MascotIdleSleepStage.Drowsy) return;
+        var now = DateTime.UtcNow;
+        if (_lastYawnUtc.HasValue && (now - _lastYawnUtc.Value).TotalSeconds < 25) return;
+        if (_random.NextDouble() > 0.25) return;
+
+        _lastYawnUtc = now;
+        MouthPath.Data = GeometryMouthSurprised;
+        var yawnTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1100) };
+        yawnTimer.Tick += (_, _) =>
+        {
+            yawnTimer.Stop();
+            if (_activeOverlay == MascotInteractionOverlay.None && !_isSystemFeedbackActive && MouthPath != null)
+            {
+                MouthPath.Data = (_isLowBattery && !_isChargingVisualActive) ? GeometryMouthError : GeometryMouthIdle;
+            }
+        };
+        yawnTimer.Start();
+    }
+
     #region Layer 2: Charging Visuals
 
     /// <summary>
@@ -1406,6 +1660,7 @@ public partial class EyeMascot : UserControl
         {
             if (ShouldDisplayChargingEyes())
             {
+                SetMouthExpression(Orbit.Models.AgentState.Idle);
                 ShowChargingEyes(animate: IsLoaded);
             }
         }
@@ -1700,6 +1955,10 @@ public partial class EyeMascot : UserControl
     public void HandlePettingMouseEnter(DateTime? utcNow = null)
     {
         if (_isSleeping) return;
+        if (_idleSleepStage != MascotIdleSleepStage.Awake)
+        {
+            WakeFromIdleSleep();
+        }
 
         var now = utcNow ?? DateTime.UtcNow;
         if (_lastPettingStrokeUtc.HasValue && (now - _lastPettingStrokeUtc.Value) > InteractionConfig.PettingWindow)
@@ -1753,6 +2012,10 @@ public partial class EyeMascot : UserControl
     public void HandleMascotClick(DateTime? utcNow = null)
     {
         if (_isSleeping || IsCriticalSystemState) return;
+        if (_idleSleepStage != MascotIdleSleepStage.Awake)
+        {
+            WakeFromIdleSleep();
+        }
 
         var now = utcNow ?? DateTime.UtcNow;
         _recentClickTimestamps.Enqueue(now);
