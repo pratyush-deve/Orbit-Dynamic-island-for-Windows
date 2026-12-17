@@ -12,6 +12,7 @@ public partial class SystemControlsView : UserControl, IDisposable
     private const string LogCategory = "CONTROLS_VIEW";
 
     public event Action? BackRequested;
+    public event Action? OrbitSettingsRequested;
 
     private ISystemControlsService? _controlsService;
     private bool _isInitialized;
@@ -137,20 +138,8 @@ public partial class SystemControlsView : UserControl, IDisposable
     public void OnCardSettingsClicked(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
-        try
-        {
-            OrbitLogger.Info(LogCategory, "Launching native Windows Settings via ms-settings: ...");
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = "ms-settings:",
-                UseShellExecute = true
-            };
-            Process.Start(startInfo);
-        }
-        catch (Exception ex)
-        {
-            OrbitLogger.Error(LogCategory, "Failed to launch Windows Settings.", ex);
-        }
+        OrbitLogger.Info(LogCategory, "Settings card clicked. Navigating to ORBIT Settings...");
+        OrbitSettingsRequested?.Invoke();
     }
 
     private void OnBackClicked(object sender, RoutedEventArgs e)

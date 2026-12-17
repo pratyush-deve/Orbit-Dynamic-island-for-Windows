@@ -46,6 +46,9 @@ public sealed class OrbitSettings
     [JsonPropertyName("clipboardReactionsEnabled")]
     public bool ClipboardReactionsEnabled { get; set; } = true;
 
+    [JsonPropertyName("hudTheme")]
+    public string HudTheme { get; set; } = HudThemeExtensions.OldHudKey;
+
     [JsonPropertyName("lastSavedUtc")]
     public DateTime? LastSavedUtc { get; set; }
 
@@ -69,6 +72,7 @@ public sealed class OrbitSettings
             QuickNotesTranslucentOpacityPercent = QuickNotesTranslucentOpacityPercent,
             MobileClipboardSyncEnabled = MobileClipboardSyncEnabled,
             ClipboardReactionsEnabled = ClipboardReactionsEnabled,
+            HudTheme = HudTheme,
             LastSavedUtc = LastSavedUtc
         };
     }

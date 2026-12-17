@@ -31,6 +31,8 @@ public partial class ExpandedIsland : UserControl
     public event Action<double>? DesiredHeightChanged;
 
     public EyeMascot Mascot => IslandMascot;
+    public Orbit.UI.Components.NavigationCard? CardDevMode => (_activeHomeSurface as OldHudHomeView)?.CardDevMode;
+    public Orbit.UI.Components.NavigationCard? CardControls => (_activeHomeSurface as OldHudHomeView)?.CardControls;
     public bool IsInActiveAppsView { get; private set; }
     public bool IsInControlsView { get; private set; }
     public bool IsInDevModeView { get; private set; }
@@ -45,11 +47,21 @@ public partial class ExpandedIsland : UserControl
     public bool IsNotesInteractionHolding => IsInNotesView && (NotesPanel.IsExportDialogOpen || NotesPanel.IsSliderDragging);
     public bool IsInSystemMonitorView { get; private set; }
     public bool IsInMobileView { get; private set; }
+    public bool IsInOrbitSettingsView { get; private set; }
     public bool IsMobileModeActive => IsInMobileView;
+    public HudTheme CurrentHudTheme => _activeHomeSurface?.Theme ?? HudTheme.OldHud;
+    public double CurrentHomeExpandedWidth => _activeHomeSurface?.TargetExpandedWidth ?? MainWindow.ExpandedWidth;
+    public double CurrentHomeExpandedHeight => _activeHomeSurface?.TargetExpandedHeight ?? MainWindow.ExpandedHeight;
+    public bool IsOnHomeView =>
+        !IsInActiveAppsView && !IsInControlsView && !IsInDevModeView && !IsInManageAppsView &&
+        !IsInAiMonitorView && !IsInSocialHubView && !IsInManageSocialAppsView &&
+        !IsInWorkHubView && !IsInManageWorkAppsView && !IsInNotesView &&
+        !IsInSystemMonitorView && !IsInMobileView && !IsInOrbitSettingsView;
 
     public event Action<bool>? NotesModeChanged;
     public event Action<bool>? AiModeChanged;
     public event Action<bool>? MobileModeChanged;
+    public event Action<HudTheme>? ThemeSwitched;
     public event Action? NotesActivityDetected;
     public event Action? NotesTranslucencySettingsChanged;
 
@@ -57,6 +69,13 @@ public partial class ExpandedIsland : UserControl
     private ISocialHubService? _socialHubService;
     private IWorkHubService? _workHubService;
     private ISystemMonitorService? _systemMonitorService;
+    private ISettingsService? _settingsService;
+    private INotesService? _notesService;
+    private IWindowManager? _windowManager;
+    private IDevWorkspaceService? _workspaceService;
+    private ISystemControlsService? _controlsService;
+    private MobileDeviceViewModel? _mobileViewModel;
+    private IHudHomeSurface? _activeHomeSurface;
     private bool _glowEnabled = true;
     private DateTime _lastTaskManagerLaunch = DateTime.MinValue;
     private DateTime _lastFileExplorerLaunch = DateTime.MinValue;
@@ -131,24 +150,7 @@ public partial class ExpandedIsland : UserControl
         ActiveAppsPanel.DismissAndCollapseRequested += OnActiveAppsDismissAndCollapseRequested;
         NotesPanel.UserActivityDetected += () => NotesActivityDetected?.Invoke();
         NotesPanel.TranslucencySettingsChanged += () => NotesTranslucencySettingsChanged?.Invoke();
-
-        CardActiveApps.Click += OnCardActiveAppsClicked;
-        CardActiveApps.MouseLeftButtonUp += (s, e) => OnCardActiveAppsClicked(s, e);
-
-        CardControls.Click += OnCardControlsClicked;
-        CardControls.MouseLeftButtonUp += (s, e) => OnCardControlsClicked(s, e);
-
-        CardDevMode.Click += OnCardDevModeClicked;
-        CardDevMode.MouseLeftButtonUp += (s, e) => OnCardDevModeClicked(s, e);
-
-        CardAiAgent.Click += OnCardAiAgentClicked;
-        CardAiAgent.MouseLeftButtonUp += (s, e) => OnCardAiAgentClicked(s, e);
-
-        CardSocial.Click += OnCardSocialClicked;
-        CardSocial.MouseLeftButtonUp += (s, e) => OnCardSocialClicked(s, e);
-
-        CardWork.Click += OnCardWorkClicked;
-        CardWork.MouseLeftButtonUp += (s, e) => OnCardWorkClicked(s, e);
+        ControlsPanel.OrbitSettingsRequested += OnOrbitSettingsRequested;
 
         Loaded += (s, e) =>
         {
@@ -157,6 +159,8 @@ public partial class ExpandedIsland : UserControl
             UpdateParentIslandGlowState(Orbit.Models.AgentState.Idle);
         };
         RootIsland.SizeChanged += (s, e) => UpdateIslandFrameGeometry(e.NewSize.Width, e.NewSize.Height);
+
+        ApplyHomeSurface(HudTheme.OldHud);
     }
 
     public void Initialize(
@@ -174,6 +178,12 @@ public partial class ExpandedIsland : UserControl
         ISettingsService? settingsService = null,
         MobileDeviceViewModel? mobileViewModel = null)
     {
+        _windowManager = windowManager;
+        _controlsService = controlsService;
+        _workspaceService = workspaceService;
+        _notesService = notesService;
+        _mobileViewModel = mobileViewModel;
+
         ActiveAppsPanel.Initialize(windowManager);
         if (controlsService != null)
         {
@@ -211,6 +221,18 @@ public partial class ExpandedIsland : UserControl
         {
             MobilePanel.Initialize(mobileViewModel);
         }
+        if (settingsService != null)
+        {
+            if (_settingsService != null)
+            {
+                _settingsService.HudThemeChanged -= OnHudThemeChanged;
+            }
+            _settingsService = settingsService;
+            _settingsService.HudThemeChanged += OnHudThemeChanged;
+            OrbitSettingsPanel.Initialize(settingsService, controlsService);
+        }
+
+        ApplyHomeSurface(_settingsService?.CurrentHudTheme ?? HudTheme.OldHud);
         if (attentionManager != null)
         {
             attentionManager.MascotStateChanged += (state, msg) =>
@@ -437,6 +459,7 @@ public partial class ExpandedIsland : UserControl
         IsInManageWorkAppsView = false;
         IsInNotesView = false;
         IsInMobileView = false;
+        IsInOrbitSettingsView = false;
 
         if (IsInSystemMonitorView)
         {
@@ -492,19 +515,19 @@ public partial class ExpandedIsland : UserControl
         MobileContainer.Visibility = Visibility.Collapsed;
         MobileContainer.Opacity = 0.0;
 
+        OrbitSettingsContainer.BeginAnimation(OpacityProperty, null);
+        OrbitSettingsContainer.Visibility = Visibility.Collapsed;
+        OrbitSettingsContainer.Opacity = 0.0;
+
         HomeContentView.BeginAnimation(OpacityProperty, null);
         HomeContentView.Visibility = Visibility.Visible;
         HomeContentView.Opacity = 1.0;
 
-        TopLeftShortcutContainer?.BeginAnimation(OpacityProperty, null);
-        if (TopLeftShortcutContainer != null)
-        {
-            TopLeftShortcutContainer.Opacity = 1.0;
-            TopLeftShortcutContainer.Visibility = Visibility.Visible;
-        }
+        UpdateHeaderBarVisibilityForState(isHome: true);
 
-        HomeCardsScrollViewer?.ScrollToHorizontalOffset(0);
-        UpdateHomeCardsScrollProgress();
+        _activeHomeSurface?.ResetScroll();
+        _activeHomeSurface?.ResumeAnimations();
+        _activeHomeSurface?.RefreshTelemetry();
 
         if (notifyModeChange)
         {
@@ -536,6 +559,23 @@ public partial class ExpandedIsland : UserControl
 
     private void SetTopLeftShortcutsVisible(bool visible)
     {
+        if (visible && _activeHomeSurface?.Theme == HudTheme.NewHud)
+        {
+            UpdateHeaderBarVisibilityForState(isHome: true);
+            return;
+        }
+        if (!visible)
+        {
+            UpdateHeaderBarVisibilityForState(isHome: false);
+            _activeHomeSurface?.PauseAnimations();
+        }
+        else
+        {
+            UpdateHeaderBarVisibilityForState(isHome: true);
+            _activeHomeSurface?.ResumeAnimations();
+            _activeHomeSurface?.RefreshTelemetry();
+        }
+
         if (TopLeftShortcutContainer == null) return;
 
         if (visible)
@@ -935,51 +975,234 @@ public partial class ExpandedIsland : UserControl
     /// </summary>
     public double CalculateHomeDesiredHeight()
     {
-        return MainWindow.ExpandedHeight;
+        return _activeHomeSurface?.TargetExpandedHeight ?? MainWindow.ExpandedHeight;
     }
 
-    private void OnHomeCardsScrollViewerPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    private void OnHudThemeChanged(HudTheme newTheme)
     {
-        if (sender is ScrollViewer sv && sv.ScrollableWidth > 0)
+        Dispatcher.Invoke(() =>
         {
-            // Standard vertical mouse wheel delta is typically +/-120 per notch.
-            // Scale by 0.75 (~90 DIPs per notch) to scroll sideways by approximately one card width.
-            double scrollDelta = -e.Delta * 0.75;
-            double targetOffset = Math.Clamp(sv.HorizontalOffset + scrollDelta, 0, sv.ScrollableWidth);
-            sv.ScrollToHorizontalOffset(targetOffset);
-            e.Handled = true;
-        }
+            ApplyHomeSurface(newTheme);
+            ThemeSwitched?.Invoke(newTheme);
+        });
     }
 
-    private void OnHomeCardsScrollChanged(object sender, ScrollChangedEventArgs e)
+    private void ApplyHomeSurface(HudTheme theme)
     {
-        UpdateHomeCardsScrollProgress();
-    }
-
-    private void UpdateHomeCardsScrollProgress()
-    {
-        if (HomeCardsScrollViewer == null || HomeCardsScrollTrack == null || HomeCardsScrollThumb == null || HomeCardsScrollThumbTransform == null) return;
-
-        double scrollable = HomeCardsScrollViewer.ScrollableWidth;
-        double extent = HomeCardsScrollViewer.ExtentWidth;
-        double viewport = HomeCardsScrollViewer.ViewportWidth;
-
-        if (scrollable <= 0 || extent <= viewport)
+        if (_activeHomeSurface != null && _activeHomeSurface.Theme == theme)
         {
-            HomeCardsScrollTrack.Visibility = Visibility.Collapsed;
             return;
         }
 
-        HomeCardsScrollTrack.Visibility = Visibility.Visible;
+        if (_activeHomeSurface != null)
+        {
+            DetachSurfaceEvents(_activeHomeSurface);
+            _activeHomeSurface.OnDeactivated();
+            _activeHomeSurface.Dispose();
+            _activeHomeSurface = null;
+        }
 
-        double trackWidth = HomeCardsScrollTrack.ActualWidth > 0 ? HomeCardsScrollTrack.ActualWidth : 120.0;
-        double viewportRatio = Math.Clamp(viewport / extent, 0.15, 0.85);
-        double thumbWidth = Math.Max(24.0, trackWidth * viewportRatio);
-        double scrollRatio = Math.Clamp(HomeCardsScrollViewer.HorizontalOffset / scrollable, 0.0, 1.0);
-        double thumbOffset = scrollRatio * (trackWidth - thumbWidth);
+        // Phase 2: OldHudHomeView is used; Phase 3 will instantiate NewHudHomeView when theme == HudTheme.NewHud
+        IHudHomeSurface newSurface = theme == HudTheme.NewHud
+            ? CreateNewHudSurface()
+            : new OldHudHomeView();
 
-        HomeCardsScrollThumb.Width = thumbWidth;
-        HomeCardsScrollThumbTransform.X = thumbOffset;
+        AttachSurfaceEvents(newSurface);
+        _activeHomeSurface = newSurface;
+        HomeSurfaceHost.Content = newSurface;
+        UpdateHeaderBarVisibilityForState(isHome: IsOnHomeView);
+        newSurface.OnActivated();
+        newSurface.RefreshTelemetry();
+    }
+
+    private IHudHomeSurface CreateNewHudSurface()
+    {
+        return new NewHudHomeView(
+            _notesService,
+            _systemMonitorService,
+            _workspaceService,
+            _windowManager,
+            _agentStateManager,
+            _controlsService,
+            _socialHubService,
+            _workHubService,
+            _mobileViewModel);
+    }
+
+    private void AttachSurfaceEvents(IHudHomeSurface surface)
+    {
+        surface.DevModeRequested += OnSurfaceDevModeRequested;
+        surface.ActiveAppsRequested += OnSurfaceActiveAppsRequested;
+        surface.AiAgentRequested += OnSurfaceAiAgentRequested;
+        surface.ControlsRequested += OnSurfaceControlsRequested;
+        surface.SocialHubRequested += OnSurfaceSocialHubRequested;
+        surface.WorkHubRequested += OnSurfaceWorkHubRequested;
+        surface.NotesRequested += OnSurfaceNotesRequested;
+        surface.SystemMonitorRequested += OnSurfaceSystemMonitorRequested;
+        surface.MobileRequested += OnSurfaceMobileRequested;
+        surface.FileExplorerRequested += OnSurfaceFileExplorerRequested;
+        surface.HideRequested += OnSurfaceHideRequested;
+    }
+
+    private void DetachSurfaceEvents(IHudHomeSurface surface)
+    {
+        surface.DevModeRequested -= OnSurfaceDevModeRequested;
+        surface.ActiveAppsRequested -= OnSurfaceActiveAppsRequested;
+        surface.AiAgentRequested -= OnSurfaceAiAgentRequested;
+        surface.ControlsRequested -= OnSurfaceControlsRequested;
+        surface.SocialHubRequested -= OnSurfaceSocialHubRequested;
+        surface.WorkHubRequested -= OnSurfaceWorkHubRequested;
+        surface.NotesRequested -= OnSurfaceNotesRequested;
+        surface.SystemMonitorRequested -= OnSurfaceSystemMonitorRequested;
+        surface.MobileRequested -= OnSurfaceMobileRequested;
+        surface.FileExplorerRequested -= OnSurfaceFileExplorerRequested;
+        surface.HideRequested -= OnSurfaceHideRequested;
+    }
+
+    private void OnSurfaceDevModeRequested() => OnCardDevModeClicked(this, new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+    private void OnSurfaceActiveAppsRequested() => OnCardActiveAppsClicked(this, new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+    private void OnSurfaceAiAgentRequested() => OnCardAiAgentClicked(this, new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+    private void OnSurfaceControlsRequested() => OnCardControlsClicked(this, new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+    private void OnSurfaceSocialHubRequested() => OnCardSocialClicked(this, new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+    private void OnSurfaceWorkHubRequested() => OnCardWorkClicked(this, new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+    private void OnSurfaceNotesRequested() => SwitchToNotesView();
+    private void OnSurfaceSystemMonitorRequested() => SwitchToSystemMonitorView();
+    private void OnSurfaceMobileRequested() => OnMobileButtonClicked(this, new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+    private void OnSurfaceFileExplorerRequested() => OnFileExplorerClicked(this, new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+    private void OnSurfaceHideRequested() => HideRequested?.Invoke();
+
+    public void PauseHomeAnimations() => _activeHomeSurface?.PauseAnimations();
+    public void ResumeHomeAnimations()
+    {
+        if (IsOnHomeView)
+        {
+            _activeHomeSurface?.ResumeAnimations();
+            _activeHomeSurface?.RefreshTelemetry();
+        }
+    }
+
+    private void UpdateHeaderBarVisibilityForState(bool isHome)
+    {
+        bool hideHeaderBar = isHome && _activeHomeSurface?.Theme == HudTheme.NewHud;
+        if (IslandContentGrid != null)
+        {
+            IslandContentGrid.Margin = hideHeaderBar ? new Thickness(0) : new Thickness(14, 2, 14, 6);
+        }
+        if (HeaderRowDefinition != null)
+        {
+            HeaderRowDefinition.Height = hideHeaderBar ? new GridLength(0) : new GridLength(32);
+        }
+        if (TopLeftShortcutContainer != null)
+        {
+            TopLeftShortcutContainer.Visibility = isHome && !hideHeaderBar ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (BtnHidePanel != null)
+        {
+            BtnHidePanel.Visibility = hideHeaderBar ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
+
+    public void NavigateToOrbitSettings()
+    {
+        if (IsInOrbitSettingsView) return;
+        OrbitLogger.Info(LogCategory, "Navigating to ORBIT Settings view.");
+
+        IsInControlsView = false;
+        ControlsContainer.BeginAnimation(OpacityProperty, null);
+        ControlsContainer.Visibility = Visibility.Collapsed;
+        ControlsContainer.Opacity = 0.0;
+
+        IsInOrbitSettingsView = true;
+        _activeHomeSurface?.PauseAnimations();
+        UpdateHeaderBarVisibilityForState(isHome: false);
+        OrbitSettingsPanel.RefreshSelectedThemeVisuals();
+        DesiredHeightChanged?.Invoke(OrbitSettingsPanel.GetDesiredHeight());
+
+        HomeContentView.Visibility = Visibility.Collapsed;
+        OrbitSettingsContainer.Visibility = Visibility.Visible;
+
+        var fadeIn = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(200))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        fadeIn.Completed += (s, ev) =>
+        {
+            OrbitSettingsContainer.BeginAnimation(OpacityProperty, null);
+            OrbitSettingsContainer.Opacity = 1.0;
+        };
+        OrbitSettingsContainer.BeginAnimation(OpacityProperty, fadeIn);
+    }
+
+    private void OnOrbitSettingsRequested()
+    {
+        if (IsInOrbitSettingsView) return;
+        OrbitLogger.Info(LogCategory, "Controls Settings clicked. Transitioning to ORBIT Settings.");
+
+        IsInControlsView = false;
+        IsInOrbitSettingsView = true;
+        UpdateHeaderBarVisibilityForState(isHome: false);
+        OrbitSettingsPanel.RefreshSelectedThemeVisuals();
+        DesiredHeightChanged?.Invoke(OrbitSettingsPanel.GetDesiredHeight());
+
+        var fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(140))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        fadeOut.Completed += (s, ev) =>
+        {
+            ControlsContainer.BeginAnimation(OpacityProperty, null);
+            ControlsContainer.Visibility = Visibility.Collapsed;
+            ControlsContainer.Opacity = 0.0;
+
+            OrbitSettingsContainer.Visibility = Visibility.Visible;
+            var fadeIn = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(180))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            fadeIn.Completed += (s2, ev2) =>
+            {
+                OrbitSettingsContainer.BeginAnimation(OpacityProperty, null);
+                OrbitSettingsContainer.Opacity = 1.0;
+            };
+            OrbitSettingsContainer.BeginAnimation(OpacityProperty, fadeIn);
+        };
+        ControlsContainer.BeginAnimation(OpacityProperty, fadeOut);
+    }
+
+    private void OnOrbitSettingsBackRequested()
+    {
+        OrbitLogger.Info(LogCategory, "Back clicked in ORBIT Settings. Returning to Home.");
+
+        IsInOrbitSettingsView = false;
+        UpdateHeaderBarVisibilityForState(isHome: true);
+        DesiredHeightChanged?.Invoke(CalculateHomeDesiredHeight());
+
+        var fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(140))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        fadeOut.Completed += (s, ev) =>
+        {
+            OrbitSettingsContainer.BeginAnimation(OpacityProperty, null);
+            OrbitSettingsContainer.Visibility = Visibility.Collapsed;
+            OrbitSettingsContainer.Opacity = 0.0;
+
+            HomeContentView.Visibility = Visibility.Visible;
+            _activeHomeSurface?.ResumeAnimations();
+            _activeHomeSurface?.RefreshTelemetry();
+
+            var fadeIn = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(180))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            fadeIn.Completed += (s2, ev2) =>
+            {
+                HomeContentView.BeginAnimation(OpacityProperty, null);
+                HomeContentView.Opacity = 1.0;
+            };
+            HomeContentView.BeginAnimation(OpacityProperty, fadeIn);
+        };
+        OrbitSettingsContainer.BeginAnimation(OpacityProperty, fadeOut);
     }
 
     private void OnCardSocialClicked(object sender, RoutedEventArgs e)
@@ -1284,6 +1507,11 @@ public partial class ExpandedIsland : UserControl
                 OnMobileBackRequested();
                 return;
             }
+            if (IsInOrbitSettingsView)
+            {
+                OnOrbitSettingsBackRequested();
+                return;
+            }
             if (IsInAiMonitorView)
             {
                 OnAiMonitorBackRequested();
@@ -1385,8 +1613,9 @@ public partial class ExpandedIsland : UserControl
         // Ensure Home view is visible and reset scroll before transition begins
         HomeContentView.Visibility = Visibility.Visible;
         HomeContentView.Opacity = 0.0;
-        HomeCardsScrollViewer?.ScrollToHorizontalOffset(0);
-        UpdateHomeCardsScrollProgress();
+        _activeHomeSurface?.ResetScroll();
+        _activeHomeSurface?.ResumeAnimations();
+        _activeHomeSurface?.RefreshTelemetry();
         HomeContentView.InvalidateMeasure();
 
         // Immediately notify window to animate back to normal Home dimensions (440x266)
@@ -1467,8 +1696,9 @@ public partial class ExpandedIsland : UserControl
 
         HomeContentView.Visibility = Visibility.Visible;
         HomeContentView.Opacity = 0.0;
-        HomeCardsScrollViewer?.ScrollToHorizontalOffset(0);
-        UpdateHomeCardsScrollProgress();
+        _activeHomeSurface?.ResetScroll();
+        _activeHomeSurface?.ResumeAnimations();
+        _activeHomeSurface?.RefreshTelemetry();
         HomeContentView.InvalidateMeasure();
 
         MobileModeChanged?.Invoke(false);

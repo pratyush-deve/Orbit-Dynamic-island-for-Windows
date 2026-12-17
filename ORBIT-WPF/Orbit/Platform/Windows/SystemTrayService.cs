@@ -12,7 +12,8 @@ public interface ISystemTrayService : IDisposable
         Action onShowRequested,
         Action onHideRequested,
         Action onResetPositionRequested,
-        Action onExitRequested);
+        Action onExitRequested,
+        Action? onOrbitSettingsRequested = null);
 
     void ShowBalloon(string title, string text, ToolTipIcon icon = ToolTipIcon.Info);
 }
@@ -32,7 +33,8 @@ public sealed class SystemTrayService : ISystemTrayService
         Action onShowRequested,
         Action onHideRequested,
         Action onResetPositionRequested,
-        Action onExitRequested)
+        Action onExitRequested,
+        Action? onOrbitSettingsRequested = null)
     {
         try
         {
@@ -51,6 +53,11 @@ public sealed class SystemTrayService : ISystemTrayService
             _contextMenu.Items.Add(showItem);
             _contextMenu.Items.Add(hideItem);
             _contextMenu.Items.Add(new ToolStripSeparator());
+            if (onOrbitSettingsRequested != null)
+            {
+                var settingsItem = new ToolStripMenuItem("ORBIT Settings", null, (s, e) => onOrbitSettingsRequested());
+                _contextMenu.Items.Add(settingsItem);
+            }
             _contextMenu.Items.Add(resetItem);
             _contextMenu.Items.Add(new ToolStripSeparator());
             _contextMenu.Items.Add(exitItem);

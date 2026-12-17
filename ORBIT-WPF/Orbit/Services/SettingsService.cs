@@ -8,8 +8,11 @@ namespace Orbit.Services;
 public interface ISettingsService
 {
     OrbitSettings CurrentSettings { get; }
+    HudTheme CurrentHudTheme { get; }
+    event Action<HudTheme>? HudThemeChanged;
     void LoadSettings();
     void SaveSettings();
+    void UpdateHudTheme(HudTheme theme);
     void UpdateEyeGlow(bool enabled);
     void UpdateMobileClipboardSync(bool enabled);
     void UpdateClipboardReactions(bool enabled);
@@ -29,6 +32,8 @@ public sealed class SettingsService : ISettingsService
     private readonly object _fileLock = new();
 
     public OrbitSettings CurrentSettings { get; private set; } = new();
+    public HudTheme CurrentHudTheme => HudThemeExtensions.ParseOrDefault(CurrentSettings.HudTheme);
+    public event Action<HudTheme>? HudThemeChanged;
 
     public SettingsService(IMonitorService monitorService)
     {
@@ -62,8 +67,10 @@ public sealed class SettingsService : ISettingsService
                         {
                             loaded.QuickNotesTranslucentOpacityPercent = 30;
                         }
+                        var normalizedTheme = HudThemeExtensions.ParseOrDefault(loaded.HudTheme);
+                        loaded.HudTheme = normalizedTheme.ToSettingValue();
                         CurrentSettings = loaded;
-                        OrbitLogger.Info(LogCategory, $"Loaded settings from {_settingsFilePath}. EyeGlow: {CurrentSettings.EyeGlowEnabled}");
+                        OrbitLogger.Info(LogCategory, $"Loaded settings from {_settingsFilePath}. EyeGlow: {CurrentSettings.EyeGlowEnabled}, HudTheme: {CurrentSettings.HudTheme}");
                         return;
                     }
                 }
@@ -93,6 +100,19 @@ public sealed class SettingsService : ISettingsService
             {
                 OrbitLogger.Error(LogCategory, "Failed to save settings to disk.", ex);
             }
+        }
+    }
+
+    public void UpdateHudTheme(HudTheme theme)
+    {
+        var settingValue = theme.ToSettingValue();
+        bool changed = !string.Equals(CurrentSettings.HudTheme, settingValue, StringComparison.Ordinal);
+        CurrentSettings.HudTheme = settingValue;
+        SaveSettings();
+        OrbitLogger.Info(LogCategory, $"HUD theme preference updated: {settingValue}");
+        if (changed)
+        {
+            HudThemeChanged?.Invoke(theme);
         }
     }
 

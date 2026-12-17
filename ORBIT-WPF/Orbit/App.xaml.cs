@@ -165,7 +165,8 @@ public partial class App : Application
             onShowRequested: () => Dispatcher.Invoke(lifecycleService.Show),
             onHideRequested: () => Dispatcher.Invoke(lifecycleService.Hide),
             onResetPositionRequested: () => Dispatcher.Invoke(lifecycleService.ResetPosition),
-            onExitRequested: () => Dispatcher.Invoke(lifecycleService.RequestExit));
+            onExitRequested: () => Dispatcher.Invoke(lifecycleService.RequestExit),
+            onOrbitSettingsRequested: () => Dispatcher.Invoke(mainWindow.OpenOrbitSettings));
 
         // 8. Wire application lifecycle exit
         lifecycleService.ExitRequested += () =>

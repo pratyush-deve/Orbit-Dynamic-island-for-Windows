@@ -181,10 +181,15 @@ public sealed class FirebasePresenceService : IFirebasePresenceService
 
         if (string.Equals(_activeLinkId, linkId, StringComparison.Ordinal))
         {
-            Stop(markOffline: true);
+            Stop(markOffline: false);
+            try
+            {
+                await WritePresenceOfflineAsync(linkId).ConfigureAwait(false);
+            }
+            catch { }
         }
 
-        string? idToken = await _authService.GetValidIdTokenAsync(ct);
+        string? idToken = await _authService.GetValidIdTokenAsync(ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(idToken)) return;
 
         try
@@ -251,11 +256,14 @@ public sealed class FirebasePresenceService : IFirebasePresenceService
 
         if (markOffline && !string.IsNullOrWhiteSpace(linkId))
         {
-            try
+            _ = Task.Run(async () =>
             {
-                WritePresenceOfflineAsync(linkId).GetAwaiter().GetResult();
-            }
-            catch { }
+                try
+                {
+                    await WritePresenceOfflineAsync(linkId).ConfigureAwait(false);
+                }
+                catch { }
+            });
         }
     }
 
@@ -461,7 +469,7 @@ public sealed class FirebasePresenceService : IFirebasePresenceService
     private async Task WritePresenceOfflineAsync(string linkId)
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-        string? idToken = await _authService.GetValidIdTokenAsync(cts.Token);
+        string? idToken = await _authService.GetValidIdTokenAsync(cts.Token).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(idToken)) return;
 
         string winDeviceId = (_deviceIdentity?.GetIdentity().DeviceId ?? Environment.MachineName);
@@ -476,7 +484,7 @@ public sealed class FirebasePresenceService : IFirebasePresenceService
         {
             Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
         };
-        await _httpClient.SendAsync(req, cts.Token);
+        await _httpClient.SendAsync(req, cts.Token).ConfigureAwait(false);
         OrbitLogger.Info(LogCategory, "Published Windows offline presence.");
     }
 

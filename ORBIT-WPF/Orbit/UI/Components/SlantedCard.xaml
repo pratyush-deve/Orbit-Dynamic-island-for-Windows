@@ -1,0 +1,131 @@
+<UserControl x:Class="Orbit.UI.Components.SlantedCard"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             mc:Ignorable="d"
+             Height="168"
+             Width="94"
+             ClipToBounds="False"
+             Cursor="Hand"
+             MouseEnter="OnCardMouseEnter"
+             MouseLeave="OnCardMouseLeave"
+             MouseLeftButtonUp="OnCardMouseLeftButtonUp">
+
+    <!-- Outer parallelogram container (-26deg skew) -->
+    <Border x:Name="CardRoot"
+            Height="168"
+            Width="{Binding Width, RelativeSource={RelativeSource AncestorType=UserControl}}"
+            BorderThickness="1.2,0,1.2,0"
+            BorderBrush="#29FFFFFF"
+            ClipToBounds="True"
+            RenderTransformOrigin="0.5,0.5"
+            SnapsToDevicePixels="True">
+        <Border.RenderTransform>
+            <SkewTransform AngleX="-26"/>
+        </Border.RenderTransform>
+
+        <!-- Counter-skewed inner layer (+26deg) so animations & typography remain razor-sharp -->
+        <Grid x:Name="CardInner"
+              Width="220"
+              Height="168"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              RenderTransformOrigin="0.5,0.5"
+              IsHitTestVisible="False">
+            <Grid.RenderTransform>
+                <SkewTransform AngleX="26"/>
+            </Grid.RenderTransform>
+
+            <!-- Dedicated per-card animation canvas -->
+            <Canvas x:Name="AnimCanvas"
+                    Width="220"
+                    Height="168"
+                    Opacity="0.78"
+                    RenderTransformOrigin="0.5,0.5">
+                <Canvas.RenderTransform>
+                    <ScaleTransform x:Name="CanvasScale" ScaleX="1.0" ScaleY="1.0"/>
+                </Canvas.RenderTransform>
+            </Canvas>
+
+            <!-- Soft radial scrim for crisp text legibility -->
+            <Border>
+                <Border.Background>
+                    <RadialGradientBrush Center="0.5,0.5" GradientOrigin="0.5,0.5" RadiusX="0.55" RadiusY="0.55">
+                        <GradientStop Color="#C2080A12" Offset="0.0"/>
+                        <GradientStop Color="#52080A12" Offset="0.55"/>
+                        <GradientStop Color="#00080A12" Offset="1.0"/>
+                    </RadialGradientBrush>
+                </Border.Background>
+            </Border>
+
+            <!-- Vertically slanted typography (-64deg, parallel to the 26deg diagonal edge) -->
+            <StackPanel x:Name="LabelGroup"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        RenderTransformOrigin="0.5,0.5">
+                <StackPanel.RenderTransform>
+                    <TransformGroup>
+                        <RotateTransform Angle="-64"/>
+                        <ScaleTransform x:Name="LabelScale" ScaleX="1.0" ScaleY="1.0"/>
+                    </TransformGroup>
+                </StackPanel.RenderTransform>
+
+                <!-- Icon Badge -->
+                <Border x:Name="IconBadge"
+                        Width="22"
+                        Height="22"
+                        CornerRadius="7"
+                        Background="#1AFFFFFF"
+                        BorderBrush="#38FFFFFF"
+                        BorderThickness="1"
+                        HorizontalAlignment="Center"
+                        Margin="0,0,0,4">
+                    <ContentPresenter x:Name="IconHost"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"/>
+                </Border>
+
+                <!-- Title -->
+                <TextBlock x:Name="TxtTitle"
+                           Text="DEV"
+                           FontFamily="Segoe UI Variable Display, Segoe UI"
+                           FontSize="15"
+                           FontWeight="Black"
+                           Foreground="#FFFFFF"
+                           HorizontalAlignment="Center"
+                           TextAlignment="Center"/>
+
+                <!-- Subtitle -->
+                <TextBlock x:Name="TxtSubtitle"
+                           Text="Dev Mode"
+                           FontFamily="Segoe UI Variable Text, Segoe UI"
+                           FontSize="8.5"
+                           FontWeight="SemiBold"
+                           Foreground="#D9E2ECF0"
+                           HorizontalAlignment="Center"
+                           TextAlignment="Center"
+                           Margin="0,1,0,0"/>
+
+                <!-- Hover Micro-Status Pill -->
+                <Border x:Name="StatusPill"
+                        Margin="0,4,0,0"
+                        Padding="7,1.5"
+                        CornerRadius="999"
+                        Background="#26FFFFFF"
+                        BorderBrush="#4DFFFFFF"
+                        BorderThickness="1"
+                        HorizontalAlignment="Center"
+                        Opacity="0"
+                        MaxHeight="0"
+                        ClipToBounds="True">
+                    <TextBlock x:Name="TxtStatus"
+                               Text="Ready"
+                               FontSize="8"
+                               FontWeight="Bold"
+                               Foreground="#FFFFFF"/>
+                </Border>
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

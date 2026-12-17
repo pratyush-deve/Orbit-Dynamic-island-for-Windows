@@ -65,7 +65,21 @@ public sealed class AntigravitySessionResolver : IAntigravitySessionResolver
                 return AntigravityAppType.Antigravity;
             }
 
-            // 2. Workspace path match with Antigravity IDE known workspace folders
+            // 2. Single-app running fallback when CID is not in either explicit store
+            // (Regular Antigravity no longer writes layout-v3-<cid> keys to app_storage.json)
+            bool agRunning = processMonitor?.IsAntigravityRunning ?? false;
+            bool ideRunning = processMonitor?.IsAntigravityIdeRunning ?? false;
+
+            if (agRunning && !ideRunning)
+            {
+                return AntigravityAppType.Antigravity;
+            }
+            if (ideRunning && !agRunning)
+            {
+                return AntigravityAppType.AntigravityIde;
+            }
+
+            // 3. Workspace path match with Antigravity IDE known workspace folders (tie-breaker when both or neither are running)
             if (summary.WorkspacePaths.Count > 0 && _knownIdeWorkspaces.Count > 0)
             {
                 foreach (var wp in summary.WorkspacePaths)
@@ -82,9 +96,16 @@ public sealed class AntigravitySessionResolver : IAntigravitySessionResolver
                     }
                 }
             }
+
+            // 4. If both apps are running and CID wasn't in IDE's state.vscdb or workspaceStorage,
+            // attribute to Regular Antigravity since IDE tracks its own sessions in state.vscdb.
+            if (agRunning && ideRunning)
+            {
+                return AntigravityAppType.Antigravity;
+            }
         }
 
-        // 3. If ownership cannot be established reliably, return Unknown
+        // 5. If ownership cannot be established reliably, return Unknown
         return AntigravityAppType.Unknown;
     }
 

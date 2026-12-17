@@ -1,0 +1,386 @@
+<UserControl x:Class="Orbit.UI.Panels.NewHudHomeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:components="clr-namespace:Orbit.UI.Components"
+             mc:Ignorable="d"
+             d:DesignHeight="160" d:DesignWidth="452">
+
+    <UserControl.Resources>
+        <!-- Card Thematic Gradients -->
+        <LinearGradientBrush x:Key="NewCard.Dev.Bg" StartPoint="0,0" EndPoint="0.3,1">
+            <GradientStop Color="#271A45" Offset="0.0"/>
+            <GradientStop Color="#150E29" Offset="0.55"/>
+            <GradientStop Color="#1E1338" Offset="1.0"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="NewCard.Apps.Bg" StartPoint="0,0" EndPoint="0.3,1">
+            <GradientStop Color="#162B4D" Offset="0.0"/>
+            <GradientStop Color="#0D1930" Offset="0.55"/>
+            <GradientStop Color="#132544" Offset="1.0"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="NewCard.Ai.Bg" StartPoint="0,0" EndPoint="0.3,1">
+            <GradientStop Color="#12362D" Offset="0.0"/>
+            <GradientStop Color="#0A1F1A" Offset="0.55"/>
+            <GradientStop Color="#0F2E26" Offset="1.0"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="NewCard.Ctrl.Bg" StartPoint="0,0" EndPoint="0.3,1">
+            <GradientStop Color="#3B2B14" Offset="0.0"/>
+            <GradientStop Color="#21170A" Offset="0.55"/>
+            <GradientStop Color="#30220F" Offset="1.0"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="NewCard.Social.Bg" StartPoint="0,0" EndPoint="0.3,1">
+            <GradientStop Color="#3D182B" Offset="0.0"/>
+            <GradientStop Color="#220D18" Offset="0.55"/>
+            <GradientStop Color="#331324" Offset="1.0"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="NewCard.Work.Bg" StartPoint="0,0" EndPoint="0.3,1">
+            <GradientStop Color="#1E2447" Offset="0.0"/>
+            <GradientStop Color="#11152B" Offset="0.55"/>
+            <GradientStop Color="#191F3D" Offset="1.0"/>
+        </LinearGradientBrush>
+
+        <!-- Ruled-Paper Horizontal Lines Brush for Notes -->
+        <DrawingBrush x:Key="NotesRuledBrush" TileMode="Tile" Viewport="0,0,100,8" ViewportUnits="Absolute">
+            <DrawingBrush.Drawing>
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#2EA78BFA" Thickness="1"/>
+                    </GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry>
+                        <LineGeometry StartPoint="0,0" EndPoint="100,0"/>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+            </DrawingBrush.Drawing>
+        </DrawingBrush>
+
+        <!-- Vertical Grid Lines Brush for File Explorer -->
+        <DrawingBrush x:Key="FilesGridBrush" TileMode="Tile" Viewport="0,0,10,100" ViewportUnits="Absolute">
+            <DrawingBrush.Drawing>
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#24FBBF24" Thickness="1"/>
+                    </GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry>
+                        <LineGeometry StartPoint="0,0" EndPoint="0,100"/>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+            </DrawingBrush.Drawing>
+        </DrawingBrush>
+    </UserControl.Resources>
+
+    <!-- MAIN DIAGONAL HUD SHELL (168px high, zero side padding, clipped by MainWindow contour) -->
+    <Border Height="168"
+            BorderThickness="0"
+            ClipToBounds="True"
+            SnapsToDevicePixels="True">
+        <Border.Background>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#131522" Offset="0.0"/>
+                <GradientStop Color="#0B0C14" Offset="0.55"/>
+                <GradientStop Color="#0F111C" Offset="1.0"/>
+            </LinearGradientBrush>
+        </Border.Background>
+
+        <Grid ClipToBounds="True">
+            <!-- 1. HORIZONTALLY SCROLLABLE DIAGONAL CARD CAROUSEL (Zero left/right dead gaps) -->
+            <ScrollViewer x:Name="CardsViewport"
+                          Margin="98,0,0,0"
+                          Padding="0"
+                          HorizontalScrollBarVisibility="Hidden"
+                          VerticalScrollBarVisibility="Disabled"
+                          CanContentScroll="False"
+                          PanningMode="HorizontalOnly"
+                          Focusable="False"
+                          Background="Transparent"
+                          Cursor="Hand"
+                          PreviewMouseWheel="OnCardsViewportPreviewMouseWheel"
+                          PreviewMouseLeftButtonDown="OnCardsViewportMouseDown"
+                          PreviewMouseMove="OnCardsViewportMouseMove"
+                          PreviewMouseLeftButtonUp="OnCardsViewportMouseUp">
+                <StackPanel x:Name="CardsTrack"
+                            Orientation="Horizontal"
+                            Height="168"
+                            Margin="41,0,0,0">
+
+                    <!-- 1. DEV -->
+                    <components:SlantedCard x:Name="CardDev"
+                                            Margin="0,0,5,0"
+                                            CardTitle="DEV"
+                                            CardSubtitle="Dev Mode"
+                                            StatusText="Workspace"
+                                            CardBackground="{StaticResource NewCard.Dev.Bg}">
+                        <Path Data="M16,18 L22,12 L16,6 M8,6 L2,12 L8,18"
+                              Width="11" Height="11" Stretch="Uniform"
+                              Stroke="#C4B5FD" StrokeThickness="2.2"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                    </components:SlantedCard>
+
+                    <!-- 2. APPS -->
+                    <components:SlantedCard x:Name="CardApps"
+                                            Margin="0,0,5,0"
+                                            CardTitle="APPS"
+                                            CardSubtitle="Active Apps"
+                                            StatusText="Windows"
+                                            CardBackground="{StaticResource NewCard.Apps.Bg}">
+                        <Path Data="M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M14,14 H21 V21 H14 Z M3,14 H10 V21 H3 Z"
+                              Width="10" Height="10" Stretch="Uniform"
+                              Stroke="#93C5FD" StrokeThickness="2.1" StrokeLineJoin="Round"/>
+                    </components:SlantedCard>
+
+                    <!-- 3. AI -->
+                    <components:SlantedCard x:Name="CardAi"
+                                            Margin="0,0,5,0"
+                                            CardTitle="AI"
+                                            CardSubtitle="AI Agent"
+                                            StatusText="Ready"
+                                            CardBackground="{StaticResource NewCard.Ai.Bg}">
+                        <Path Data="M12,3 L13.9,8.1 L19,10 L13.9,11.9 L12,17 L10.1,11.9 L5,10 L10.1,8.1 Z"
+                              Width="11" Height="11" Stretch="Uniform"
+                              Stroke="#6EE7B7" StrokeThickness="2.0" StrokeLineJoin="Round"/>
+                    </components:SlantedCard>
+
+                    <!-- 4. CTRL -->
+                    <components:SlantedCard x:Name="CardCtrl"
+                                            Margin="0,0,5,0"
+                                            CardTitle="CTRL"
+                                            CardSubtitle="Controls"
+                                            StatusText="System"
+                                            CardBackground="{StaticResource NewCard.Ctrl.Bg}">
+                        <Path Data="M4,21 V14 M4,10 V3 M12,21 V12 M12,8 V3 M20,21 V16 M20,12 V3 M1,14 H7 M9,8 H15 M17,16 H23"
+                              Width="11" Height="11" Stretch="Uniform"
+                              Stroke="#FCD34D" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    </components:SlantedCard>
+
+                    <!-- 5. SOCIAL -->
+                    <components:SlantedCard x:Name="CardSocial"
+                                            Margin="0,0,5,0"
+                                            CardTitle="SOCIAL"
+                                            CardSubtitle="Social Hub"
+                                            StatusText="Hub"
+                                            CardBackground="{StaticResource NewCard.Social.Bg}">
+                        <Path Data="M17,21 V19 C17,16.8 15.2,15 13,15 H5 C2.8,15 1,16.8 1,19 V21 M9,11 A4,4 0 1,0 9,3 A4,4 0 1,0 9,11 M23,21 V19 C23,17.2 21.8,15.6 20,15.1 M16,3.1 C17.8,3.6 19,5.2 19,7 C19,8.8 17.8,10.4 16,10.9"
+                              Width="11" Height="11" Stretch="Uniform"
+                              Stroke="#FDA4AF" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    </components:SlantedCard>
+
+                    <!-- 6. WORK -->
+                    <components:SlantedCard x:Name="CardWork"
+                                            Margin="0,0,0,0"
+                                            CardTitle="WORK"
+                                            CardSubtitle="Productivity"
+                                            StatusText="Focus"
+                                            CardBackground="{StaticResource NewCard.Work.Bg}">
+                        <Path Data="M2,7 H22 V21 H2 Z M16,21 V5 C16,3.9 15.1,3 14,3 H10 C8.9,3 8,3.9 8,5 V21"
+                              Width="11" Height="11" Stretch="Uniform"
+                              Stroke="#A5B4FC" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                    </components:SlantedCard>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- 2. FIXED LEFT UTILITY ZONE (DIAGONAL CUT 180px -> 98px over 168px height) -->
+            <Grid x:Name="LeftUtilityZone"
+                  Width="180"
+                  Height="168"
+                  HorizontalAlignment="Left"
+                  VerticalAlignment="Top"
+                  Panel.ZIndex="18">
+                <Grid.Clip>
+                    <PathGeometry Figures="M 0,0 L 180,0 L 98,168 L 0,168 Z"/>
+                </Grid.Clip>
+                <Grid.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0.4,1">
+                        <GradientStop Color="#191B2B" Offset="0.0"/>
+                        <GradientStop Color="#10121D" Offset="1.0"/>
+                    </LinearGradientBrush>
+                </Grid.Background>
+
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- Row 1: Notes -->
+                <Border x:Name="UtilNotesRow"
+                        Grid.Row="0"
+                        BorderBrush="#1CFFFFFF"
+                        BorderThickness="0,0,0,1"
+                        Background="Transparent"
+                        Cursor="Hand"
+                        ClipToBounds="True"
+                        MouseEnter="OnUtilityRowMouseEnter"
+                        MouseLeave="OnUtilityRowMouseLeave"
+                        MouseLeftButtonUp="OnNotesRowClicked">
+                    <Grid>
+                        <Rectangle Fill="{StaticResource NotesRuledBrush}" Opacity="0.7"/>
+                        <Rectangle x:Name="NotesShimmerRect" Width="90" HorizontalAlignment="Left" Opacity="0.55">
+                            <Rectangle.Fill>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="#00A78BFA" Offset="0.0"/>
+                                    <GradientStop Color="#44A78BFA" Offset="0.5"/>
+                                    <GradientStop Color="#00A78BFA" Offset="1.0"/>
+                                </LinearGradientBrush>
+                            </Rectangle.Fill>
+                            <Rectangle.RenderTransform>
+                                <TranslateTransform x:Name="NotesShimmerTransform" X="-90"/>
+                            </Rectangle.RenderTransform>
+                        </Rectangle>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                            <Path Data="M14,2 H6 C4.9,2 4,2.9 4,4 V20 C4,21.1 4.9,22 6,22 H18 C19.1,22 20,21.1 20,20 V8 Z M14,2 V8 H20 M8,13 H16 M8,17 H13"
+                                  Width="11" Height="11" Stretch="Uniform"
+                                  Stroke="#C4B5FD" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  VerticalAlignment="Center" Margin="0,0,7,0"/>
+                            <TextBlock Text="Notes" FontSize="11" FontWeight="SemiBold" Foreground="#E2E8F0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Row 2: System health -->
+                <Border x:Name="UtilHealthRow"
+                        Grid.Row="1"
+                        BorderBrush="#1CFFFFFF"
+                        BorderThickness="0,0,0,1"
+                        Background="Transparent"
+                        Cursor="Hand"
+                        ClipToBounds="True"
+                        MouseEnter="OnUtilityRowMouseEnter"
+                        MouseLeave="OnUtilityRowMouseLeave"
+                        MouseLeftButtonUp="OnHealthRowClicked">
+                    <Grid>
+                        <Path x:Name="EcgWaveformPath"
+                              Data="M0,20 L38,20 L46,20 L52,8 L58,32 L64,5 L71,28 L77,20 L118,20 L124,11 L130,27 L136,20 L170,20"
+                              Stroke="#34D399"
+                              StrokeThickness="1.5"
+                              StrokeDashArray="90 90"
+                              StrokeDashOffset="180"
+                              Stretch="Fill"
+                              Opacity="0.65"/>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                            <Path Data="M22,12 H18 L15,21 L9,3 L6,12 H2"
+                                  Width="11" Height="11" Stretch="Uniform"
+                                  Stroke="#34D399" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                  VerticalAlignment="Center" Margin="0,0,7,0"/>
+                            <TextBlock Text="System health" FontSize="11" FontWeight="SemiBold" Foreground="#E2E8F0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Row 3: Mobile -->
+                <Border x:Name="UtilMobileRow"
+                        Grid.Row="2"
+                        BorderBrush="#1CFFFFFF"
+                        BorderThickness="0,0,0,1"
+                        Background="Transparent"
+                        Cursor="Hand"
+                        ClipToBounds="True"
+                        MouseEnter="OnUtilityRowMouseEnter"
+                        MouseLeave="OnUtilityRowMouseLeave"
+                        MouseLeftButtonUp="OnMobileRowClicked">
+                    <Grid>
+                        <Canvas IsHitTestVisible="False">
+                            <Ellipse x:Name="MobileRing1" Width="11" Height="11" Canvas.Left="14" Canvas.Top="14"
+                                     Stroke="#B338BDF8" StrokeThickness="1.2" RenderTransformOrigin="0.5,0.5">
+                                <Ellipse.RenderTransform>
+                                    <ScaleTransform x:Name="MobileRing1Scale" ScaleX="0.4" ScaleY="0.4"/>
+                                </Ellipse.RenderTransform>
+                            </Ellipse>
+                            <Ellipse x:Name="MobileRing2" Width="11" Height="11" Canvas.Left="14" Canvas.Top="14"
+                                     Stroke="#B338BDF8" StrokeThickness="1.2" RenderTransformOrigin="0.5,0.5">
+                                <Ellipse.RenderTransform>
+                                    <ScaleTransform x:Name="MobileRing2Scale" ScaleX="0.4" ScaleY="0.4"/>
+                                </Ellipse.RenderTransform>
+                            </Ellipse>
+                            <Ellipse x:Name="MobileRing3" Width="11" Height="11" Canvas.Left="14" Canvas.Top="14"
+                                     Stroke="#B338BDF8" StrokeThickness="1.2" RenderTransformOrigin="0.5,0.5">
+                                <Ellipse.RenderTransform>
+                                    <ScaleTransform x:Name="MobileRing3Scale" ScaleX="0.4" ScaleY="0.4"/>
+                                </Ellipse.RenderTransform>
+                            </Ellipse>
+                        </Canvas>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                            <Path Data="M6,2 H18 V22 H6 Z M12,18 H12.01"
+                                  Width="10" Height="11" Stretch="Uniform"
+                                  Stroke="#38BDF8" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  VerticalAlignment="Center" Margin="0,0,7,0"/>
+                            <TextBlock Text="Mobile" FontSize="11" FontWeight="SemiBold" Foreground="#E2E8F0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Row 4: File explorer -->
+                <Border x:Name="UtilFilesRow"
+                        Grid.Row="3"
+                        Background="Transparent"
+                        Cursor="Hand"
+                        ClipToBounds="True"
+                        MouseEnter="OnUtilityRowMouseEnter"
+                        MouseLeave="OnUtilityRowMouseLeave"
+                        MouseLeftButtonUp="OnFilesRowClicked">
+                    <Grid>
+                        <Rectangle Fill="{StaticResource FilesGridBrush}" Opacity="0.7"/>
+                        <Rectangle x:Name="FilesSweepRect" Width="75" HorizontalAlignment="Left" Opacity="0.55">
+                            <Rectangle.Fill>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="#00F59E0B" Offset="0.0"/>
+                                    <GradientStop Color="#48F59E0B" Offset="0.5"/>
+                                    <GradientStop Color="#00F59E0B" Offset="1.0"/>
+                                </LinearGradientBrush>
+                            </Rectangle.Fill>
+                            <Rectangle.RenderTransform>
+                                <TranslateTransform x:Name="FilesSweepTransform" X="-75"/>
+                            </Rectangle.RenderTransform>
+                        </Rectangle>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                            <Path Data="M22,19 C22,20.1 21.1,21 20,21 H4 C2.9,21 2,20.1 2,19 V5 C2,3.9 2.9,3 4,3 H9 L11,6 H20 C21.1,6 22,6.9 22,8 Z"
+                                  Width="11" Height="11" Stretch="Uniform"
+                                  Stroke="#FBBF24" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                  VerticalAlignment="Center" Margin="0,0,7,0"/>
+                            <TextBlock Text="File explorer" FontSize="10" FontWeight="SemiBold" Foreground="#E2E8F0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- CRISP DIAGONAL DIVIDER LINE ALONG 26-DEG CUT -->
+            <Canvas Width="180" Height="168" HorizontalAlignment="Left" VerticalAlignment="Top" Panel.ZIndex="25" IsHitTestVisible="False">
+                <Line X1="180" Y1="0" X2="98" Y2="168" Stroke="#3DFFFFFF" StrokeThickness="1.5"/>
+            </Canvas>
+
+            <!-- TOP-RIGHT HIDE BUTTON FLOATING ON TOP OF CARDS LAYER -->
+            <Button x:Name="BtnHideHud"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Margin="0,8,10,0"
+                    Panel.ZIndex="38"
+                    Cursor="Hand"
+                    ToolTip="Hide to System Tray"
+                    Click="OnHideButtonClicked">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="HideBorder"
+                                Background="#E0141724"
+                                BorderBrush="#29FFFFFF"
+                                BorderThickness="1"
+                                CornerRadius="9"
+                                Padding="10,4">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="Hide" FontSize="10" FontWeight="SemiBold" Foreground="#E2E8F0" Margin="0,0,4,0"/>
+                                <Path Data="M18,15 L12,9 L6,15" Width="9" Height="9" Stretch="Uniform"
+                                      Stroke="#E2E8F0" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="HideBorder" Property="Background" Value="#F02D334E"/>
+                                <Setter TargetName="HideBorder" Property="BorderBrush" Value="#57FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Button.Template>
+            </Button>
+        </Grid>
+    </Border>
+</UserControl>
