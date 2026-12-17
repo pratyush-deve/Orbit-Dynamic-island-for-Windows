@@ -37,6 +37,7 @@ public sealed class MobileLanServer : IMobileLanServer
     private readonly Orbit.Services.Mobile.Firebase.IFirebasePresenceService? _firebasePresenceService;
     private readonly Orbit.Services.Mobile.Firebase.IFirebaseRemoteSyncService? _firebaseRemoteSyncService;
     private readonly Orbit.Services.Mobile.RemotePc.IRemotePcSessionManager? _remotePcSessionManager;
+    private readonly Orbit.Services.Mobile.Voice.IMobileVoiceService? _mobileVoiceService;
     private readonly IWindowsDeviceIdentityService? _windowsDeviceIdentity;
 
     private TcpListener? _tcpListener;
@@ -62,6 +63,7 @@ public sealed class MobileLanServer : IMobileLanServer
 
     // Active Server-Sent Events (SSE) subscribers for instantaneous live controls synchronization
     private static readonly ConcurrentDictionary<StreamWriter, byte> _sseSubscribers = new();
+    private static readonly ConcurrentDictionary<StreamWriter, byte> _voiceSseSubscribers = new();
 
     // Active SSE subscribers for live Antigravity AI conversation streaming
     private static readonly ConcurrentDictionary<StreamWriter, byte> _aiSseSubscribers = new();
@@ -128,7 +130,8 @@ public sealed class MobileLanServer : IMobileLanServer
         Orbit.Services.Mobile.Firebase.IFirebasePresenceService? firebasePresenceService = null,
         IWindowsDeviceIdentityService? windowsDeviceIdentity = null,
         Orbit.Services.Mobile.Firebase.IFirebaseRemoteSyncService? firebaseRemoteSyncService = null,
-        Orbit.Services.Mobile.RemotePc.IRemotePcSessionManager? remotePcSessionManager = null)
+        Orbit.Services.Mobile.RemotePc.IRemotePcSessionManager? remotePcSessionManager = null,
+        Orbit.Services.Mobile.Voice.IMobileVoiceService? mobileVoiceService = null)
     {
         _pairingService = pairingService ?? throw new ArgumentNullException(nameof(pairingService));
         _deviceInfoService = deviceInfoService ?? throw new ArgumentNullException(nameof(deviceInfoService));
@@ -144,7 +147,13 @@ public sealed class MobileLanServer : IMobileLanServer
         _firebasePresenceService = firebasePresenceService;
         _firebaseRemoteSyncService = firebaseRemoteSyncService;
         _remotePcSessionManager = remotePcSessionManager;
+        _mobileVoiceService = mobileVoiceService;
         _windowsDeviceIdentity = windowsDeviceIdentity;
+
+        if (_mobileVoiceService != null)
+        {
+            _mobileVoiceService.OutboundSseEvent += BroadcastVoiceSseEventAsync;
+        }
 
         if (_mobileAiService != null)
         {
@@ -768,6 +777,26 @@ public sealed class MobileLanServer : IMobileLanServer
 
             case "/api/mobile/remotepc/stop":
                 if (method == "POST") await HandleRemotePcStopAsync(authHeader, writer);
+                else await WriteResponseAsync(writer, 405, "{\"error\":\"Method Not Allowed\"}");
+                break;
+
+            case "/api/mobile/voice/event":
+                if (method == "POST") await HandleVoiceEventAsync(body, authHeader, remoteIp, writer);
+                else await WriteResponseAsync(writer, 405, "{\"error\":\"Method Not Allowed\"}");
+                break;
+
+            case "/api/mobile/voice/submit":
+                if (method == "POST") await HandleVoiceSubmitAsync(body, authHeader, remoteIp, writer);
+                else await WriteResponseAsync(writer, 405, "{\"error\":\"Method Not Allowed\"}");
+                break;
+
+            case "/api/mobile/voice/cancel":
+                if (method == "POST") await HandleVoiceCancelAsync(body, authHeader, remoteIp, writer);
+                else await WriteResponseAsync(writer, 405, "{\"error\":\"Method Not Allowed\"}");
+                break;
+
+            case "/api/mobile/voice/events":
+                if (method == "GET") await HandleGetVoiceEventsAsync(authHeader, remoteIp, writer, ct);
                 else await WriteResponseAsync(writer, 405, "{\"error\":\"Method Not Allowed\"}");
                 break;
 
@@ -2421,6 +2450,193 @@ public sealed class MobileLanServer : IMobileLanServer
 
         _remotePcSessionManager?.StopSession();
         await WriteResponseAsync(writer, 200, "{\"status\":\"stopped\"}");
+    }
+
+    private static async Task BroadcastVoiceSseEventAsync(string eventName, string dataJson)
+    {
+        foreach (var (sub, _) in _voiceSseSubscribers)
+        {
+            try
+            {
+                await sub.WriteLineAsync($"event: {eventName}");
+                await sub.WriteLineAsync($"data: {dataJson}");
+                await sub.WriteLineAsync();
+                await sub.FlushAsync();
+            }
+            catch
+            {
+                _voiceSseSubscribers.TryRemove(sub, out _);
+            }
+        }
+    }
+
+    private static bool IsLanIpAddress(string remoteIp)
+    {
+        if (string.IsNullOrWhiteSpace(remoteIp)) return false;
+        if (!IPAddress.TryParse(remoteIp, out var ip)) return false;
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (IPAddress.IsLoopback(ip)) return true;
+
+        if (ip.AddressFamily == AddressFamily.InterNetwork)
+        {
+            byte[] b = ip.GetAddressBytes();
+            return b[0] == 10 ||
+                   (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
+                   (b[0] == 192 && b[1] == 168) ||
+                   (b[0] == 169 && b[1] == 254);
+        }
+
+        if (ip.AddressFamily == AddressFamily.InterNetworkV6)
+        {
+            return ip.IsIPv6LinkLocal || ip.IsIPv6UniqueLocal;
+        }
+
+        return false;
+    }
+
+    private bool ValidateVoiceRequest(string? authHeader, string remoteIp, out string deviceId, out string err, out int statusCode)
+    {
+        deviceId = string.Empty;
+        if (!IsLanIpAddress(remoteIp))
+        {
+            err = "Voice endpoint is restricted to local LAN.";
+            statusCode = 403;
+            return false;
+        }
+
+        if (!ValidateRequestAuthAndSession(authHeader, out err, out statusCode))
+        {
+            return false;
+        }
+
+        // Strict token verification for voice: require an actual paired AuthToken (never DeviceId fallback)
+        string incomingToken = !string.IsNullOrWhiteSpace(authHeader) && authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+            ? authHeader[7..].Trim()
+            : (authHeader ?? string.Empty).Trim();
+
+        var active = _connectionManager.ActiveDevice;
+        if (active == null || string.IsNullOrWhiteSpace(active.AuthToken) ||
+            !string.Equals(incomingToken, active.AuthToken, StringComparison.Ordinal))
+        {
+            err = "Unauthorized voice token";
+            statusCode = 401;
+            return false;
+        }
+
+        deviceId = active.DeviceId;
+        return true;
+    }
+
+    private async Task HandleVoiceEventAsync(string body, string? authHeader, string remoteIp, StreamWriter writer)
+    {
+        if (!ValidateVoiceRequest(authHeader, remoteIp, out var deviceId, out var err, out var code))
+        {
+            await WriteResponseAsync(writer, code, $"{{\"error\":\"{err}\"}}");
+            return;
+        }
+
+        if (_mobileVoiceService == null)
+        {
+            await WriteResponseAsync(writer, 503, "{\"error\":\"Mobile voice service unavailable\"}");
+            return;
+        }
+
+        var result = _mobileVoiceService.ProcessEvent(body, deviceId);
+        int status = result.Accepted ? 200 : (result.Status == "rate_limited" ? 429 : 400);
+        await WriteResponseAsync(writer, status, JsonSerializer.Serialize(result));
+    }
+
+    private async Task HandleVoiceSubmitAsync(string body, string? authHeader, string remoteIp, StreamWriter writer)
+    {
+        if (!ValidateVoiceRequest(authHeader, remoteIp, out var deviceId, out var err, out var code))
+        {
+            await WriteResponseAsync(writer, code, $"{{\"error\":\"{err}\"}}");
+            return;
+        }
+
+        if (_mobileVoiceService == null)
+        {
+            await WriteResponseAsync(writer, 503, "{\"error\":\"Mobile voice service unavailable\"}");
+            return;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            string sessionId = root.TryGetProperty("sessionId", out var sProp) ? sProp.GetString() ?? "" : "";
+            string requestId = root.TryGetProperty("requestId", out var rProp) ? rProp.GetString() ?? "" : "";
+            string utterance = root.TryGetProperty("utterance", out var uProp) ? uProp.GetString() ?? "" : "";
+
+            var ack = await _mobileVoiceService.SubmitUtteranceAsync(sessionId, deviceId, requestId, utterance).ConfigureAwait(false);
+            await WriteResponseAsync(writer, ack.Accepted ? 202 : 400, JsonSerializer.Serialize(ack));
+        }
+        catch (JsonException)
+        {
+            await WriteResponseAsync(writer, 400, "{\"error\":\"Malformed JSON\"}");
+        }
+    }
+
+    private async Task HandleVoiceCancelAsync(string body, string? authHeader, string remoteIp, StreamWriter writer)
+    {
+        if (!ValidateVoiceRequest(authHeader, remoteIp, out var deviceId, out var err, out var code))
+        {
+            await WriteResponseAsync(writer, code, $"{{\"error\":\"{err}\"}}");
+            return;
+        }
+
+        if (_mobileVoiceService == null)
+        {
+            await WriteResponseAsync(writer, 503, "{\"error\":\"Mobile voice service unavailable\"}");
+            return;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            string requestId = doc.RootElement.TryGetProperty("requestId", out var rProp) ? rProp.GetString() ?? "" : "";
+            bool cancelled = _mobileVoiceService.CancelAiRequest(requestId, deviceId);
+            await WriteResponseAsync(writer, 200, JsonSerializer.Serialize(new { cancelled, requestId }));
+        }
+        catch (JsonException)
+        {
+            await WriteResponseAsync(writer, 400, "{\"error\":\"Malformed JSON\"}");
+        }
+    }
+
+    private async Task HandleGetVoiceEventsAsync(string? authHeader, string remoteIp, StreamWriter writer, CancellationToken ct)
+    {
+        if (!ValidateVoiceRequest(authHeader, remoteIp, out _, out var err, out var code))
+        {
+            await WriteResponseAsync(writer, code, $"{{\"error\":\"{err}\"}}");
+            return;
+        }
+
+        await writer.WriteLineAsync("HTTP/1.1 200 OK");
+        await writer.WriteLineAsync("Content-Type: text/event-stream");
+        await writer.WriteLineAsync("Cache-Control: no-cache");
+        await writer.WriteLineAsync("Connection: keep-alive");
+        await writer.WriteLineAsync();
+        await writer.FlushAsync();
+
+        _voiceSseSubscribers.TryAdd(writer, 0);
+        try
+        {
+            await SendSseEventAsync(writer, "connected", "{\"status\":\"ok\"}");
+            while (!ct.IsCancellationRequested && _isRunning)
+            {
+                await Task.Delay(15000, ct);
+                await writer.WriteLineAsync(": keepalive");
+                await writer.WriteLineAsync();
+                await writer.FlushAsync();
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch { }
+        finally
+        {
+            _voiceSseSubscribers.TryRemove(writer, out _);
+        }
     }
 
     private async Task HandleGetSystemStatsAsync(string? authHeader, StreamWriter writer)

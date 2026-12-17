@@ -384,7 +384,7 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
         if (!isAntigravity && Regex.IsMatch(transcription.Trim(), @"^(?:please\s+)?(?:delete|remove|trash|erase)\s+(?:it|the\s+(?:folder|directory|file)|[a-zA-Z0-9_\-\.\s]+)$", RegexOptions.IgnoreCase))
         {
             string honestMsg = "I cannot delete files or folders. File and folder deletion is disabled in ORBIT for safety.";
-            OrbitLogger.Info(LogCategory, $"Deletion request '{transcription}' rejected honestly by safety guardrail.");
+            OrbitLogger.Info(LogCategory, $"Deletion request rejected honestly by safety guardrail (length={transcription.Length}).");
             TokenReceived?.Invoke(honestMsg);
             GenerationCompleted?.Invoke(honestMsg);
             lock (_stateLock)

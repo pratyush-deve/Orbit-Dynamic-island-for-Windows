@@ -10,6 +10,8 @@ using System.Threading.Tasks;
 using Orbit.Core;
 using Orbit.Services.Ai.Acp;
 using Orbit.Services.Ai.Acp.Models;
+using Orbit.Services.DesktopAwareness;
+using Orbit.Services.DesktopInteraction;
 
 namespace Orbit.Services.Ai.Providers;
 
@@ -25,6 +27,8 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
     public const string ProviderId = "antigravity-acp";
 
     private readonly AcpProcessManager _processManager;
+    private readonly IDesktopAwarenessToolProvider? _desktopToolProvider;
+    private readonly IDesktopInteractionToolProvider? _interactionToolProvider;
     private readonly ConcurrentDictionary<string, Channel<AiResponseChunk>> _activeStreams = new();
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _sessionCts = new();
     private readonly ConcurrentDictionary<string, string> _conversationToAcpSession = new(StringComparer.OrdinalIgnoreCase);
@@ -64,9 +68,14 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
         RequiresProject: false
     );
 
-    public AntigravityAcpBackendProvider(AcpProcessManager? processManager = null)
+    public AntigravityAcpBackendProvider(
+        AcpProcessManager? processManager = null,
+        IDesktopAwarenessToolProvider? desktopToolProvider = null,
+        IDesktopInteractionToolProvider? interactionToolProvider = null)
     {
         _processManager = processManager ?? new AcpProcessManager();
+        _desktopToolProvider = desktopToolProvider;
+        _interactionToolProvider = interactionToolProvider;
 
         _currentStatus = new AiBackendStatus(
             AiBackendState.Uninitialized,
@@ -440,13 +449,21 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
             OrbitLogger.Info(LogCategory, $"Hydrated new ACP session with {priorMessages.Count} prior turn(s).");
         }
 
+        if (!isReusingLiveSession && (_desktopToolProvider != null || _interactionToolProvider != null))
+        {
+            var sb = new System.Text.StringBuilder();
+            if (_desktopToolProvider != null) sb.AppendLine(_desktopToolProvider.BuildSystemPromptInstruction());
+            if (_interactionToolProvider != null) sb.AppendLine(_interactionToolProvider.BuildSystemPromptInstruction());
+            sb.Append(finalPromptPayload);
+            finalPromptPayload = sb.ToString();
+        }
+
         var channel = Channel.CreateUnbounded<AiResponseChunk>(new UnboundedChannelOptions
         {
             SingleWriter = false,
             SingleReader = true
         });
 
-        _activeStreams[sessionId] = channel;
         var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _sessionCts[sessionId] = linkedCts;
 
@@ -454,20 +471,126 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
         {
             try
             {
-                var payload = new
-                {
-                    sessionId,
-                    prompt = new object[]
-                    {
-                        new { type = "text", text = finalPromptPayload }
-                    }
-                };
+                const int maxToolRounds = 8;
+                bool hasTools = _desktopToolProvider != null || _interactionToolProvider != null;
+                object[] currentPromptBlocks = [new { type = "text", text = finalPromptPayload }];
 
-                var response = await _rpcClient!.SendRequestAsync("session/prompt", payload, linkedCts.Token).ConfigureAwait(false);
-                if (response.Error != null)
+                for (int round = 0; round <= maxToolRounds; round++)
                 {
-                    channel.Writer.TryWrite(new AiResponseChunk(response.Error.Message, AiChunkKind.Error));
+                    var turnChannel = Channel.CreateUnbounded<AiResponseChunk>(new UnboundedChannelOptions
+                    {
+                        SingleWriter = false,
+                        SingleReader = true
+                    });
+                    _activeStreams[sessionId] = turnChannel;
+
+                    var turnText = new System.Text.StringBuilder();
+                    bool decidedPassthrough = !hasTools || round == maxToolRounds;
+                    var bufferedTextChunks = new List<AiResponseChunk>();
+
+                    var promptTask = _rpcClient!.SendRequestAsync(
+                        "session/prompt",
+                        new { sessionId, prompt = currentPromptBlocks },
+                        linkedCts.Token);
+
+                    _ = promptTask.ContinueWith(t =>
+                    {
+                        if (t.IsFaulted)
+                        {
+                            turnChannel.Writer.TryComplete(t.Exception?.GetBaseException());
+                        }
+                        else if (t.IsCanceled)
+                        {
+                            turnChannel.Writer.TryComplete();
+                        }
+                        else
+                        {
+                            var resp = t.Result;
+                            if (resp.Error != null)
+                            {
+                                turnChannel.Writer.TryWrite(new AiResponseChunk(resp.Error.Message, AiChunkKind.Error));
+                            }
+                            turnChannel.Writer.TryComplete();
+                        }
+                    }, TaskScheduler.Default);
+
+                    await foreach (var chunk in turnChannel.Reader.ReadAllAsync(linkedCts.Token).ConfigureAwait(false))
+                    {
+                        if (chunk.Kind == AiChunkKind.Text && !decidedPassthrough)
+                        {
+                            turnText.Append(chunk.Content);
+                            bufferedTextChunks.Add(chunk);
+
+                            string trimmed = turnText.ToString().TrimStart();
+                            if (trimmed.Length > 0 && !trimmed.StartsWith('{'))
+                            {
+                                decidedPassthrough = true;
+                                foreach (var buffered in bufferedTextChunks)
+                                {
+                                    channel.Writer.TryWrite(buffered);
+                                }
+                                bufferedTextChunks.Clear();
+                            }
+                        }
+                        else
+                        {
+                            channel.Writer.TryWrite(chunk);
+                        }
+                    }
+
+                    if (!decidedPassthrough &&
+                        hasTools &&
+                        TryParseOrbitToolCall(turnText.ToString(), out string toolName, out JsonElement? toolArgs))
+                    {
+                        bool isInteraction = _interactionToolProvider?.IsAllowedTool(toolName) == true;
+                        string activityTitle = isInteraction ? "Executing desktop action" : "Inspecting desktop";
+                        string toolCallId = Guid.NewGuid().ToString("N");
+                        string runningDetail = JsonSerializer.Serialize(new
+                        {
+                            toolCallId,
+                            toolName,
+                            title = activityTitle,
+                            status = "running",
+                            args = toolArgs
+                        });
+                        channel.Writer.TryWrite(new AiResponseChunk($"⚡ [{activityTitle}] running", AiChunkKind.ToolCall, Detail: runningDetail));
+
+                        DesktopAwarenessToolResult toolResult;
+                        if (isInteraction && _interactionToolProvider != null)
+                        {
+                            toolResult = await _interactionToolProvider.InvokeAsync(toolName, toolArgs, linkedCts.Token).ConfigureAwait(false);
+                        }
+                        else if (_desktopToolProvider != null)
+                        {
+                            toolResult = await _desktopToolProvider.InvokeAsync(toolName, toolArgs, linkedCts.Token).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            toolResult = new DesktopAwarenessToolResult(toolName, false, ErrorMessage: "Tool provider unavailable.");
+                        }
+
+                        string doneStatus = toolResult.Success ? "completed" : "failed";
+                        string doneDetail = JsonSerializer.Serialize(new
+                        {
+                            toolCallId,
+                            toolName,
+                            title = activityTitle,
+                            status = doneStatus
+                        });
+                        channel.Writer.TryWrite(new AiResponseChunk($"⚡ [{activityTitle}] {doneStatus}", AiChunkKind.ToolCall, Detail: doneDetail));
+
+                        currentPromptBlocks = BuildToolResultPromptBlocks(toolResult);
+                        continue;
+                    }
+
+                    // Not a tool call (or max rounds reached): flush any buffered text and finish.
+                    foreach (var buffered in bufferedTextChunks)
+                    {
+                        channel.Writer.TryWrite(buffered);
+                    }
+                    break;
                 }
+
                 channel.Writer.TryComplete();
             }
             catch (OperationCanceledException)
@@ -494,6 +617,83 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
                 yield return chunk;
             }
         }
+    }
+
+    internal static bool TryParseOrbitToolCall(string rawText, out string toolName, out JsonElement? arguments)
+    {
+        toolName = string.Empty;
+        arguments = null;
+        if (string.IsNullOrWhiteSpace(rawText)) return false;
+
+        string trimmed = rawText.Trim();
+        if (trimmed.StartsWith("```", StringComparison.Ordinal))
+        {
+            int firstNewline = trimmed.IndexOf('\n');
+            int lastFence = trimmed.LastIndexOf("```", StringComparison.Ordinal);
+            if (firstNewline > 0 && lastFence > firstNewline)
+            {
+                trimmed = trimmed.Substring(firstNewline + 1, lastFence - firstNewline - 1).Trim();
+            }
+        }
+
+        if (!trimmed.StartsWith('{') || !trimmed.EndsWith('}')) return false;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(trimmed);
+            if (!doc.RootElement.TryGetProperty("orbit_tool_call", out var callObj) ||
+                callObj.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            if (!callObj.TryGetProperty("name", out var nameProp) || nameProp.ValueKind != JsonValueKind.String)
+            {
+                return false;
+            }
+
+            toolName = nameProp.GetString() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(toolName)) return false;
+
+            if (callObj.TryGetProperty("arguments", out var argsProp) && argsProp.ValueKind == JsonValueKind.Object)
+            {
+                arguments = argsProp.Clone();
+            }
+
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static object[] BuildToolResultPromptBlocks(DesktopAwarenessToolResult result)
+    {
+        string resultJson = JsonSerializer.Serialize(result);
+        var blocks = new List<object>
+        {
+            new
+            {
+                type = "text",
+                text = $"[ORBIT_TOOL_RESULT:{result.ToolName}]\n{resultJson}\nNow answer the user's request based strictly on this observed desktop information."
+            }
+        };
+
+        if (result.Success && result.Screenshot != null && result.Screenshot.ImageBytes.Length > 0)
+        {
+            string mimeType = result.Screenshot.Format.Equals("jpeg", StringComparison.OrdinalIgnoreCase)
+                ? "image/jpeg"
+                : "image/png";
+            blocks.Add(new
+            {
+                type = "image",
+                data = Convert.ToBase64String(result.Screenshot.ImageBytes),
+                mimeType
+            });
+        }
+
+        return blocks.ToArray();
     }
 
     public void CancelActiveGeneration()

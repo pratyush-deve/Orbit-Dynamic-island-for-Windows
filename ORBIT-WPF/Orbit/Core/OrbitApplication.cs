@@ -114,7 +114,11 @@ public sealed class OrbitApplication : IDisposable
         services.AddSingleton<IModelLifecycleManager, ModelLifecycleManager>();
         services.AddSingleton<Orbit.Services.Ai.Acp.AcpProcessManager>();
         services.AddSingleton<Orbit.Services.Ai.Providers.OllamaBackendProvider>();
-        services.AddSingleton<Orbit.Services.Ai.Providers.AntigravityAcpBackendProvider>();
+        services.AddSingleton<Orbit.Services.Ai.Providers.AntigravityAcpBackendProvider>(sp =>
+            new Orbit.Services.Ai.Providers.AntigravityAcpBackendProvider(
+                processManager: sp.GetRequiredService<Orbit.Services.Ai.Acp.AcpProcessManager>(),
+                desktopToolProvider: sp.GetService<Orbit.Services.DesktopAwareness.IDesktopAwarenessToolProvider>(),
+                interactionToolProvider: sp.GetService<Orbit.Services.DesktopInteraction.IDesktopInteractionToolProvider>()));
         services.AddSingleton<IAiBackendRegistry>(sp =>
         {
             var registry = new AiBackendRegistry();
@@ -163,6 +167,24 @@ public sealed class OrbitApplication : IDisposable
         services.AddSingleton<Orbit.Services.Mobile.ITrackpadInputService, Orbit.Services.Mobile.TrackpadInputService>();
         services.AddSingleton<Orbit.Services.Mobile.IMobileAiService, Orbit.Services.Mobile.MobileAiService>();
         services.AddSingleton<Orbit.Services.Mobile.RemotePc.IRemotePcSessionManager, Orbit.Services.Mobile.RemotePc.RemotePcSessionManager>();
+
+        // 8.9 Desktop Awareness & Native Desktop Interaction Engine
+        services.AddSingleton<Orbit.Services.DesktopAwareness.IUiAutomationProvider, Orbit.Services.DesktopAwareness.WindowsUiAutomationProvider>();
+        services.AddSingleton<Orbit.Services.DesktopAwareness.IScreenCaptureProvider, Orbit.Services.DesktopAwareness.GdiScreenCaptureProvider>();
+        services.AddSingleton<Orbit.Services.DesktopAwareness.IDesktopAwarenessService, Orbit.Services.DesktopAwareness.DesktopAwarenessService>();
+        services.AddSingleton<Orbit.Services.DesktopAwareness.IDesktopAwarenessToolProvider, Orbit.Services.DesktopAwareness.DesktopAwarenessToolProvider>();
+        services.AddSingleton<Orbit.Services.DesktopInteraction.IUserTakeoverMonitor, Orbit.Services.DesktopInteraction.UserTakeoverMonitor>();
+        services.AddSingleton<Orbit.Services.DesktopInteraction.IInputSimulator>(sp =>
+            new Orbit.Services.DesktopInteraction.WindowsInputSimulator(sp.GetRequiredService<Orbit.Services.DesktopInteraction.IUserTakeoverMonitor>()));
+        services.AddSingleton<Orbit.Services.DesktopInteraction.IUiAutomationInteractionProvider, Orbit.Services.DesktopInteraction.WindowsUiAutomationInteractionProvider>();
+        services.AddSingleton<Orbit.Services.DesktopInteraction.IDesktopInteractionService, Orbit.Services.DesktopInteraction.DesktopInteractionService>();
+        services.AddSingleton<Orbit.Services.DesktopInteraction.IDesktopPermissionService, Orbit.Services.DesktopInteraction.DesktopPermissionService>();
+        services.AddSingleton<Orbit.Services.DesktopInteraction.IDesktopActionExecutor, Orbit.Services.DesktopInteraction.DesktopActionExecutor>();
+        services.AddSingleton<Orbit.Services.DesktopInteraction.IDesktopInteractionToolProvider, Orbit.Services.DesktopInteraction.DesktopInteractionToolProvider>();
+        services.AddSingleton<Orbit.Services.Mobile.Voice.IMobileVoiceService>(sp =>
+            new Orbit.Services.Mobile.Voice.MobileVoiceService(
+                sp.GetService<IAiAssistantService>(),
+                sp.GetService<Orbit.Services.DesktopInteraction.IDesktopActionExecutor>()));
         services.AddSingleton<Orbit.Services.Mobile.IMobileLanServer, Orbit.Services.Mobile.MobileLanServer>();
         services.AddSingleton<Orbit.UI.Panels.MobileDeviceViewModel>();
 

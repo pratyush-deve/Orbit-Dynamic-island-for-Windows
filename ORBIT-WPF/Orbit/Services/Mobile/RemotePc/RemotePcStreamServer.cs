@@ -115,6 +115,18 @@ public sealed class RemotePcStreamServer : IDisposable
     {
         var channel = _frameChannel;
         if (!HasAuthenticatedClient || channel == null) return;
+
+        if (frame.IsKeyFrame)
+        {
+            // Never let a keyframe be dropped: if the queue is full of stale P-frames, clear them first.
+            if (!channel.Writer.TryWrite(frame))
+            {
+                while (channel.Reader.TryRead(out _)) { }
+                channel.Writer.TryWrite(frame);
+            }
+            return;
+        }
+
         channel.Writer.TryWrite(frame);
     }
 
@@ -193,9 +205,9 @@ public sealed class RemotePcStreamServer : IDisposable
                 _activeClientCts = clientCts;
                 _activeClient = client;
                 _framesSent = 0;
-                _frameChannel = Channel.CreateBounded<EncodedVideoFrame>(new BoundedChannelOptions(2)
+                _frameChannel = Channel.CreateBounded<EncodedVideoFrame>(new BoundedChannelOptions(8)
                 {
-                    FullMode = BoundedChannelFullMode.DropOldest,
+                    FullMode = BoundedChannelFullMode.DropWrite,
                     SingleReader = true,
                     SingleWriter = false
                 });

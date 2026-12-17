@@ -224,7 +224,7 @@ public sealed class VoiceSessionManager : IVoiceSessionManager
                         return;
                     }
 
-                    OrbitLogger.Info(LogCategory, $"Transcription received: '{recognized}'");
+                    OrbitLogger.Info(LogCategory, $"Transcription received (length={recognized?.Length ?? 0}).");
                     TranscriptionReceived?.Invoke(this, recognized);
                     CurrentState = VoiceSessionState.Completed;
                     CurrentState = VoiceSessionState.Idle;

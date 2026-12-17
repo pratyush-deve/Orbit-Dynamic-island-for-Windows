@@ -385,7 +385,9 @@ public partial class MainWindow : Window
         Orbit.Services.Ai.IOllamaServerManager? ollamaServerManager = null,
         Orbit.UI.Panels.MobileDeviceViewModel? mobileDeviceViewModel = null,
         Orbit.Services.Mobile.IWindowsClipboardMonitorService? windowsClipboardMonitor = null,
-        IBatteryMonitorService? batteryMonitorService = null)
+        IBatteryMonitorService? batteryMonitorService = null,
+        Orbit.Services.Mobile.Voice.IMobileVoiceService? mobileVoiceService = null,
+        Orbit.Services.DesktopInteraction.IDesktopActionExecutor? desktopActionExecutor = null)
     {
         InitializeComponent();
 
@@ -459,6 +461,83 @@ public partial class MainWindow : Window
         // Initialize fluid typewriter timer for silky smooth text delivery
         _typewriterTimer.Interval = TimeSpan.FromMilliseconds(16);
         _typewriterTimer.Tick += OnTypewriterTick;
+
+        if (desktopActionExecutor != null)
+        {
+            desktopActionExecutor.StatusChanged += update =>
+            {
+                Dispatcher.InvokeAsync(() =>
+                {
+                    var mapped = update.Status switch
+                    {
+                        Orbit.Services.DesktopInteraction.DesktopExecutionStatus.Completed => Orbit.Models.AgentState.Completed,
+                        Orbit.Services.DesktopInteraction.DesktopExecutionStatus.Error or
+                        Orbit.Services.DesktopInteraction.DesktopExecutionStatus.EmergencyStopped or
+                        Orbit.Services.DesktopInteraction.DesktopExecutionStatus.InterruptedByUser or
+                        Orbit.Services.DesktopInteraction.DesktopExecutionStatus.Rejected => Orbit.Models.AgentState.Attention,
+                        Orbit.Services.DesktopInteraction.DesktopExecutionStatus.Idle or
+                        Orbit.Services.DesktopInteraction.DesktopExecutionStatus.Cancelled => Orbit.Models.AgentState.Idle,
+                        _ => Orbit.Models.AgentState.Working
+                    };
+                    _currentAgentState = mapped;
+                    _currentAgentMessage = update.ActivityText;
+                    PillMascot.SetAiState(mapped, update.ActivityText);
+                    UpdateCompactNotchGlow(mapped);
+                });
+            };
+
+            PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key == System.Windows.Input.Key.Escape &&
+                    (System.Windows.Input.Keyboard.Modifiers & (System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift)) ==
+                    (System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift))
+                {
+                    desktopActionExecutor.TriggerEmergencyStop();
+                    e.Handled = true;
+                }
+            };
+        }
+
+        if (mobileVoiceService != null)
+        {
+            mobileVoiceService.ListeningStateChanged += (isListening, label) =>
+            {
+                Dispatcher.InvokeAsync(() =>
+                {
+                    if (isListening)
+                    {
+                        _currentAgentState = Orbit.Models.AgentState.Working;
+                        _currentAgentMessage = label ?? "Listening via Android";
+                        PillMascot.SetAiState(Orbit.Models.AgentState.Working, _currentAgentMessage);
+                        UpdateCompactNotchGlow(Orbit.Models.AgentState.Working);
+                    }
+                    else
+                    {
+                        _currentAgentState = Orbit.Models.AgentState.Idle;
+                        _currentAgentMessage = string.Empty;
+                        PillMascot.SetAiState(Orbit.Models.AgentState.Idle, string.Empty);
+                        UpdateCompactNotchGlow(Orbit.Models.AgentState.Idle);
+                    }
+                });
+            };
+            mobileVoiceService.AiStateChanged += (stateName, activity) =>
+            {
+                Dispatcher.InvokeAsync(() =>
+                {
+                    var mapped = stateName switch
+                    {
+                        "Working" => Orbit.Models.AgentState.Working,
+                        "Completed" => Orbit.Models.AgentState.Completed,
+                        "Error" => Orbit.Models.AgentState.Attention,
+                        _ => Orbit.Models.AgentState.Idle
+                    };
+                    _currentAgentState = mapped;
+                    _currentAgentMessage = activity;
+                    PillMascot.SetAiState(mapped, activity);
+                    UpdateCompactNotchGlow(mapped);
+                });
+            };
+        }
 
         // Initialize graceful collapse delay timer
         _collapseDelayTimer = new DispatcherTimer
@@ -3339,7 +3418,7 @@ public partial class MainWindow : Window
                     }
                 }
 
-                OrbitLogger.Info(LogCategory, $"Routing voice transcription internally to AI engine: '{text}'");
+                OrbitLogger.Info(LogCategory, $"Routing voice transcription internally to AI engine (length={text.Length}).");
                 _ = Task.Run(async () =>
                 {
                     try

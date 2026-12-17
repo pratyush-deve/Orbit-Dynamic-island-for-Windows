@@ -1,0 +1,282 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using Orbit.Core;
+using Orbit.Services.DesktopAwareness;
+
+namespace Orbit.Services.DesktopInteraction;
+
+public sealed record DesktopExecutionStatusUpdate(
+    string SequenceId,
+    DesktopExecutionStatus Status,
+    string ActivityText);
+
+public interface IDesktopActionExecutor : IDisposable
+{
+    event Action<DesktopExecutionStatusUpdate>? StatusChanged;
+    DesktopExecutionStatus CurrentStatus { get; }
+    string CurrentActivityText { get; }
+    bool IsEmergencyStopped { get; }
+
+    Task<DesktopExecutionResult> ExecuteSequenceAsync(
+        DesktopActionSequence sequence,
+        CancellationToken cancellationToken = default);
+
+    void CancelCurrentExecution();
+    void TriggerEmergencyStop();
+    void ResetEmergencyStop();
+}
+
+/// <summary>
+/// Central bounded execution orchestrator enforcing sequential execution,
+/// validation, Windows user approval, physical takeover monitoring, and emergency stop.
+/// </summary>
+public sealed class DesktopActionExecutor : IDesktopActionExecutor
+{
+    private const string LogCategory = "DESKTOP_EXECUTOR";
+
+    private readonly IDesktopInteractionService _interactionService;
+    private readonly IDesktopPermissionService _permissionService;
+    private readonly IUserTakeoverMonitor _takeoverMonitor;
+    private readonly IDesktopAwarenessService? _awarenessService;
+    private readonly IInputSimulator? _inputSimulator;
+    private readonly DesktopActionValidator _validator;
+    private readonly DesktopInteractionOptions _options;
+    private readonly SemaphoreSlim _execLock = new(1, 1);
+
+    private CancellationTokenSource? _activeCts;
+    private volatile bool _emergencyStopped;
+    private volatile bool _takeoverTriggered;
+    private bool _disposed;
+
+    public event Action<DesktopExecutionStatusUpdate>? StatusChanged;
+    public DesktopExecutionStatus CurrentStatus { get; private set; } = DesktopExecutionStatus.Idle;
+    public string CurrentActivityText { get; private set; } = string.Empty;
+    public bool IsEmergencyStopped => _emergencyStopped;
+
+    public DesktopActionExecutor(
+        IDesktopInteractionService interactionService,
+        IDesktopPermissionService permissionService,
+        IUserTakeoverMonitor takeoverMonitor,
+        IDesktopAwarenessService? awarenessService = null,
+        IInputSimulator? inputSimulator = null,
+        DesktopInteractionOptions? options = null)
+    {
+        _interactionService = interactionService ?? throw new ArgumentNullException(nameof(interactionService));
+        _permissionService = permissionService ?? throw new ArgumentNullException(nameof(permissionService));
+        _takeoverMonitor = takeoverMonitor ?? throw new ArgumentNullException(nameof(takeoverMonitor));
+        _awarenessService = awarenessService;
+        _inputSimulator = inputSimulator;
+        _options = options ?? new DesktopInteractionOptions();
+        _validator = new DesktopActionValidator(_options);
+
+        _takeoverMonitor.TakeoverDetected += OnTakeoverDetected;
+    }
+
+    private void OnTakeoverDetected(UserTakeoverEvent evt)
+    {
+        _takeoverTriggered = true;
+        try { _activeCts?.Cancel(); } catch { }
+        _interactionService.ReleaseAllInputs();
+        OrbitLogger.Info(LogCategory, $"User takeover detected: {evt.Reason}");
+    }
+
+    public void CancelCurrentExecution()
+    {
+        try { _activeCts?.Cancel(); } catch { }
+        _interactionService.ReleaseAllInputs();
+    }
+
+    public void TriggerEmergencyStop()
+    {
+        _emergencyStopped = true;
+        try { _activeCts?.Cancel(); } catch { }
+        _takeoverMonitor.StopMonitoring();
+        _interactionService.ReleaseAllInputs();
+        EmitStatus("emergency", DesktopExecutionStatus.EmergencyStopped, "Emergency stop triggered");
+        OrbitLogger.Warn(LogCategory, "Emergency stop triggered — all desktop automation halted.");
+    }
+
+    public void ResetEmergencyStop()
+    {
+        _emergencyStopped = false;
+        EmitStatus(string.Empty, DesktopExecutionStatus.Idle, string.Empty);
+    }
+
+    public async Task<DesktopExecutionResult> ExecuteSequenceAsync(
+        DesktopActionSequence sequence,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (_emergencyStopped)
+        {
+            return new DesktopExecutionResult(
+                sequence.SequenceId,
+                false,
+                DesktopExecutionStatus.EmergencyStopped,
+                Array.Empty<DesktopActionResult>(),
+                "Execution blocked: Emergency Stop is active. Reset emergency stop first.",
+                "EMERGENCY_STOPPED");
+        }
+
+        var validation = _validator.ValidateSequence(sequence);
+        if (!validation.IsValid)
+        {
+            return new DesktopExecutionResult(
+                sequence.SequenceId,
+                false,
+                DesktopExecutionStatus.Error,
+                Array.Empty<DesktopActionResult>(),
+                validation.ErrorMessage ?? "Invalid action sequence.",
+                "VALIDATION_FAILED");
+        }
+
+        await _execLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_emergencyStopped)
+            {
+                return new DesktopExecutionResult(
+                    sequence.SequenceId,
+                    false,
+                    DesktopExecutionStatus.EmergencyStopped,
+                    Array.Empty<DesktopActionResult>(),
+                    "Execution blocked: Emergency Stop is active.",
+                    "EMERGENCY_STOPPED");
+            }
+
+            _takeoverTriggered = false;
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            linkedCts.CancelAfter(_options.MaxSequenceDurationMs);
+            _activeCts = linkedCts;
+
+            string targetWindowTitle = "Active Desktop Window";
+            if (_awarenessService != null)
+            {
+                try
+                {
+                    var win = await _awarenessService.GetActiveWindowAsync(linkedCts.Token).ConfigureAwait(false);
+                    if (win != null && !string.IsNullOrWhiteSpace(win.Title))
+                    {
+                        targetWindowTitle = $"{win.Title} ({win.ProcessName})";
+                    }
+                }
+                catch { }
+            }
+
+            var risk = _permissionService.ClassifyRisk(sequence, targetWindowTitle);
+            if (_permissionService.RequiresApproval(sequence, risk))
+            {
+                EmitStatus(sequence.SequenceId, DesktopExecutionStatus.WaitingForApproval, "Waiting for approval");
+                var decision = await _permissionService.RequestApprovalAsync(sequence, risk, targetWindowTitle, linkedCts.Token).ConfigureAwait(false);
+
+                if (decision.EmergencyStopRequested)
+                {
+                    TriggerEmergencyStop();
+                    return new DesktopExecutionResult(sequence.SequenceId, false, DesktopExecutionStatus.EmergencyStopped, Array.Empty<DesktopActionResult>(), "Emergency stop triggered during approval.", "EMERGENCY_STOPPED");
+                }
+
+                if (!decision.Approved)
+                {
+                    var rejStatus = decision.Expired ? DesktopExecutionStatus.Cancelled : DesktopExecutionStatus.Rejected;
+                    EmitStatus(sequence.SequenceId, rejStatus, decision.Reason ?? "Action rejected");
+                    return new DesktopExecutionResult(sequence.SequenceId, false, rejStatus, Array.Empty<DesktopActionResult>(), decision.Reason ?? "User rejected the action.", decision.Expired ? "APPROVAL_EXPIRED" : "REJECTED");
+                }
+
+                EmitStatus(sequence.SequenceId, DesktopExecutionStatus.Approved, "Action approved");
+            }
+
+            var results = new List<DesktopActionResult>(sequence.Actions.Count);
+            _takeoverMonitor.StartMonitoring(
+                heldKeysProvider: _inputSimulator != null ? _inputSimulator.GetCurrentlyHeldVirtualKeys : null,
+                heldButtonsProvider: _inputSimulator != null ? _inputSimulator.GetCurrentlyHeldMouseButtons : null);
+
+            try
+            {
+                foreach (var action in sequence.Actions)
+                {
+                    if (_emergencyStopped)
+                    {
+                        return new DesktopExecutionResult(sequence.SequenceId, false, DesktopExecutionStatus.EmergencyStopped, results, "Emergency stop triggered.", "EMERGENCY_STOPPED");
+                    }
+                    if (_takeoverTriggered)
+                    {
+                        EmitStatus(sequence.SequenceId, DesktopExecutionStatus.InterruptedByUser, "User took control");
+                        return new DesktopExecutionResult(sequence.SequenceId, false, DesktopExecutionStatus.InterruptedByUser, results, "Interrupted: User took control.", "USER_TAKEOVER");
+                    }
+
+                    linkedCts.Token.ThrowIfCancellationRequested();
+                    EmitStatus(sequence.SequenceId, DesktopExecutionStatus.Executing, DescribeActivity(action));
+
+                    var actionResult = await _interactionService.ExecuteActionAsync(action, linkedCts.Token).ConfigureAwait(false);
+                    results.Add(actionResult);
+
+                    if (!actionResult.Success)
+                    {
+                        EmitStatus(sequence.SequenceId, DesktopExecutionStatus.Error, actionResult.Message);
+                        return new DesktopExecutionResult(sequence.SequenceId, false, DesktopExecutionStatus.Error, results, $"Action '{action.Type}' failed: {actionResult.Message}", actionResult.ErrorCode);
+                    }
+                }
+
+                EmitStatus(sequence.SequenceId, DesktopExecutionStatus.Verifying, "Verifying action");
+                EmitStatus(sequence.SequenceId, DesktopExecutionStatus.Completed, "Task completed");
+                return new DesktopExecutionResult(sequence.SequenceId, true, DesktopExecutionStatus.Completed, results, $"Completed {results.Count} action(s) successfully.");
+            }
+            catch (OperationCanceledException)
+            {
+                if (_emergencyStopped)
+                {
+                    return new DesktopExecutionResult(sequence.SequenceId, false, DesktopExecutionStatus.EmergencyStopped, results, "Emergency stop triggered.", "EMERGENCY_STOPPED");
+                }
+                if (_takeoverTriggered)
+                {
+                    EmitStatus(sequence.SequenceId, DesktopExecutionStatus.InterruptedByUser, "User took control");
+                    return new DesktopExecutionResult(sequence.SequenceId, false, DesktopExecutionStatus.InterruptedByUser, results, "Interrupted: User took control.", "USER_TAKEOVER");
+                }
+                EmitStatus(sequence.SequenceId, DesktopExecutionStatus.Cancelled, "Execution cancelled");
+                return new DesktopExecutionResult(sequence.SequenceId, false, DesktopExecutionStatus.Cancelled, results, "Execution cancelled.", "CANCELLED");
+            }
+            finally
+            {
+                _takeoverMonitor.StopMonitoring();
+                _interactionService.ReleaseAllInputs();
+                _activeCts = null;
+            }
+        }
+        finally
+        {
+            _execLock.Release();
+        }
+    }
+
+    private void EmitStatus(string sequenceId, DesktopExecutionStatus status, string activity)
+    {
+        CurrentStatus = status;
+        CurrentActivityText = activity;
+        StatusChanged?.Invoke(new DesktopExecutionStatusUpdate(sequenceId, status, activity));
+    }
+
+    private static string DescribeActivity(DesktopAction action) => action.Type switch
+    {
+        DesktopActionType.MoveMouse or DesktopActionType.MoveMouseRelative => "Moving pointer",
+        DesktopActionType.ClickElement or DesktopActionType.ClickCoordinates or DesktopActionType.InvokeElement => "Clicking control",
+        DesktopActionType.TypeText or DesktopActionType.SetElementValue => "Entering text",
+        DesktopActionType.KeyboardShortcut or DesktopActionType.KeyPress => "Executing shortcut",
+        DesktopActionType.Scroll => "Scrolling",
+        DesktopActionType.SelectElement => "Selecting item",
+        DesktopActionType.ExpandElement => "Toggling element",
+        _ => "Executing action"
+    };
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _takeoverMonitor.TakeoverDetected -= OnTakeoverDetected;
+        try { _activeCts?.Cancel(); } catch { }
+        _interactionService.ReleaseAllInputs();
+        _execLock.Dispose();
+    }
+}

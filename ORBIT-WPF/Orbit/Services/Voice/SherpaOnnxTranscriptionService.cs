@@ -385,7 +385,7 @@ public sealed class SherpaOnnxTranscriptionService : ISherpaTranscriptionService
             sw.Stop();
             OrbitLogger.Info(
                 LogCategory,
-                $"[{_loadedModelName}] Streaming utterance finalized in {sw.ElapsedMilliseconds}ms: '{finalTranscript}' (raw: '{finalResult?.Text?.Trim() ?? string.Empty}')");
+                $"[{_loadedModelName}] Streaming utterance finalized in {sw.ElapsedMilliseconds}ms (length={finalTranscript.Length}).");
         }
         catch (OperationCanceledException)
         {
