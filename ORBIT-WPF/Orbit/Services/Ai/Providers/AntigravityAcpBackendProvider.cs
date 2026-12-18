@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Channels;
@@ -29,8 +30,10 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
     private readonly AcpProcessManager _processManager;
     private readonly IDesktopAwarenessToolProvider? _desktopToolProvider;
     private readonly IDesktopInteractionToolProvider? _interactionToolProvider;
+    private readonly IDesktopAwarenessService? _desktopAwarenessService;
     private readonly ConcurrentDictionary<string, Channel<AiResponseChunk>> _activeStreams = new();
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _sessionCts = new();
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _sessionLocks = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, string> _conversationToAcpSession = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _initLock = new();
 
@@ -71,11 +74,13 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
     public AntigravityAcpBackendProvider(
         AcpProcessManager? processManager = null,
         IDesktopAwarenessToolProvider? desktopToolProvider = null,
-        IDesktopInteractionToolProvider? interactionToolProvider = null)
+        IDesktopInteractionToolProvider? interactionToolProvider = null,
+        IDesktopAwarenessService? desktopAwarenessService = null)
     {
         _processManager = processManager ?? new AcpProcessManager();
         _desktopToolProvider = desktopToolProvider;
         _interactionToolProvider = interactionToolProvider;
+        _desktopAwarenessService = desktopAwarenessService;
 
         _currentStatus = new AiBackendStatus(
             AiBackendState.Uninitialized,
@@ -469,11 +474,39 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
 
         _ = Task.Run(async () =>
         {
+            var sessionLock = _sessionLocks.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1));
+            bool lockAcquired = false;
             try
             {
-                const int maxToolRounds = 8;
+                await sessionLock.WaitAsync(linkedCts.Token).ConfigureAwait(false);
+                lockAcquired = true;
+                _sessionCts[sessionId] = linkedCts;
+
+                const int maxToolRounds = 16;
                 bool hasTools = _desktopToolProvider != null || _interactionToolProvider != null;
-                object[] currentPromptBlocks = [new { type = "text", text = finalPromptPayload }];
+                var seenRequestIds = new HashSet<string>(StringComparer.Ordinal);
+                string? lastImageHash = null;
+
+                DesktopObservation? initialObservation = null;
+                if (hasTools && _desktopAwarenessService != null)
+                {
+                    try
+                    {
+                        initialObservation = await _desktopAwarenessService
+                            .CaptureObservationAsync(allowCachedFrame: true, linkedCts.Token)
+                            .ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        OrbitLogger.Warn(LogCategory, $"Initial desktop observation failed: {ex.Message}");
+                    }
+                }
+
+                object[] currentPromptBlocks = BuildInitialPromptBlocks(finalPromptPayload, initialObservation, ref lastImageHash);
 
                 for (int round = 0; round <= maxToolRounds; round++)
                 {
@@ -484,9 +517,11 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
                     });
                     _activeStreams[sessionId] = turnChannel;
 
-                    var turnText = new System.Text.StringBuilder();
-                    bool decidedPassthrough = !hasTools || round == maxToolRounds;
-                    var bufferedTextChunks = new List<AiResponseChunk>();
+                    bool allowToolCapture = hasTools && round < maxToolRounds;
+                    var accumulator = allowToolCapture
+                        ? new OrbitToolCallStreamAccumulator(seenRequestIds)
+                        : null;
+                    bool streamErrored = false;
 
                     var promptTask = _rpcClient!.SendRequestAsync(
                         "session/prompt",
@@ -516,20 +551,18 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
 
                     await foreach (var chunk in turnChannel.Reader.ReadAllAsync(linkedCts.Token).ConfigureAwait(false))
                     {
-                        if (chunk.Kind == AiChunkKind.Text && !decidedPassthrough)
+                        if (chunk.Kind == AiChunkKind.Error)
                         {
-                            turnText.Append(chunk.Content);
-                            bufferedTextChunks.Add(chunk);
+                            streamErrored = true;
+                            channel.Writer.TryWrite(chunk);
+                            continue;
+                        }
 
-                            string trimmed = turnText.ToString().TrimStart();
-                            if (trimmed.Length > 0 && !trimmed.StartsWith('{'))
+                        if (chunk.Kind == AiChunkKind.Text && accumulator != null)
+                        {
+                            foreach (string safeText in accumulator.AppendDelta(chunk.Content))
                             {
-                                decidedPassthrough = true;
-                                foreach (var buffered in bufferedTextChunks)
-                                {
-                                    channel.Writer.TryWrite(buffered);
-                                }
-                                bufferedTextChunks.Clear();
+                                channel.Writer.TryWrite(new AiResponseChunk(safeText, AiChunkKind.Text));
                             }
                         }
                         else
@@ -538,56 +571,119 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
                         }
                     }
 
-                    if (!decidedPassthrough &&
-                        hasTools &&
-                        TryParseOrbitToolCall(turnText.ToString(), out string toolName, out JsonElement? toolArgs))
+                    if (accumulator != null)
                     {
-                        bool isInteraction = _interactionToolProvider?.IsAllowedTool(toolName) == true;
-                        string activityTitle = isInteraction ? "Executing desktop action" : "Inspecting desktop";
-                        string toolCallId = Guid.NewGuid().ToString("N");
-                        string runningDetail = JsonSerializer.Serialize(new
+                        foreach (string tailText in accumulator.Complete(streamErrored))
                         {
-                            toolCallId,
-                            toolName,
-                            title = activityTitle,
-                            status = "running",
-                            args = toolArgs
-                        });
-                        channel.Writer.TryWrite(new AiResponseChunk($"⚡ [{activityTitle}] running", AiChunkKind.ToolCall, Detail: runningDetail));
-
-                        DesktopAwarenessToolResult toolResult;
-                        if (isInteraction && _interactionToolProvider != null)
-                        {
-                            toolResult = await _interactionToolProvider.InvokeAsync(toolName, toolArgs, linkedCts.Token).ConfigureAwait(false);
-                        }
-                        else if (_desktopToolProvider != null)
-                        {
-                            toolResult = await _desktopToolProvider.InvokeAsync(toolName, toolArgs, linkedCts.Token).ConfigureAwait(false);
-                        }
-                        else
-                        {
-                            toolResult = new DesktopAwarenessToolResult(toolName, false, ErrorMessage: "Tool provider unavailable.");
+                            channel.Writer.TryWrite(new AiResponseChunk(tailText, AiChunkKind.Text));
                         }
 
-                        string doneStatus = toolResult.Success ? "completed" : "failed";
-                        string doneDetail = JsonSerializer.Serialize(new
+                        var parseResult = accumulator.ParsedResult;
+                        if (!streamErrored && parseResult != null)
                         {
-                            toolCallId,
-                            toolName,
-                            title = activityTitle,
-                            status = doneStatus
-                        });
-                        channel.Writer.TryWrite(new AiResponseChunk($"⚡ [{activityTitle}] {doneStatus}", AiChunkKind.ToolCall, Detail: doneDetail));
+                            if (parseResult.Status == OrbitToolCallParseStatus.Parsed && parseResult.Envelope != null)
+                            {
+                                var envelope = parseResult.Envelope;
+                                string toolName = envelope.IsBatch ? "desktop_batch" : envelope.PrimaryToolName;
+                                JsonElement? toolArgs = envelope.PrimaryArguments;
 
-                        currentPromptBlocks = BuildToolResultPromptBlocks(toolResult);
-                        continue;
+                                bool isInteraction = envelope.IsBatch
+                                    ? _interactionToolProvider != null && envelope.Steps.Any(s => _interactionToolProvider.IsAllowedTool(s.Action))
+                                    : _interactionToolProvider?.IsAllowedTool(toolName) == true;
+                                string activityTitle = isInteraction ? "Executing desktop action" : "Inspecting desktop";
+                                string toolCallId = envelope.RequestId ?? Guid.NewGuid().ToString("N");
+                                string runningDetail = JsonSerializer.Serialize(new
+                                {
+                                    toolCallId,
+                                    toolName,
+                                    title = activityTitle,
+                                    status = "running",
+                                    stepCount = envelope.Steps.Count,
+                                    args = toolArgs
+                                });
+                                channel.Writer.TryWrite(new AiResponseChunk($"⚡ [{activityTitle}] running", AiChunkKind.ToolCall, Detail: runningDetail));
+
+                                DesktopAwarenessToolResult toolResult;
+                                if (envelope.IsBatch && _interactionToolProvider != null && isInteraction)
+                                {
+                                    var batchSteps = envelope.Steps
+                                        .Select(s => (s.Action, s.Arguments))
+                                        .ToList();
+                                    toolResult = await _interactionToolProvider
+                                        .InvokeBatchAsync(batchSteps, envelope.RequestId, linkedCts.Token)
+                                        .ConfigureAwait(false);
+                                }
+                                else if (isInteraction && _interactionToolProvider != null)
+                                {
+                                    toolResult = await _interactionToolProvider.InvokeAsync(toolName, toolArgs, linkedCts.Token).ConfigureAwait(false);
+                                }
+                                else if (_desktopToolProvider != null)
+                                {
+                                    toolResult = await _desktopToolProvider.InvokeAsync(toolName, toolArgs, linkedCts.Token).ConfigureAwait(false);
+                                }
+                                else
+                                {
+                                    toolResult = new DesktopAwarenessToolResult(toolName, false, ErrorMessage: "Tool provider unavailable.");
+                                }
+
+                                string doneStatus = toolResult.Success ? "completed" : "failed";
+                                string doneDetail = JsonSerializer.Serialize(new
+                                {
+                                    toolCallId,
+                                    toolName,
+                                    title = activityTitle,
+                                    status = doneStatus
+                                });
+                                channel.Writer.TryWrite(new AiResponseChunk($"⚡ [{activityTitle}] {doneStatus}", AiChunkKind.ToolCall, Detail: doneDetail));
+
+                                // If the user is in control (physical takeover) or emergency stop is active,
+                                // halt automation immediately without sending another continuation turn!
+                                if (!toolResult.Success && IsUserControlOrEmergencyHalt(toolResult))
+                                {
+                                    channel.Writer.TryWrite(new AiResponseChunk(
+                                        toolResult.ErrorMessage ?? "Paused: you are in control.",
+                                        AiChunkKind.Error));
+                                    break;
+                                }
+
+                                DesktopObservation? postObservation = null;
+                                bool shouldObserve = envelope.IsBatch || IsMutatingDesktopTool(toolName);
+                                if (_desktopAwarenessService != null && shouldObserve)
+                                {
+                                    try
+                                    {
+                                        postObservation = await _desktopAwarenessService
+                                            .CaptureObservationAsync(allowCachedFrame: false, linkedCts.Token)
+                                            .ConfigureAwait(false);
+                                    }
+                                    catch (OperationCanceledException)
+                                    {
+                                        throw;
+                                    }
+                                    catch (Exception ex)
+                                    {
+                                        OrbitLogger.Warn(LogCategory, $"Post-action desktop observation failed: {ex.Message}");
+                                    }
+                                }
+
+                                currentPromptBlocks = BuildToolResultPromptBlocks(toolResult, postObservation, ref lastImageHash);
+                                continue;
+                            }
+
+                            if (parseResult.Status is OrbitToolCallParseStatus.InvalidSchema
+                                or OrbitToolCallParseStatus.MalformedJson
+                                or OrbitToolCallParseStatus.Oversized)
+                            {
+                                var errResult = new DesktopAwarenessToolResult(
+                                    "orbit_tool_call",
+                                    false,
+                                    ErrorMessage: parseResult.ErrorMessage ?? "Invalid orbit_tool_call payload.");
+                                currentPromptBlocks = BuildToolResultPromptBlocks(errResult, null, ref lastImageHash);
+                                continue;
+                            }
+                        }
                     }
 
-                    // Not a tool call (or max rounds reached): flush any buffered text and finish.
-                    foreach (var buffered in bufferedTextChunks)
-                    {
-                        channel.Writer.TryWrite(buffered);
-                    }
                     break;
                 }
 
@@ -606,6 +702,10 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
             {
                 _activeStreams.TryRemove(sessionId, out _);
                 _sessionCts.TryRemove(sessionId, out _);
+                if (lockAcquired)
+                {
+                    try { sessionLock.Release(); } catch { }
+                }
                 linkedCts.Dispose();
             }
         }, linkedCts.Token);
@@ -621,79 +721,242 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
 
     internal static bool TryParseOrbitToolCall(string rawText, out string toolName, out JsonElement? arguments)
     {
-        toolName = string.Empty;
-        arguments = null;
-        if (string.IsNullOrWhiteSpace(rawText)) return false;
-
-        string trimmed = rawText.Trim();
-        if (trimmed.StartsWith("```", StringComparison.Ordinal))
+        var result = OrbitToolCallParser.Parse(rawText);
+        if (result.Status == OrbitToolCallParseStatus.Parsed && result.Envelope != null)
         {
-            int firstNewline = trimmed.IndexOf('\n');
-            int lastFence = trimmed.LastIndexOf("```", StringComparison.Ordinal);
-            if (firstNewline > 0 && lastFence > firstNewline)
-            {
-                trimmed = trimmed.Substring(firstNewline + 1, lastFence - firstNewline - 1).Trim();
-            }
-        }
-
-        if (!trimmed.StartsWith('{') || !trimmed.EndsWith('}')) return false;
-
-        try
-        {
-            using var doc = JsonDocument.Parse(trimmed);
-            if (!doc.RootElement.TryGetProperty("orbit_tool_call", out var callObj) ||
-                callObj.ValueKind != JsonValueKind.Object)
-            {
-                return false;
-            }
-
-            if (!callObj.TryGetProperty("name", out var nameProp) || nameProp.ValueKind != JsonValueKind.String)
-            {
-                return false;
-            }
-
-            toolName = nameProp.GetString() ?? string.Empty;
-            if (string.IsNullOrWhiteSpace(toolName)) return false;
-
-            if (callObj.TryGetProperty("arguments", out var argsProp) && argsProp.ValueKind == JsonValueKind.Object)
-            {
-                arguments = argsProp.Clone();
-            }
-
+            toolName = result.Envelope.PrimaryToolName;
+            arguments = result.Envelope.PrimaryArguments;
             return true;
         }
-        catch
-        {
-            return false;
-        }
+
+        toolName = string.Empty;
+        arguments = null;
+        return false;
     }
 
-    internal static object[] BuildToolResultPromptBlocks(DesktopAwarenessToolResult result)
+    internal static bool IsUserControlOrEmergencyHalt(DesktopAwarenessToolResult result)
     {
-        string resultJson = JsonSerializer.Serialize(result);
+        if (result.Success) return false;
+        string msg = result.ErrorMessage ?? string.Empty;
+        if (msg.Contains("took control", StringComparison.OrdinalIgnoreCase) ||
+            msg.Contains("in control", StringComparison.OrdinalIgnoreCase) ||
+            msg.Contains("actively using mouse/keyboard", StringComparison.OrdinalIgnoreCase) ||
+            msg.Contains("Emergency Stop", StringComparison.OrdinalIgnoreCase) ||
+            msg.Contains("Emergency stop", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (result.Data != null)
+        {
+            string dataJson = JsonSerializer.Serialize(result.Data);
+            if (dataJson.Contains("USER_TAKEOVER", StringComparison.Ordinal) ||
+                dataJson.Contains("EMERGENCY_STOPPED", StringComparison.Ordinal) ||
+                dataJson.Contains("InterruptedByUser", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static bool IsMutatingDesktopTool(string toolName)
+    {
+        return !toolName.Equals("get_active_window", StringComparison.OrdinalIgnoreCase)
+            && !toolName.Equals("get_focused_element", StringComparison.OrdinalIgnoreCase)
+            && !toolName.Equals("inspect_window", StringComparison.OrdinalIgnoreCase)
+            && !toolName.Equals("capture_desktop", StringComparison.OrdinalIgnoreCase)
+            && !toolName.Equals("get_desktop_snapshot", StringComparison.OrdinalIgnoreCase)
+            && !toolName.Equals("list_installed_apps", StringComparison.OrdinalIgnoreCase)
+            && !toolName.Equals("list_open_windows", StringComparison.OrdinalIgnoreCase)
+            && !toolName.Equals("get_execution_status", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static object[] BuildInitialPromptBlocks(
+        string promptText,
+        DesktopObservation? observation,
+        ref string? lastImageHash)
+    {
+        if (observation == null)
+        {
+            return [new { type = "text", text = promptText }];
+        }
+
+        string obsJson = SerializeObservationMetadata(observation);
         var blocks = new List<object>
         {
             new
             {
                 type = "text",
-                text = $"[ORBIT_TOOL_RESULT:{result.ToolName}]\n{resultJson}\nNow answer the user's request based strictly on this observed desktop information."
+                text = $"{promptText}\n\n[ORBIT_INITIAL_OBSERVATION]\n{obsJson}"
             }
         };
 
-        if (result.Success && result.Screenshot != null && result.Screenshot.ImageBytes.Length > 0)
+        TryAppendUniqueImageBlock(blocks, observation.Screenshot, ref lastImageHash);
+        return blocks.ToArray();
+    }
+
+    internal static object[] BuildToolResultPromptBlocks(DesktopAwarenessToolResult result)
+    {
+        string? ignored = null;
+        return BuildToolResultPromptBlocks(result, null, ref ignored);
+    }
+
+    internal static object[] BuildToolResultPromptBlocks(
+        DesktopAwarenessToolResult result,
+        DesktopObservation? postObservation,
+        ref string? lastImageHash)
+    {
+        string resultJson = JsonSerializer.Serialize(result);
+        string obsSection = postObservation != null
+            ? $"\n\n[ORBIT_POST_ACTION_OBSERVATION]\n{SerializeObservationMetadata(postObservation)}"
+            : string.Empty;
+
+        var blocks = new List<object>
         {
-            string mimeType = result.Screenshot.Format.Equals("jpeg", StringComparison.OrdinalIgnoreCase)
-                ? "image/jpeg"
-                : "image/png";
-            blocks.Add(new
+            new
             {
-                type = "image",
-                data = Convert.ToBase64String(result.Screenshot.ImageBytes),
-                mimeType
-            });
-        }
+                type = "text",
+                text = $"[ORBIT_TOOL_RESULT:{result.ToolName}]\n{resultJson}{obsSection}\n\n" +
+                       "Your previous action has completed. Examine the updated desktop observation and execution result. " +
+                       "Decide whether the user's task is complete. If it is not complete, issue the next appropriate action. " +
+                       "If it is complete, provide a concise and accurate final response. " +
+                       "Never assume an action succeeded without verifying the resulting state."
+            }
+        };
+
+        var screenshotToAttach = postObservation?.Screenshot ?? (result.Success ? result.Screenshot : null);
+        TryAppendUniqueImageBlock(blocks, screenshotToAttach, ref lastImageHash);
 
         return blocks.ToArray();
+    }
+
+    private static string SerializeObservationMetadata(DesktopObservation obs)
+    {
+        return JsonSerializer.Serialize(new
+        {
+            capturedAtUtc = obs.CapturedAtUtc,
+            coordinateSpace = "0..1000 normalized over virtualScreen",
+            virtualScreen = new { left = obs.VirtualLeft, top = obs.VirtualTop, width = obs.VirtualWidth, height = obs.VirtualHeight },
+            captureDimensions = new { width = obs.CaptureWidth, height = obs.CaptureHeight },
+            cursor = new { x = obs.CursorX, y = obs.CursorY },
+            activeWindow = obs.ActiveWindow == null ? null : new
+            {
+                obs.ActiveWindow.WindowHandle,
+                obs.ActiveWindow.Title,
+                obs.ActiveWindow.ProcessName,
+                obs.ActiveWindow.ProcessId,
+                obs.ActiveWindow.IsMinimized
+            },
+            focusedElement = obs.FocusedElement == null ? null : new
+            {
+                obs.FocusedElement.Name,
+                obs.FocusedElement.ControlType,
+                obs.FocusedElement.AutomationId
+            },
+            uiHints = obs.UiAutomationHints
+        });
+    }
+
+    private static void TryAppendUniqueImageBlock(
+        List<object> blocks,
+        DesktopScreenshot? screenshot,
+        ref string? lastImageHash)
+    {
+        if (screenshot == null || screenshot.ImageBytes == null || screenshot.ImageBytes.Length == 0)
+        {
+            return;
+        }
+
+        string hash = Convert.ToHexString(SHA256.HashData(screenshot.ImageBytes));
+        if (string.Equals(hash, lastImageHash, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        lastImageHash = hash;
+        string mimeType = screenshot.Format.Equals("jpeg", StringComparison.OrdinalIgnoreCase)
+            ? "image/jpeg"
+            : "image/png";
+        blocks.Add(new
+        {
+            type = "image",
+            data = Convert.ToBase64String(screenshot.ImageBytes),
+            mimeType
+        });
+    }
+
+    /// <summary>
+    /// Performs a fast single-shot spelling correction via Antigravity ACP for a spoken Windows app name
+    /// (without screenshots or desktop tool overhead). Returns null on timeout or error.
+    /// </summary>
+    public async Task<string?> CorrectAppSpellingAsync(string rawSpokenApp, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(rawSpokenApp)) return null;
+
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(4500));
+
+            await InitializeAsync(timeoutCts.Token).ConfigureAwait(false);
+            if (_rpcClient == null) return null;
+
+            string sessionId = await CreateSessionAsync(null, "Desktop", timeoutCts.Token).ConfigureAwait(false);
+            var turnChannel = Channel.CreateUnbounded<AiResponseChunk>();
+            _activeStreams[sessionId] = turnChannel;
+
+            try
+            {
+                string prompt =
+                    $"Speech-to-text transcribed a Windows application name as: \"{rawSpokenApp.Trim()}\". " +
+                    "Fix any spelling/phonetic typo and reply with ONLY the corrected Windows application name " +
+                    "(1 to 4 words, no quotes, no punctuation, no explanation).";
+
+                var sb = new System.Text.StringBuilder();
+                var reqTask = _rpcClient.SendRequestAsync(
+                    "session/prompt",
+                    new { sessionId, prompt = new object[] { new { type = "text", text = prompt } } },
+                    timeoutCts.Token);
+
+                _ = reqTask.ContinueWith(_ => turnChannel.Writer.TryComplete(), TaskScheduler.Default);
+
+                await foreach (var chunk in turnChannel.Reader.ReadAllAsync(timeoutCts.Token).ConfigureAwait(false))
+                {
+                    if (chunk.Kind == AiChunkKind.Text)
+                    {
+                        sb.Append(chunk.Content);
+                    }
+                }
+
+                string cleaned = sb.ToString()
+                    .Replace("\"", string.Empty)
+                    .Replace("'", string.Empty)
+                    .Replace(".", string.Empty)
+                    .Replace('\r', ' ')
+                    .Replace('\n', ' ')
+                    .Trim();
+
+                if (string.IsNullOrWhiteSpace(cleaned) || cleaned.Length > 48 || cleaned.Contains('{'))
+                {
+                    return null;
+                }
+
+                OrbitLogger.Info(LogCategory, $"Antigravity spell-check: '{rawSpokenApp}' -> '{cleaned}'");
+                return cleaned;
+            }
+            finally
+            {
+                _activeStreams.TryRemove(sessionId, out _);
+                _ = CloseSessionAsync(sessionId, CancellationToken.None);
+            }
+        }
+        catch (Exception ex)
+        {
+            OrbitLogger.Debug(LogCategory, $"Spell-check skipped for '{rawSpokenApp}': {ex.Message}");
+            return null;
+        }
     }
 
     public void CancelActiveGeneration()

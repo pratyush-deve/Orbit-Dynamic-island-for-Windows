@@ -88,6 +88,7 @@ public sealed class OrbitApplication : IDisposable
         services.AddSingleton<ISherpaModelManager, SherpaOnnxModelManager>();
         services.AddSingleton<ISherpaTranscriptionService, SherpaOnnxTranscriptionService>();
         services.AddSingleton<IVoiceSessionManager, VoiceSessionManager>();
+        services.AddSingleton<VoiceConversationCoordinator>();
 
         // 8.6 Voice Assistant Command Parsing & Execution
         services.AddSingleton<AppRegistry>();
@@ -118,7 +119,8 @@ public sealed class OrbitApplication : IDisposable
             new Orbit.Services.Ai.Providers.AntigravityAcpBackendProvider(
                 processManager: sp.GetRequiredService<Orbit.Services.Ai.Acp.AcpProcessManager>(),
                 desktopToolProvider: sp.GetService<Orbit.Services.DesktopAwareness.IDesktopAwarenessToolProvider>(),
-                interactionToolProvider: sp.GetService<Orbit.Services.DesktopInteraction.IDesktopInteractionToolProvider>()));
+                interactionToolProvider: sp.GetService<Orbit.Services.DesktopInteraction.IDesktopInteractionToolProvider>(),
+                desktopAwarenessService: sp.GetService<Orbit.Services.DesktopAwareness.IDesktopAwarenessService>()));
         services.AddSingleton<IAiBackendRegistry>(sp =>
         {
             var registry = new AiBackendRegistry();
@@ -144,7 +146,8 @@ public sealed class OrbitApplication : IDisposable
                 sp.GetService<Orbit.Services.FileSystem.IFileSystemService>(),
                 sp.GetService<IOllamaClient>(),
                 sp.GetService<IModelLifecycleManager>(),
-                repo
+                repo,
+                sp.GetService<Orbit.Services.DesktopInteraction.IDesktopAppService>()
             );
         });
 
@@ -173,13 +176,29 @@ public sealed class OrbitApplication : IDisposable
         services.AddSingleton<Orbit.Services.DesktopAwareness.IScreenCaptureProvider, Orbit.Services.DesktopAwareness.GdiScreenCaptureProvider>();
         services.AddSingleton<Orbit.Services.DesktopAwareness.IDesktopAwarenessService, Orbit.Services.DesktopAwareness.DesktopAwarenessService>();
         services.AddSingleton<Orbit.Services.DesktopAwareness.IDesktopAwarenessToolProvider, Orbit.Services.DesktopAwareness.DesktopAwarenessToolProvider>();
+        services.AddSingleton<Orbit.Services.DesktopInteraction.IAiCursorOverlayService, Orbit.Services.DesktopInteraction.AiCursorOverlayService>();
+        services.AddSingleton<Orbit.Services.DesktopInteraction.IDesktopVisualOverlayService, Orbit.Services.DesktopInteraction.DesktopVisualOverlayService>();
+        services.AddSingleton<Orbit.Services.DesktopInteraction.IDesktopAppService, Orbit.Services.DesktopInteraction.DesktopAppService>();
         services.AddSingleton<Orbit.Services.DesktopInteraction.IUserTakeoverMonitor, Orbit.Services.DesktopInteraction.UserTakeoverMonitor>();
         services.AddSingleton<Orbit.Services.DesktopInteraction.IInputSimulator>(sp =>
             new Orbit.Services.DesktopInteraction.WindowsInputSimulator(sp.GetRequiredService<Orbit.Services.DesktopInteraction.IUserTakeoverMonitor>()));
         services.AddSingleton<Orbit.Services.DesktopInteraction.IUiAutomationInteractionProvider, Orbit.Services.DesktopInteraction.WindowsUiAutomationInteractionProvider>();
-        services.AddSingleton<Orbit.Services.DesktopInteraction.IDesktopInteractionService, Orbit.Services.DesktopInteraction.DesktopInteractionService>();
+        services.AddSingleton<Orbit.Services.DesktopInteraction.IDesktopInteractionService>(sp =>
+            new Orbit.Services.DesktopInteraction.DesktopInteractionService(
+                sp.GetRequiredService<Orbit.Services.DesktopInteraction.IInputSimulator>(),
+                sp.GetRequiredService<Orbit.Services.DesktopInteraction.IUiAutomationInteractionProvider>(),
+                cursorOverlay: sp.GetRequiredService<Orbit.Services.DesktopInteraction.IAiCursorOverlayService>(),
+                appService: sp.GetService<Orbit.Services.DesktopInteraction.IDesktopAppService>(),
+                visualOverlay: sp.GetService<Orbit.Services.DesktopInteraction.IDesktopVisualOverlayService>()));
         services.AddSingleton<Orbit.Services.DesktopInteraction.IDesktopPermissionService, Orbit.Services.DesktopInteraction.DesktopPermissionService>();
-        services.AddSingleton<Orbit.Services.DesktopInteraction.IDesktopActionExecutor, Orbit.Services.DesktopInteraction.DesktopActionExecutor>();
+        services.AddSingleton<Orbit.Services.DesktopInteraction.IDesktopActionExecutor>(sp =>
+            new Orbit.Services.DesktopInteraction.DesktopActionExecutor(
+                sp.GetRequiredService<Orbit.Services.DesktopInteraction.IDesktopInteractionService>(),
+                sp.GetRequiredService<Orbit.Services.DesktopInteraction.IDesktopPermissionService>(),
+                sp.GetRequiredService<Orbit.Services.DesktopInteraction.IUserTakeoverMonitor>(),
+                sp.GetService<Orbit.Services.DesktopAwareness.IDesktopAwarenessService>(),
+                sp.GetRequiredService<Orbit.Services.DesktopInteraction.IInputSimulator>(),
+                cursorOverlay: sp.GetRequiredService<Orbit.Services.DesktopInteraction.IAiCursorOverlayService>()));
         services.AddSingleton<Orbit.Services.DesktopInteraction.IDesktopInteractionToolProvider, Orbit.Services.DesktopInteraction.DesktopInteractionToolProvider>();
         services.AddSingleton<Orbit.Services.Mobile.Voice.IMobileVoiceService>(sp =>
             new Orbit.Services.Mobile.Voice.MobileVoiceService(
@@ -231,6 +250,7 @@ public sealed class OrbitApplication : IDisposable
             _serviceProvider.GetService<Orbit.Services.Ai.Persistence.IAiConversationRepository>()?.Dispose();
             _serviceProvider.GetService<IOllamaServerManager>()?.Dispose();
             _serviceProvider.GetService<IAiBackendRegistry>()?.Dispose();
+            _serviceProvider.GetService<VoiceConversationCoordinator>()?.Dispose();
             _serviceProvider.GetService<IVoiceSessionManager>()?.Dispose();
             _serviceProvider.GetService<ISherpaTranscriptionService>()?.Dispose();
             _serviceProvider.GetService<Orbit.Services.Mobile.IWindowsClipboardMonitorService>()?.Dispose();

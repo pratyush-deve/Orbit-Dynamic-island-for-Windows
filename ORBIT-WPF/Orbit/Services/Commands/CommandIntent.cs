@@ -29,7 +29,12 @@ public enum SystemControlAction
     IncreaseVolume,
     DecreaseVolume,
     Mute,
-    Unmute
+    Unmute,
+    SetBrightness,
+    IncreaseBrightness,
+    DecreaseBrightness,
+    MinimizeAllWindows,
+    SwitchWindow
 }
 
 /// <summary>

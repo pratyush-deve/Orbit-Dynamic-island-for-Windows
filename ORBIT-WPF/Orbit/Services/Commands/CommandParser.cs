@@ -239,6 +239,37 @@ public sealed class CommandParser : ICommandParser
             return new CommandIntent(CommandType.SystemControl, rawText, 0.95f, ControlAction: SystemControlAction.Unmute);
         }
 
+        // 6. Set brightness: "set brightness to 50", "brightness 70%", "brightness to 40"
+        var matchSetBright = Regex.Match(text, @"^(?:please\s+)?(?:set|change|turn|put)?\s*(?:the\s+|my\s+)?(?:screen\s+)?brightness\s*(?:to|at)?\s*(\d+)\s*(?:percent|%)?$", RegexOptions.IgnoreCase);
+        if (matchSetBright.Success && int.TryParse(matchSetBright.Groups[1].Value, out int targetBright))
+        {
+            return new CommandIntent(CommandType.SystemControl, rawText, 0.95f, ControlAction: SystemControlAction.SetBrightness, Value: Math.Clamp(targetBright, 0, 100));
+        }
+
+        // 7. Increase brightness
+        if (Regex.IsMatch(text, @"^(?:please\s+)?(?:increase|turn\s+up|raise|boost)\s*(?:the\s+|my\s+)?(?:screen\s+)?brightness$|^(?:please\s+)?turn\s+(?:the\s+|my\s+)?brightness\s+up$|^brightness\s+up$", RegexOptions.IgnoreCase))
+        {
+            return new CommandIntent(CommandType.SystemControl, rawText, 0.95f, ControlAction: SystemControlAction.IncreaseBrightness, Value: 15);
+        }
+
+        // 8. Decrease brightness
+        if (Regex.IsMatch(text, @"^(?:please\s+)?(?:decrease|turn\s+down|lower|reduce|dim)\s*(?:the\s+|my\s+)?(?:screen\s+)?brightness$|^(?:please\s+)?turn\s+(?:the\s+|my\s+)?brightness\s+down$|^brightness\s+down$", RegexOptions.IgnoreCase))
+        {
+            return new CommandIntent(CommandType.SystemControl, rawText, 0.95f, ControlAction: SystemControlAction.DecreaseBrightness, Value: 15);
+        }
+
+        // 9. Minimize all screens / show desktop
+        if (Regex.IsMatch(text, @"^(?:please\s+)?(?:minimise|minimize)\s+all(?:\s+(?:screens|windows|apps))?$|^show\s+desktop$", RegexOptions.IgnoreCase))
+        {
+            return new CommandIntent(CommandType.SystemControl, rawText, 0.95f, ControlAction: SystemControlAction.MinimizeAllWindows);
+        }
+
+        // 10. Switch screen / window (Alt+Tab)
+        if (Regex.IsMatch(text, @"^(?:please\s+)?(?:switch\s+(?:screen|screens|window|windows|app|apps)|alt\s*\+?\s*tab|next\s+(?:screen|window))$", RegexOptions.IgnoreCase))
+        {
+            return new CommandIntent(CommandType.SystemControl, rawText, 0.95f, ControlAction: SystemControlAction.SwitchWindow);
+        }
+
         return null;
     }
 
@@ -864,6 +895,12 @@ public sealed class CommandParser : ICommandParser
     private CommandIntent? TryParseAppLaunch(string normalized, string rawText)
     {
         string candidate = StripConversationalFillers(rawText);
+        // Strip leading STT filler tokens such as "The open gamera", "uh open chrome", "orbit open camera"
+        candidate = Regex.Replace(
+            candidate,
+            @"^(?:(?:the|a|an|uh|um|hey|hi|orbit|okay|ok|so|just|now|please|can\s+you|could\s+you|would\s+you)\s+)+",
+            string.Empty,
+            RegexOptions.IgnoreCase).Trim();
 
         // Check for compound multi-action: e.g. "Search Myntra and then open Chrome"
         if (Regex.IsMatch(candidate, @"\band\s+(?:then\s+)?(?:open|launch)\b", RegexOptions.IgnoreCase))
@@ -906,13 +943,14 @@ public sealed class CommandParser : ICommandParser
             );
         }
 
-        // "open Android Studio", "launch Google Chrome", "start Notepad", "operate studio", "open my mails"
-        var match = Regex.Match(candidate, @"^(?:please\s+)?(?:open|launch|start|run|operate)\s+(.+)$", RegexOptions.IgnoreCase);
+        // "open Android Studio", "open up camera", "launch Google Chrome", "start Notepad"
+        var match = Regex.Match(candidate, @"^(?:please\s+)?(?:(?:open|start)\s+(?:up\s+)?|launch\s+|run\s+|operate\s+)(.+)$", RegexOptions.IgnoreCase);
         if (match.Success)
         {
             string appName = match.Groups[1].Value.Trim();
             if (appName.StartsWith("the ", StringComparison.OrdinalIgnoreCase)) appName = appName[4..].Trim();
             if (appName.StartsWith("my ", StringComparison.OrdinalIgnoreCase)) appName = appName[3..].Trim();
+            appName = Regex.Replace(appName, @"\s+(?:app|application|program|please|for\s+me)$", string.Empty, RegexOptions.IgnoreCase).Trim();
 
             if (!string.IsNullOrWhiteSpace(appName))
             {
@@ -923,8 +961,10 @@ public sealed class CommandParser : ICommandParser
                     return null;
                 }
 
-                // If this is actually a search conjunction like "Google and search for...", reject from app launch
-                if (appName.IndexOf(" and search", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                // If this is a compound multi-step command (e.g. "open chrome and search xyz",
+                // "open notepad and write hello", "open camera then label my head"), reject from
+                // single-shot local launch so Antigravity executes the full sequence!
+                if (Regex.IsMatch(appName, @"\s+(?:and|then)\s+", RegexOptions.IgnoreCase) ||
                     appName.IndexOf(" search for ", StringComparison.OrdinalIgnoreCase) >= 0 ||
                     appName.IndexOf(" search ", StringComparison.OrdinalIgnoreCase) >= 0)
                 {

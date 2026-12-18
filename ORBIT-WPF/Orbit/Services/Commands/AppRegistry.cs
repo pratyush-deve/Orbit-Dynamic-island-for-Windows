@@ -23,6 +23,12 @@ public record AppTarget(
 public sealed class AppRegistry
 {
     private const string LogCategory = "APP_REGISTRY";
+    private readonly Orbit.Services.DesktopInteraction.IDesktopAppService? _desktopAppService;
+
+    public AppRegistry(Orbit.Services.DesktopInteraction.IDesktopAppService? desktopAppService = null)
+    {
+        _desktopAppService = desktopAppService;
+    }
 
     private static readonly Dictionary<string, (string CanonicalName, string DefaultTarget, string? Arguments)> KnownBuiltIns =
         new(StringComparer.OrdinalIgnoreCase)
@@ -31,6 +37,15 @@ public sealed class AppRegistry
             ["text editor"] = ("Notepad", "notepad.exe", null),
             ["calculator"] = ("Calculator", "calc.exe", null),
             ["calc"] = ("Calculator", "calc.exe", null),
+            ["paint"] = ("Paint", "mspaint.exe", null),
+            ["snipping tool"] = ("Snipping Tool", "SnippingTool.exe", null),
+            ["camera"] = ("Camera", "microsoft.windows.camera:", null),
+            ["webcam"] = ("Camera", "microsoft.windows.camera:", null),
+            ["photos"] = ("Photos", "ms-photos:", null),
+            ["clock"] = ("Clock", "ms-clock:", null),
+            ["store"] = ("Microsoft Store", "ms-windows-store:", null),
+            ["microsoft store"] = ("Microsoft Store", "ms-windows-store:", null),
+            ["calendar"] = ("Calendar", "outlookcal:", null),
             ["terminal"] = ("Windows Terminal", "wt.exe", null),
             ["windows terminal"] = ("Windows Terminal", "wt.exe", null),
             ["command prompt"] = ("Command Prompt", "cmd.exe", null),
@@ -173,7 +188,90 @@ public sealed class AppRegistry
             return true;
         }
 
+        // Dynamic Windows Registry App Paths lookup
+        if (ResolveFromAppPaths(clean) != null) return true;
+
+        // Dynamic Start Menu + Registry catalog lookup via DesktopAppService (exact match only;
+        // typos use Antigravity 1-shot spell check + highest-similarity actual app matching)
+        if (TryResolveFromDesktopCatalog(clean) != null) return true;
+
         return false;
+    }
+
+    private AppTarget? TryAutoCorrectAppTarget(string cleanQuery)
+    {
+        if (string.IsNullOrWhiteSpace(cleanQuery) || cleanQuery.Length < 4 || cleanQuery.Contains(' '))
+        {
+            return null;
+        }
+
+        int maxDist = cleanQuery.Length >= 6 ? 2 : 1;
+        string? bestKey = null;
+        AppTarget? bestTarget = null;
+        int bestDist = int.MaxValue;
+
+        foreach (var kvp in KnownBuiltIns)
+        {
+            if (kvp.Key.Contains(' ')) continue;
+            int d = LevenshteinDistance(cleanQuery, kvp.Key);
+            if (d <= maxDist && d < bestDist)
+            {
+                bestDist = d;
+                bestKey = kvp.Key;
+                bestTarget = new AppTarget(kvp.Value.CanonicalName, kvp.Value.DefaultTarget, kvp.Value.Arguments);
+            }
+        }
+
+        if (_desktopAppService != null)
+        {
+            try
+            {
+                foreach (var app in _desktopAppService.ListInstalledApps(null, 200))
+                {
+                    string candidateName = app.Name.Trim().ToLowerInvariant();
+                    if (string.IsNullOrEmpty(candidateName) || candidateName.Contains(' ')) continue;
+                    int d = LevenshteinDistance(cleanQuery, candidateName);
+                    if (d <= maxDist && d < bestDist)
+                    {
+                        bestDist = d;
+                        bestKey = candidateName;
+                        bestTarget = new AppTarget(app.Name, app.ExecutablePath);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        if (bestTarget != null)
+        {
+            OrbitLogger.Info(LogCategory, $"Auto-corrected app '{cleanQuery}' -> '{bestKey}' (editDistance={bestDist}).");
+        }
+
+        return bestTarget;
+    }
+
+    private AppTarget? TryResolveFromDesktopCatalog(string cleanQuery)
+    {
+        if (_desktopAppService == null || string.IsNullOrWhiteSpace(cleanQuery)) return null;
+        try
+        {
+            var matches = _desktopAppService.ListInstalledApps(cleanQuery, 15);
+            var exact = matches.FirstOrDefault(a =>
+                string.Equals(a.AppId, cleanQuery, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a.Name, cleanQuery, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(Path.GetFileNameWithoutExtension(a.ExecutablePath), cleanQuery, StringComparison.OrdinalIgnoreCase));
+
+            if (exact != null && !string.IsNullOrWhiteSpace(exact.ExecutablePath))
+            {
+                return new AppTarget(exact.Name, exact.ExecutablePath);
+            }
+        }
+        catch (Exception ex)
+        {
+            OrbitLogger.Debug(LogCategory, $"Desktop catalog lookup skipped: {ex.Message}");
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -222,6 +320,20 @@ public sealed class AppRegistry
         if (registryTarget != null)
         {
             return registryTarget;
+        }
+
+        // 4b. Try resolving via full Start Menu / DesktopAppService catalog
+        var catalogTarget = TryResolveFromDesktopCatalog(clean);
+        if (catalogTarget != null)
+        {
+            return catalogTarget;
+        }
+
+        // 4c. Fuzzy edit-distance auto-correction (e.g. "gamera" -> "camera", "notpad" -> "notepad")
+        var autoCorrected = TryAutoCorrectAppTarget(clean);
+        if (autoCorrected != null)
+        {
+            return autoCorrected;
         }
 
         // 5. Intelligent fallback mappings for key desktop developer & productivity tools

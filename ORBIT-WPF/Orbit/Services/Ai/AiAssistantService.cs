@@ -51,6 +51,8 @@ public interface IAiAssistantService : IDisposable
     Task<string> ProcessVoiceTranscriptionAsync(string transcription, CancellationToken cancellationToken = default);
     Task<string> ProcessVoiceTranscriptionAsync(string transcription, string? preferredBackendId, CancellationToken cancellationToken = default);
     Task<string> ProcessVoiceTranscriptionAsync(string transcription, string? preferredBackendId, string? conversationId, CancellationToken cancellationToken = default);
+    Task<string> ProcessVoiceTranscriptionAsync(string transcription, string? preferredBackendId, string? conversationId, string origin, CancellationToken cancellationToken = default)
+        => ProcessVoiceTranscriptionAsync(transcription, preferredBackendId, conversationId, cancellationToken);
     void CancelActiveGeneration();
     void ResetConversation();
 }
@@ -70,6 +72,7 @@ public sealed class AiAssistantService : IAiAssistantService
     private readonly IOllamaServerManager? _legacyOllamaServerManager;
     private readonly IFileSystemService _fileSystemService;
     private readonly Orbit.Services.Ai.Persistence.IAiConversationRepository? _conversationRepository;
+    private readonly Orbit.Services.DesktopInteraction.IDesktopAppService? _desktopAppService;
     private readonly object _stateLock = new();
     private readonly List<AiChatMessage> _conversationHistory = new();
 
@@ -142,7 +145,8 @@ public sealed class AiAssistantService : IAiAssistantService
         IFileSystemService? fileSystemService = null,
         IOllamaClient? ollamaClient = null,
         IModelLifecycleManager? lifecycleManager = null,
-        Orbit.Services.Ai.Persistence.IAiConversationRepository? conversationRepository = null)
+        Orbit.Services.Ai.Persistence.IAiConversationRepository? conversationRepository = null,
+        Orbit.Services.DesktopInteraction.IDesktopAppService? desktopAppService = null)
     {
         _backendRegistry = backendRegistry ?? throw new ArgumentNullException(nameof(backendRegistry));
         _appRegistry = appRegistry ?? throw new ArgumentNullException(nameof(appRegistry));
@@ -154,6 +158,7 @@ public sealed class AiAssistantService : IAiAssistantService
         _legacyOllamaClient = ollamaClient;
         _legacyLifecycleManager = lifecycleManager;
         _conversationRepository = conversationRepository;
+        _desktopAppService = desktopAppService;
 
         // Automatically recover any interrupted messages left in streaming state on startup
         if (_conversationRepository != null)
@@ -297,12 +302,20 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
         return ProcessVoiceTranscriptionAsync(transcription, preferredBackendId, conversationId: null, cancellationToken);
     }
 
-    public async Task<string> ProcessVoiceTranscriptionAsync(string transcription, string? preferredBackendId, string? conversationId, CancellationToken cancellationToken = default)
+    public Task<string> ProcessVoiceTranscriptionAsync(string transcription, string? preferredBackendId, string? conversationId, CancellationToken cancellationToken = default)
+    {
+        return ProcessVoiceTranscriptionAsync(transcription, preferredBackendId, conversationId, origin: "Desktop", cancellationToken);
+    }
+
+    public async Task<string> ProcessVoiceTranscriptionAsync(string transcription, string? preferredBackendId, string? conversationId, string origin, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(transcription))
         {
             return string.Empty;
         }
+
+        Orbit.Services.DesktopInteraction.UserTakeoverMonitor.RecordAllowedTriggerActivity();
+        string normalizedOrigin = string.IsNullOrWhiteSpace(origin) ? "Desktop" : origin.Trim();
 
         string activeConvId = conversationId ?? CurrentConversationId ?? Guid.NewGuid().ToString("N");
         CurrentConversationId = activeConvId;
@@ -397,18 +410,104 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
             return honestMsg;
         }
 
-        // Stage 1: Deterministic Command Classification (Local Qwen / ORBIT command engine only)
-        if (!isAntigravity && _commandParser != null)
+        // Stage 1: Deterministic Command Classification
+        // When Antigravity is active, ONLY local SystemControl commands (volume/mute/unmute/brightness/minimize all/switch window)
+        // run locally; everything else (apps, files, cursor, scrolling, UI) goes to Antigravity.
+        if (_commandParser != null && _commandExecutor != null)
         {
             try
             {
                 var intent = _commandParser.Parse(transcription);
 
-                // Case 0: Code Generation & File Creation
-                if (intent.Type == CommandType.GenerateCode && intent.CodeGenData != null)
+                if (isAntigravity)
                 {
-                    return await StartCodeGenerationWorkflowAsync(intent, linkedCts.Token).ConfigureAwait(false);
+                    // 1. Deterministic local SystemControl (volume/mute/unmute/brightness/minimize all/switch screen)
+                    if (intent.Type == CommandType.SystemControl && intent.Confidence >= 0.60f)
+                    {
+                        OrbitLogger.Info(LogCategory, $"Executing local SystemControl fast-path under Antigravity: {intent.ControlAction}");
+                        var execResult = await _commandExecutor.ExecuteAsync(intent, linkedCts.Token).ConfigureAwait(false);
+                        string feedbackText = execResult.Message;
+                        if (execResult.Success)
+                        {
+                            TokenReceived?.Invoke(feedbackText);
+                            GenerationCompleted?.Invoke(feedbackText);
+                        }
+                        else
+                        {
+                            GenerationFailed?.Invoke(feedbackText);
+                        }
+                        lock (_stateLock) { IsGenerating = false; }
+                        _legacyLifecycleManager?.NotifyGenerationCompleted();
+                        return feedbackText;
+                    }
+
+                    // 2. Single-app opening pipeline:
+                    //    - Exact actual-app match -> instant launch (<30ms)
+                    //    - Typo / non-exact app name -> ask Antigravity ONCE for spelling check, pick highest-similarity
+                    //      actual app (never a website!), or open Windows Search and launch 1st actual App match!
+                    bool isSingleAppOpen = intent.Type == CommandType.LaunchApp ||
+                                           (intent.Type == CommandType.Clarification && intent.PendingAction?.Type == CommandType.LaunchApp);
+                    if (isSingleAppOpen)
+                    {
+                        string rawAppQuery = ExtractSpokenAppQuery(transcription) ?? intent.Target ?? string.Empty;
+
+                        if (intent.Type == CommandType.LaunchApp && intent.Confidence >= 0.90f)
+                        {
+                            var resolved = _appRegistry.ResolveApp(rawAppQuery);
+                            bool isWebsite = resolved != null &&
+                                             (resolved.ExecutableOrUri.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                                              resolved.ExecutableOrUri.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
+
+                            if (!isWebsite)
+                            {
+                                var execResult = await _commandExecutor.ExecuteAsync(intent, linkedCts.Token).ConfigureAwait(false);
+                                if (execResult.Success)
+                                {
+                                    TokenReceived?.Invoke(execResult.Message);
+                                    GenerationCompleted?.Invoke(execResult.Message);
+                                    lock (_stateLock) { IsGenerating = false; }
+                                    _legacyLifecycleManager?.NotifyGenerationCompleted();
+                                    return execResult.Message;
+                                }
+                            }
+                        }
+
+                        if (_desktopAppService != null && !string.IsNullOrWhiteSpace(rawAppQuery))
+                        {
+                            string? correctedApp = null;
+                            if (_backendRegistry.GetProvider(resolvedBackendId) is Providers.AntigravityAcpBackendProvider spellProvider)
+                            {
+                                WorkingStateChanged?.Invoke("Checking app name...");
+                                correctedApp = await spellProvider.CorrectAppSpellingAsync(rawAppQuery, linkedCts.Token).ConfigureAwait(false);
+                            }
+
+                            var launchRes = await _desktopAppService
+                                .LaunchBestActualAppAsync(correctedApp ?? rawAppQuery, rawAppQuery, linkedCts.Token)
+                                .ConfigureAwait(false);
+
+                            if (launchRes.Success)
+                            {
+                                TokenReceived?.Invoke(launchRes.Message);
+                                GenerationCompleted?.Invoke(launchRes.Message);
+                            }
+                            else
+                            {
+                                GenerationFailed?.Invoke(launchRes.Message);
+                            }
+
+                            lock (_stateLock) { IsGenerating = false; }
+                            _legacyLifecycleManager?.NotifyGenerationCompleted();
+                            return launchRes.Message;
+                        }
+                    }
                 }
+                else
+                {
+                    // Case 0: Code Generation & File Creation
+                    if (intent.Type == CommandType.GenerateCode && intent.CodeGenData != null)
+                    {
+                        return await StartCodeGenerationWorkflowAsync(intent, linkedCts.Token).ConfigureAwait(false);
+                    }
 
                 // Case A: Clarification needed (Ambiguous app name, phonetic uncertainty, compound command)
                 if (intent.Type == CommandType.Clarification)
@@ -469,6 +568,7 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
                     lock (_stateLock) { IsGenerating = false; }
                     _legacyLifecycleManager?.NotifyGenerationCompleted();
                     return feedbackText;
+                }
                 }
             }
             catch (Exception ex)
@@ -610,7 +710,11 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
             var checkpointStopwatch = System.Diagnostics.Stopwatch.StartNew();
             int tokensSinceCheckpoint = 0;
 
-            await foreach (var chunkItem in provider.StreamChatAsync(messages, linkedCts.Token).ConfigureAwait(false))
+            var chunkStream = provider is Providers.AntigravityAcpBackendProvider acpProvider
+                ? acpProvider.StreamChatAsync(messages, normalizedOrigin, linkedCts.Token)
+                : provider.StreamChatAsync(messages, linkedCts.Token);
+
+            await foreach (var chunkItem in chunkStream.ConfigureAwait(false))
             {
                 if (linkedCts.IsCancellationRequested) break;
 
@@ -1690,6 +1794,25 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
         }
 
         return new FileSystemAction(opType, location, path, content, overwrite);
+    }
+
+    internal static string? ExtractSpokenAppQuery(string rawTranscription)
+    {
+        if (string.IsNullOrWhiteSpace(rawTranscription)) return null;
+        string cleaned = Regex.Replace(
+            rawTranscription.Trim(),
+            @"^(?:(?:the|a|an|uh|um|hey|hi|orbit|okay|ok|so|just|now|please|can\s+you|could\s+you|would\s+you)\s+)+",
+            string.Empty,
+            RegexOptions.IgnoreCase).Trim();
+
+        var m = Regex.Match(cleaned, @"^(?:(?:open|start)\s+(?:up\s+)?|launch\s+|run\s+|operate\s+)(.+)$", RegexOptions.IgnoreCase);
+        if (!m.Success) return null;
+
+        string target = m.Groups[1].Value.Trim().TrimEnd('.', '!', '?');
+        if (target.StartsWith("the ", StringComparison.OrdinalIgnoreCase)) target = target[4..].Trim();
+        if (target.StartsWith("my ", StringComparison.OrdinalIgnoreCase)) target = target[3..].Trim();
+        target = Regex.Replace(target, @"\s+(?:app|application|program|please|for\s+me)$", string.Empty, RegexOptions.IgnoreCase).Trim();
+        return string.IsNullOrWhiteSpace(target) ? null : target;
     }
 
     public void Dispose()

@@ -41,6 +41,33 @@ public sealed record DesktopScreenshot(
     byte[] ImageBytes,
     DateTime CapturedAtUtc);
 
+public sealed record UiAutomationHint(
+    string Role,
+    string Name,
+    int CenterX,
+    int CenterY,
+    int X,
+    int Y,
+    int W,
+    int H,
+    bool IsEnabled);
+
+public sealed record DesktopObservation(
+    DateTime CapturedAtUtc,
+    int CaptureWidth,
+    int CaptureHeight,
+    int VirtualLeft,
+    int VirtualTop,
+    int VirtualWidth,
+    int VirtualHeight,
+    DesktopScreenshot? Screenshot,
+    ActiveWindowInfo? ActiveWindow,
+    UIElementInfo? FocusedElement,
+    IReadOnlyList<UiAutomationHint> UiAutomationHints,
+    int CursorX,
+    int CursorY,
+    bool IsCachedFrame = false);
+
 public sealed record DesktopAwarenessOptions(
     int MaxDepth = 12,
     int MaxElements = 128,
@@ -74,6 +101,15 @@ public interface IUiAutomationProvider
 public interface IScreenCaptureProvider
 {
     DesktopScreenshot? CapturePrimaryScreen(CancellationToken cancellationToken);
+
+    DesktopScreenshot? CaptureScaledVirtualScreenJpeg(
+        int maxDimension = 1440,
+        int quality = 78,
+        CancellationToken cancellationToken = default)
+        => CapturePrimaryScreen(cancellationToken);
+
+    (int Left, int Top, int Width, int Height) GetVirtualScreenBounds()
+        => (0, 0, 1920, 1080);
 }
 
 public interface IDesktopAwarenessService
@@ -87,4 +123,25 @@ public interface IDesktopAwarenessService
     Task<DesktopSnapshot> CaptureSnapshotAsync(
         DesktopAwarenessOptions? options = null,
         CancellationToken cancellationToken = default);
+
+    async Task<DesktopObservation> CaptureObservationAsync(
+        bool allowCachedFrame = true,
+        CancellationToken cancellationToken = default)
+    {
+        var snap = await CaptureSnapshotAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+        return new DesktopObservation(
+            CapturedAtUtc: snap.CapturedAtUtc,
+            CaptureWidth: snap.Screenshot?.Width ?? 0,
+            CaptureHeight: snap.Screenshot?.Height ?? 0,
+            VirtualLeft: 0,
+            VirtualTop: 0,
+            VirtualWidth: snap.Screenshot?.Width ?? 1920,
+            VirtualHeight: snap.Screenshot?.Height ?? 1080,
+            Screenshot: snap.Screenshot,
+            ActiveWindow: snap.ActiveWindow,
+            FocusedElement: snap.FocusedElement,
+            UiAutomationHints: Array.Empty<UiAutomationHint>(),
+            CursorX: 0,
+            CursorY: 0);
+    }
 }

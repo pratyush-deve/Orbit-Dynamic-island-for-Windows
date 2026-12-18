@@ -18,6 +18,11 @@ public interface IUserTakeoverMonitor : IDisposable
     void StopMonitoring();
     void RecordInjectedCursorTarget(int x, int y);
     void RecordInjectedInputActivity();
+    bool IsUserCurrentlyInControl(out string? reason)
+    {
+        reason = null;
+        return false;
+    }
 }
 
 /// <summary>
@@ -27,8 +32,30 @@ public interface IUserTakeoverMonitor : IDisposable
 public sealed class UserTakeoverMonitor : IUserTakeoverMonitor
 {
     private const int PollIntervalMs = 40;
-    private const int CursorDriftTolerancePx = 12;
-    private const int InjectedInputGraceMs = 120;
+    private const int CursorDriftTolerancePx = 16;
+    private const int InjectedInputGraceMs = 250;
+    private const int ActiveUserControlWindowMs = 1200;
+
+    private static long _lastAllowedTriggerTicks;
+
+    /// <summary>
+    /// Records an intentional ORBIT activation key press (e.g. Copilot hotkey) so it is not
+    /// mistaken for conflicting user takeover input during the immediate startup window.
+    /// </summary>
+    public static void RecordAllowedTriggerActivity()
+    {
+        Interlocked.Exchange(ref _lastAllowedTriggerTicks, Environment.TickCount64);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LASTINPUTINFO
+    {
+        public uint cbSize;
+        public uint dwTime;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
 
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
@@ -188,9 +215,11 @@ public sealed class UserTakeoverMonitor : IUserTakeoverMonitor
         if (!heldButtons.Contains(DesktopMouseButton.Middle) && (GetAsyncKeyState(0x04) & 0x8000) != 0)
             return "Mouse Middle";
 
-        // Keyboard keys 0x08..0xDF (excluding gamepad 0xC3..0xDA)
+        // Keyboard keys 0x08..0xDF (excluding F13..F24 OEM macro/Copilot keys 0x7C..0x87 and gamepad 0xC3..0xDA;
+        // laptop OEM firmware often latches VK_F23 / 0x86 in GetAsyncKeyState after Copilot key taps!)
         for (int vk = 0x08; vk < 0xE0; vk++)
         {
+            if (vk >= 0x7C && vk <= 0x87) continue;
             if (vk >= 0xC3 && vk <= 0xDA) continue;
             if (heldKeySet.Contains((ushort)vk)) continue;
             if ((GetAsyncKeyState(vk) & 0x8000) != 0)
@@ -200,6 +229,48 @@ public sealed class UserTakeoverMonitor : IUserTakeoverMonitor
         }
 
         return null;
+    }
+
+    public bool IsUserCurrentlyInControl(out string? reason)
+    {
+        reason = null;
+        long nowTicks = Environment.TickCount64;
+        long lastInjected;
+        lock (_lock)
+        {
+            lastInjected = _lastInjectedInputTicks;
+        }
+
+        if ((nowTicks - lastInjected) <= ActiveUserControlWindowMs)
+        {
+            return false;
+        }
+
+        long lastTrigger = Interlocked.Read(ref _lastAllowedTriggerTicks);
+        if ((nowTicks - lastTrigger) <= 1800)
+        {
+            return false;
+        }
+
+        string? heldNow = DetectPhysicalPressedInput();
+        if (!string.IsNullOrEmpty(heldNow))
+        {
+            reason = $"Paused: you are holding {heldNow}";
+            return true;
+        }
+
+        var lii = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+        if (GetLastInputInfo(ref lii))
+        {
+            uint elapsedMs = unchecked((uint)Environment.TickCount - lii.dwTime);
+            if (elapsedMs <= ActiveUserControlWindowMs)
+            {
+                reason = "Paused: you are actively using mouse/keyboard";
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public void Dispose()

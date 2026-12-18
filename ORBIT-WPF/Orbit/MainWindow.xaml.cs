@@ -89,6 +89,7 @@ public partial class MainWindow : Window
     private readonly IBatteryMonitorService? _batteryMonitorService;
     private readonly IFileDockService _fileDockService;
     private readonly IVoiceSessionManager _voiceSessionManager;
+    private readonly VoiceConversationCoordinator? _voiceConversationCoordinator;
     private readonly ICommandParser? _commandParser;
     private readonly IVoiceCommandExecutor? _commandExecutor;
     private readonly IAiAssistantService? _aiAssistantService;
@@ -387,7 +388,8 @@ public partial class MainWindow : Window
         Orbit.Services.Mobile.IWindowsClipboardMonitorService? windowsClipboardMonitor = null,
         IBatteryMonitorService? batteryMonitorService = null,
         Orbit.Services.Mobile.Voice.IMobileVoiceService? mobileVoiceService = null,
-        Orbit.Services.DesktopInteraction.IDesktopActionExecutor? desktopActionExecutor = null)
+        Orbit.Services.DesktopInteraction.IDesktopActionExecutor? desktopActionExecutor = null,
+        VoiceConversationCoordinator? voiceConversationCoordinator = null)
     {
         InitializeComponent();
 
@@ -409,6 +411,7 @@ public partial class MainWindow : Window
         _batteryMonitorService = batteryMonitorService;
         _fileDockService = fileDockService ?? new FileDockService();
         _voiceSessionManager = voiceSessionManager ?? new VoiceSessionManager(new WasapiAudioCaptureService());
+        _voiceConversationCoordinator = voiceConversationCoordinator;
         _commandParser = commandParser;
         _commandExecutor = commandExecutor;
         _aiAssistantService = aiAssistantService;
@@ -451,6 +454,21 @@ public partial class MainWindow : Window
         _voiceSessionManager.UtteranceCompleted += OnVoiceUtteranceCompleted;
         _voiceSessionManager.TranscriptionReceived += OnVoiceTranscriptionReceived;
 
+        // Wire Copilot key listener & Native Windows Voice Conversation Mode
+        _hotkeyService.StartCopilotKeyListener();
+        if (_voiceConversationCoordinator != null)
+        {
+            _voiceConversationCoordinator.MicActiveChanged += _ => Dispatcher.BeginInvoke(SyncVoiceConversationVisuals);
+            _voiceConversationCoordinator.StateChanged += _ => Dispatcher.BeginInvoke(SyncVoiceConversationVisuals);
+            _voiceConversationCoordinator.UtteranceQueued += _ => Dispatcher.BeginInvoke(SyncVoiceConversationVisuals);
+            _voiceConversationCoordinator.UtteranceCompleted += (_, _) => Dispatcher.BeginInvoke(SyncVoiceConversationVisuals);
+            _voiceConversationCoordinator.ConversationError += err => Dispatcher.BeginInvoke(() =>
+            {
+                ShowMascotOneLineError(err);
+                SyncVoiceConversationVisuals();
+            });
+        }
+
         // Initialize 2-second continuous hover recognition timer
         _hoverTimer = new DispatcherTimer
         {
@@ -468,6 +486,32 @@ public partial class MainWindow : Window
             {
                 Dispatcher.InvokeAsync(() =>
                 {
+                    bool isErrorStatus = update.Status is
+                        Orbit.Services.DesktopInteraction.DesktopExecutionStatus.Error or
+                        Orbit.Services.DesktopInteraction.DesktopExecutionStatus.EmergencyStopped or
+                        Orbit.Services.DesktopInteraction.DesktopExecutionStatus.InterruptedByUser or
+                        Orbit.Services.DesktopInteraction.DesktopExecutionStatus.Rejected;
+
+                    if (isErrorStatus)
+                    {
+                        string reason = update.Status switch
+                        {
+                            Orbit.Services.DesktopInteraction.DesktopExecutionStatus.InterruptedByUser => "Paused: you took control (mouse/keyboard)",
+                            Orbit.Services.DesktopInteraction.DesktopExecutionStatus.EmergencyStopped => "Stopped: emergency stop active",
+                            Orbit.Services.DesktopInteraction.DesktopExecutionStatus.Rejected => "Action rejected by user",
+                            _ => string.IsNullOrWhiteSpace(update.ActivityText) ? "Desktop action failed" : update.ActivityText
+                        };
+                        ShowMascotOneLineError(reason);
+                    }
+
+                    // While the voice/AI agent is actively working (and not in an error/takeover halt),
+                    // keep the green binary working animation uninterrupted instead of flashing Idle/Completed mid-task.
+                    if (!isErrorStatus && (IsVoiceConversationVisualActive || _isAiGenerating))
+                    {
+                        SyncVoiceConversationVisuals();
+                        return;
+                    }
+
                     var mapped = update.Status switch
                     {
                         Orbit.Services.DesktopInteraction.DesktopExecutionStatus.Completed => Orbit.Models.AgentState.Completed,
@@ -3587,8 +3631,89 @@ public partial class MainWindow : Window
         if (AiScrollIndicatorTrack != null) AiScrollIndicatorTrack.Visibility = Visibility.Collapsed;
     }
 
+    private DispatcherTimer? _mascotErrorToastTimer;
+
+    private void ShowMascotOneLineError(string? rawReason)
+    {
+        if (MascotErrorToastPopup == null || MascotErrorToastText == null) return;
+
+        string cleaned = (rawReason ?? "Something went wrong")
+            .Replace('\r', ' ')
+            .Replace('\n', ' ')
+            .Trim();
+        if (string.IsNullOrWhiteSpace(cleaned)) cleaned = "Something went wrong";
+        if (cleaned.Length > 85) cleaned = cleaned[..82].TrimEnd() + "...";
+
+        StopBinaryStreamAnimation();
+        SetBinaryStreamAiColor(false);
+        PillMascot.SetAiGenerating(false);
+        PillMascot.SetAiState(Orbit.Models.AgentState.Error, cleaned);
+        UpdateCompactNotchGlow(Orbit.Models.AgentState.Attention);
+
+        MascotErrorToastText.Text = cleaned;
+        MascotErrorToastPopup.IsOpen = true;
+
+        if (_mascotErrorToastTimer == null)
+        {
+            _mascotErrorToastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5.0) };
+            _mascotErrorToastTimer.Tick += (_, _) =>
+            {
+                _mascotErrorToastTimer.Stop();
+                HideMascotOneLineError();
+            };
+        }
+        _mascotErrorToastTimer.Stop();
+        _mascotErrorToastTimer.Start();
+    }
+
+    private void HideMascotOneLineError()
+    {
+        _mascotErrorToastTimer?.Stop();
+        if (MascotErrorToastPopup != null)
+        {
+            MascotErrorToastPopup.IsOpen = false;
+        }
+    }
+
+    private bool IsVoiceConversationVisualActive =>
+        _voiceConversationCoordinator != null &&
+        (_voiceConversationCoordinator.IsMicActive || _voiceConversationCoordinator.IsBusy);
+
+    private void SyncVoiceConversationVisuals()
+    {
+        if (_voiceConversationCoordinator == null) return;
+
+        bool micActive = _voiceConversationCoordinator.IsMicActive;
+        bool busy = _voiceConversationCoordinator.IsBusy || _isAiGenerating;
+        bool isError = _voiceConversationCoordinator.CurrentState == VoiceConversationState.Error;
+        bool showGreenWorking = (micActive || busy) && !isError;
+
+        PillMascot.SetMicMode(micActive);
+
+        if (showGreenWorking)
+        {
+            HideMascotOneLineError();
+            SetBinaryStreamAiColor(true);
+            StartBinaryStreamAnimation();
+            if (CollapsedNotchOutline != null) CollapsedNotchOutline.Stroke = BrushGreenNotchOutline;
+            if (MascotNotchBoundaryIndicator != null) MascotNotchBoundaryIndicator.Stroke = BrushGreenNotchShelf;
+        }
+        else
+        {
+            StopBinaryStreamAnimation();
+            SetBinaryStreamAiColor(false);
+            PillMascot.SetAiGenerating(false);
+            var visualState = isError
+                ? Orbit.Models.AgentState.Attention
+                : Orbit.Models.AgentState.Idle;
+            PillMascot.SetAiState(visualState);
+            UpdateCompactNotchGlow(visualState);
+        }
+    }
+
     private void EnsureAiResponseBubbleOpen()
     {
+        if (IsVoiceConversationVisualActive) return;
         if (_isChatGenerationActive || (IslandPanel != null && IslandPanel.IsInAiMonitorView)) return;
         if (_isAiResponseBubbleOpen) return;
 
@@ -3605,6 +3730,7 @@ public partial class MainWindow : Window
 
     private void OnAiTokenReceived(string chunk)
     {
+        if (IsVoiceConversationVisualActive) return;
         if (_isChatGenerationActive || (IslandPanel != null && IslandPanel.IsInAiMonitorView)) return;
         if (!_isAiGenerating) return;
 
@@ -3732,6 +3858,13 @@ public partial class MainWindow : Window
         }
 
         _isAiGenerating = false;
+
+        if (IsVoiceConversationVisualActive)
+        {
+            SyncVoiceConversationVisuals();
+            return;
+        }
+
         StopBinaryStreamAnimation();
         SetBinaryStreamAiColor(false);
 
@@ -3816,11 +3949,17 @@ public partial class MainWindow : Window
         _typewriterTimer.Stop();
         _typewriterQueue.Clear();
 
+        if (IsVoiceConversationVisualActive)
+        {
+            ShowMascotOneLineError(error);
+            return;
+        }
+
         StopBinaryStreamAnimation();
         SetBinaryStreamAiColor(false);
 
         PillMascot.SetAiGenerating(false);
-        PillMascot.SetAiState(Orbit.Models.AgentState.Error, "AI Error");
+        ShowMascotOneLineError(error);
 
         // Open bubble to show error message
         EnsureAiResponseBubbleOpen();

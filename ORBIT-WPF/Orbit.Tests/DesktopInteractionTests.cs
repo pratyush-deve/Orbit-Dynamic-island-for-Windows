@@ -229,28 +229,43 @@ public sealed class DesktopInteractionTests
         var svc = new DesktopInteractionService(sim, uia, new DesktopInteractionOptions(TypingDelayMs: 0));
         var takeover = new FakeTakeoverMonitor();
 
-        // 1. Rejected by user -> no execution
+        // 1. Rejected by user -> no execution (High-risk action requires approval)
         var rejectPerm = new DesktopPermissionService(uiPromptHandler: (req, _) =>
             Task.FromResult(new DesktopPermissionDecision(req.RequestId, req.Sequence.SequenceId, Approved: false, Reason: "Denied")));
         var execReject = new DesktopActionExecutor(svc, rejectPerm, takeover, inputSimulator: sim);
         var resReject = await execReject.ExecuteSequenceAsync(new DesktopActionSequence("seq1", new[]
         {
             new DesktopAction("a1", DesktopActionType.ClickCoordinates, X: 100, Y: 100)
-        }, "Test click"));
+        }, "Delete all files"));
         Assert.False(resReject.Success);
         Assert.Equal(DesktopExecutionStatus.Rejected, resReject.FinalStatus);
         Assert.Empty(sim.Events);
 
-        // 2. Scope mismatch -> rejected
+        // 2. Scope mismatch -> rejected (High-risk action)
         var mismatchPerm = new DesktopPermissionService(uiPromptHandler: (req, _) =>
             Task.FromResult(new DesktopPermissionDecision(req.RequestId, "wrong-sequence-id", Approved: true)));
         var execMismatch = new DesktopActionExecutor(svc, mismatchPerm, takeover, inputSimulator: sim);
         var resMismatch = await execMismatch.ExecuteSequenceAsync(new DesktopActionSequence("seq2", new[]
         {
             new DesktopAction("a1", DesktopActionType.ClickCoordinates, X: 100, Y: 100)
-        }, "Test click"));
+        }, "Delete user data"));
         Assert.False(resMismatch.Success);
         Assert.Empty(sim.Events);
+
+        // 3. Routine Moderate action executes autonomously without approval prompt
+        bool promptCalled = false;
+        var autoPerm = new DesktopPermissionService(uiPromptHandler: (req, _) =>
+        {
+            promptCalled = true;
+            return Task.FromResult(new DesktopPermissionDecision(req.RequestId, req.Sequence.SequenceId, Approved: true));
+        });
+        var execAuto = new DesktopActionExecutor(svc, autoPerm, takeover, inputSimulator: sim);
+        var resAuto = await execAuto.ExecuteSequenceAsync(new DesktopActionSequence("seq3", new[]
+        {
+            new DesktopAction("a1", DesktopActionType.ClickCoordinates, X: 100, Y: 100)
+        }, "Click search box"));
+        Assert.True(resAuto.Success);
+        Assert.False(promptCalled);
     }
 
     [Fact]
@@ -301,13 +316,13 @@ public sealed class DesktopInteractionTests
         monitor.RecordInjectedCursorTarget(500, 500);
         long now = Environment.TickCount64;
 
-        // Within injected grace window (120ms): no takeover
+        // Within injected grace window (250ms): no takeover
         Assert.Null(monitor.EvaluateSample((500, 500), null, now + 20));
         Assert.Null(monitor.EvaluateSample((600, 600), "Key 0x41", now + 20));
 
-        // Outside grace window: physical key or >12px cursor drift triggers takeover
-        Assert.NotNull(monitor.EvaluateSample((500, 500), "Key 0x41", now + 300));
-        Assert.NotNull(monitor.EvaluateSample((550, 500), null, now + 300));
+        // Outside grace window: physical key or >16px cursor drift triggers takeover
+        Assert.NotNull(monitor.EvaluateSample((500, 500), "Key 0x41", now + 400));
+        Assert.NotNull(monitor.EvaluateSample((550, 500), null, now + 400));
     }
 
     [Fact]
@@ -322,7 +337,17 @@ public sealed class DesktopInteractionTests
         var executor = new DesktopActionExecutor(svc, approvePerm, takeover, inputSimulator: sim);
         var toolProvider = new DesktopInteractionToolProvider(executor, uia);
 
-        Assert.Equal(11, toolProvider.GetToolDefinitions().Count);
+        Assert.Equal(25, toolProvider.GetToolDefinitions().Count);
+        Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolDoubleClick));
+        Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolRightClick));
+        Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolWait));
+        Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolLabel));
+        Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolBox));
+        Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolCircle));
+        Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolLine));
+        Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolArrow));
+        Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolColorShape));
+        Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolClearOverlay));
         Assert.False(toolProvider.IsAllowedTool("send_input_raw"));
 
         var bad = await toolProvider.InvokeAsync("send_input_raw");
@@ -335,5 +360,16 @@ public sealed class DesktopInteractionTests
 
         var status = await toolProvider.InvokeAsync(DesktopInteractionToolProvider.ToolGetExecutionStatus);
         Assert.True(status.Success);
+    }
+
+    [Fact]
+    public void DesktopAppService_DiscoversBuiltInAppsAndOpenWindows()
+    {
+        var appSvc = new DesktopAppService();
+        var apps = appSvc.ListInstalledApps("notepad", 10);
+        Assert.Contains(apps, a => a.Name.Equals("Notepad", StringComparison.OrdinalIgnoreCase));
+
+        var windows = appSvc.ListOpenWindows();
+        Assert.NotNull(windows);
     }
 }

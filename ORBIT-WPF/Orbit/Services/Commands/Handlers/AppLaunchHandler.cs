@@ -14,13 +14,18 @@ public sealed class AppLaunchHandler : ICommandHandler
     private const string LogCategory = "APP_LAUNCH_HANDLER";
     private readonly AppRegistry _appRegistry;
     private readonly IAppDiscoveryService _discoveryService;
+    private readonly Orbit.Services.DesktopInteraction.IDesktopAppService? _desktopAppService;
 
     public CommandType SupportedType => CommandType.LaunchApp;
 
-    public AppLaunchHandler(AppRegistry appRegistry, IAppDiscoveryService discoveryService)
+    public AppLaunchHandler(
+        AppRegistry appRegistry,
+        IAppDiscoveryService discoveryService,
+        Orbit.Services.DesktopInteraction.IDesktopAppService? desktopAppService = null)
     {
         _appRegistry = appRegistry;
         _discoveryService = discoveryService;
+        _desktopAppService = desktopAppService;
     }
 
     public async Task<CommandResult> ExecuteAsync(CommandIntent intent, CancellationToken cancellationToken = default)
@@ -66,7 +71,8 @@ public sealed class AppLaunchHandler : ICommandHandler
             }
             else if (target.ExecutableOrUri.StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase) ||
                      target.ExecutableOrUri.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
-                     target.ExecutableOrUri.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                     target.ExecutableOrUri.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                     (target.ExecutableOrUri.Contains(':') && !Path.IsPathRooted(target.ExecutableOrUri)))
             {
                 var psi = new ProcessStartInfo
                 {
@@ -87,6 +93,22 @@ public sealed class AppLaunchHandler : ICommandHandler
                     UseShellExecute = true
                 };
                 Process.Start(psi);
+            }
+
+            // Wait briefly and bring the newly opened (or already open) app window to the front as the active window!
+            if (_desktopAppService != null &&
+                !target.ExecutableOrUri.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                !target.ExecutableOrUri.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                _ = Task.Run(async () =>
+                {
+                    for (int attempt = 0; attempt < 12; attempt++)
+                    {
+                        await Task.Delay(220).ConfigureAwait(false);
+                        var focusRes = _desktopAppService.FocusWindow(titleOrProcessQuery: target.DisplayName);
+                        if (focusRes.Success) break;
+                    }
+                });
             }
 
             OrbitLogger.Info(LogCategory, $"Successfully launched {target.DisplayName} ({target.ExecutableOrUri})");

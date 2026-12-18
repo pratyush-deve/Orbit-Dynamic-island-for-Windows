@@ -45,11 +45,17 @@ public sealed class DesktopActionValidator
             case DesktopActionType.MoveMouseRelative:
                 if (!action.X.HasValue || !action.Y.HasValue)
                     return new DesktopValidationResult(false, $"{action.Type} requires X and Y.");
+                if (action.UseNormalizedCoordinates &&
+                    (action.X.Value < 0 || action.X.Value > 1000 || action.Y.Value < 0 || action.Y.Value > 1000))
+                    return new DesktopValidationResult(false, "Normalized X and Y must be within 0..1000.");
                 break;
 
             case DesktopActionType.ClickCoordinates:
                 if (!action.X.HasValue || !action.Y.HasValue)
                     return new DesktopValidationResult(false, "ClickCoordinates requires X and Y.");
+                if (action.UseNormalizedCoordinates &&
+                    (action.X.Value < 0 || action.X.Value > 1000 || action.Y.Value < 0 || action.Y.Value > 1000))
+                    return new DesktopValidationResult(false, "Normalized X and Y must be within 0..1000.");
                 if (action.ClickCount < 1 || action.ClickCount > 2)
                     return new DesktopValidationResult(false, "ClickCount must be 1 or 2.");
                 break;
@@ -57,6 +63,10 @@ public sealed class DesktopActionValidator
             case DesktopActionType.DragAndDrop:
                 if (!action.X.HasValue || !action.Y.HasValue || !action.EndX.HasValue || !action.EndY.HasValue)
                     return new DesktopValidationResult(false, "DragAndDrop requires start and end coordinates.");
+                if (action.UseNormalizedCoordinates &&
+                    (action.X.Value < 0 || action.X.Value > 1000 || action.Y.Value < 0 || action.Y.Value > 1000 ||
+                     action.EndX.Value < 0 || action.EndX.Value > 1000 || action.EndY.Value < 0 || action.EndY.Value > 1000))
+                    return new DesktopValidationResult(false, "Normalized drag coordinates must be within 0..1000.");
                 break;
 
             case DesktopActionType.Scroll:
@@ -101,6 +111,51 @@ public sealed class DesktopActionValidator
                     return new DesktopValidationResult(false, $"Text exceeds max length ({_options.MaxTextLength}).");
                 if (action.Target.IsExpired(DateTime.UtcNow))
                     return new DesktopValidationResult(false, "Target element reference has expired.");
+                break;
+
+            case DesktopActionType.LaunchApp:
+                if (string.IsNullOrWhiteSpace(action.AppQuery ?? action.Text))
+                    return new DesktopValidationResult(false, "LaunchApp requires an application name or id.");
+                break;
+
+            case DesktopActionType.FocusWindow:
+                if (!action.WindowHandle.HasValue && string.IsNullOrWhiteSpace(action.AppQuery ?? action.Text))
+                    return new DesktopValidationResult(false, "FocusWindow requires windowHandle or query.");
+                break;
+
+            case DesktopActionType.Wait:
+                int waitMs = action.WaitMs ?? 250;
+                if (waitMs < 10 || waitMs > 10_000)
+                    return new DesktopValidationResult(false, "Wait duration must be between 10 and 10000 ms.");
+                break;
+
+            case DesktopActionType.OverlayLabel:
+                if (!action.X.HasValue || !action.Y.HasValue || string.IsNullOrWhiteSpace(action.Text))
+                    return new DesktopValidationResult(false, "OverlayLabel requires X, Y (0..1000) and non-empty Text.");
+                if (action.X.Value < 0 || action.X.Value > 1000 || action.Y.Value < 0 || action.Y.Value > 1000)
+                    return new DesktopValidationResult(false, "OverlayLabel X and Y must be within 0..1000.");
+                break;
+
+            case DesktopActionType.OverlayBox:
+            case DesktopActionType.OverlayCircle:
+            case DesktopActionType.OverlayColorShape:
+                if (!action.X.HasValue || !action.Y.HasValue || !action.Width.HasValue || !action.Height.HasValue)
+                    return new DesktopValidationResult(false, $"{action.Type} requires X, Y, Width, and Height (0..1000).");
+                if (action.X.Value < 0 || action.X.Value > 1000 || action.Y.Value < 0 || action.Y.Value > 1000 ||
+                    action.Width.Value < 1 || action.Width.Value > 1000 || action.Height.Value < 1 || action.Height.Value > 1000)
+                    return new DesktopValidationResult(false, $"{action.Type} bounds must be within 0..1000.");
+                break;
+
+            case DesktopActionType.OverlayLine:
+            case DesktopActionType.OverlayArrow:
+                if (!action.X.HasValue || !action.Y.HasValue || !action.EndX.HasValue || !action.EndY.HasValue)
+                    return new DesktopValidationResult(false, $"{action.Type} requires X, Y, EndX, EndY (0..1000).");
+                if (action.X.Value < 0 || action.X.Value > 1000 || action.Y.Value < 0 || action.Y.Value > 1000 ||
+                    action.EndX.Value < 0 || action.EndX.Value > 1000 || action.EndY.Value < 0 || action.EndY.Value > 1000)
+                    return new DesktopValidationResult(false, $"{action.Type} coordinates must be within 0..1000.");
+                break;
+
+            case DesktopActionType.ClearOverlay:
                 break;
         }
 

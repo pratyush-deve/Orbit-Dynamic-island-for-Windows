@@ -138,7 +138,10 @@ public sealed class WindowsInputSimulator : IInputSimulator
     public bool MoveCursorAbsolute(int x, int y)
     {
         _takeoverMonitor?.RecordInjectedCursorTarget(x, y);
-        return SetCursorPos(x, y);
+        if (!SetCursorPos(x, y)) return false;
+        var (obsX, obsY) = GetCursorPosition();
+        _takeoverMonitor?.RecordInjectedCursorTarget(obsX, obsY);
+        return true;
     }
 
     public bool MoveCursorRelative(int dx, int dy)

@@ -25,7 +25,7 @@
         </Grid.RowDefinitions>
 
         <!-- Left & Right Eyes -->
-        <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel x:Name="EyesRowPanel" Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
             
             <!-- Left Eye Container (Dedicated shortcut to open hover tray on click) -->
             <Grid x:Name="LeftEyeContainer"
@@ -446,6 +446,43 @@
                        VerticalAlignment="Center" 
                        Margin="0,-1,0,0"/>
         </Border>
+
+        <!-- Active Microphone Indicator (Native Voice Conversation Mode) -->
+        <Grid x:Name="MicIndicatorContainer"
+              Grid.Row="0"
+              Grid.RowSpan="2"
+              Width="32" Height="30"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Visibility="Collapsed"
+              Opacity="0"
+              IsHitTestVisible="False"
+              RenderTransformOrigin="0.5,0.5">
+            <Grid.RenderTransform>
+                <ScaleTransform x:Name="MicIndicatorScale" ScaleX="1" ScaleY="1"/>
+            </Grid.RenderTransform>
+            <!-- Mic Capsule + Stand Vector -->
+            <Path Data="M 12,3 C 9.8,3 8,4.8 8,7 L 8,13 C 8,15.2 9.8,17 12,17 C 14.2,17 16,15.2 16,13 L 16,7 C 16,4.8 14.2,3 12,3 Z"
+                  Fill="#C084FC"
+                  Width="24" Height="26"
+                  Stretch="Uniform"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center">
+                <Path.Effect>
+                    <DropShadowEffect Color="#C084FC" BlurRadius="10" ShadowDepth="0" Opacity="0.95"/>
+                </Path.Effect>
+            </Path>
+            <Path Data="M 5,12 C 5,16.4 8.1,19.8 12,19.8 C 15.9,19.8 19,16.4 19,12 M 12,19.8 L 12,23.5 M 8.5,23.5 L 15.5,23.5"
+                  Stroke="#E9D5FF"
+                  StrokeThickness="2.0"
+                  StrokeStartLineCap="Round"
+                  StrokeEndLineCap="Round"
+                  Width="24" Height="26"
+                  Stretch="Uniform"
+                  Fill="Transparent"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"/>
+        </Grid>
 
         <!-- Layer 3 Temporary System Feedback Icon (Volume / Brightness OSD, centered in notch) -->
         <Grid x:Name="SystemFeedbackContainer"

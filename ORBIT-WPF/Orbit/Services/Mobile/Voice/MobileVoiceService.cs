@@ -75,6 +75,10 @@ public sealed class MobileVoiceService : IMobileVoiceService
     private void OnDesktopExecutionStatusChanged(DesktopExecutionStatusUpdate update)
     {
         if (_activeAiRequests.IsEmpty) return;
+        if (update.Status == DesktopExecutionStatus.WaitingForApproval)
+        {
+            AiStateChanged?.Invoke("Working", "Approval needed on PC");
+        }
         EmitSse("voice.execution.status", JsonSerializer.Serialize(new
         {
             v = SupportedProtocolVersion,
@@ -86,10 +90,15 @@ public sealed class MobileVoiceService : IMobileVoiceService
 
     private void OnAiToolActivityUpdated(AiToolActivity activity)
     {
-        if (!_activeAiRequests.IsEmpty &&
-            activity.Description.Contains("Inspecting desktop", StringComparison.OrdinalIgnoreCase))
+        if (_activeAiRequests.IsEmpty) return;
+
+        if (activity.Description.Contains("Inspecting desktop", StringComparison.OrdinalIgnoreCase))
         {
             AiStateChanged?.Invoke("Working", "Inspecting desktop");
+        }
+        else if (activity.Description.Contains("Executing desktop action", StringComparison.OrdinalIgnoreCase))
+        {
+            AiStateChanged?.Invoke("Working", "Executing desktop action");
         }
     }
 
@@ -331,11 +340,12 @@ public sealed class MobileVoiceService : IMobileVoiceService
                     ? $"mobile-voice-{deviceId}"
                     : $"mobile-voice-{sessionId}";
 
-                // Route explicitly to Antigravity ACP — never fall back to Qwen.
+                // Route explicitly to Antigravity ACP with Android origin — never fall back to Qwen.
                 string response = await _aiAssistantService.ProcessVoiceTranscriptionAsync(
                     transcription: trimmed,
                     preferredBackendId: AntigravityAcpBackendProvider.ProviderId,
                     conversationId: convId,
+                    origin: "Android",
                     cancellationToken: aiCts.Token).ConfigureAwait(false);
 
                 AiStateChanged?.Invoke("Completed", "Done");

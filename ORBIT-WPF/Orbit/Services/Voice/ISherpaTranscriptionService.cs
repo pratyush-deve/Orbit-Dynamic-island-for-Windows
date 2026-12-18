@@ -31,9 +31,14 @@ public interface ISherpaTranscriptionService : IDisposable
     event EventHandler<string>? PartialTranscriptUpdated;
 
     /// <summary>
-    /// Raised when Sherpa-ONNX endpoint detection triggers end-of-utterance.
+    /// Raised when Sherpa-ONNX endpoint detection triggers end-of-utterance in single-shot mode.
     /// </summary>
     event EventHandler<string>? EndpointDetected;
+
+    /// <summary>
+    /// Raised in continuous conversation mode whenever an utterance is finalized while streaming continues.
+    /// </summary>
+    event EventHandler<string>? UtteranceFinalized;
 
     /// <summary>
     /// Ensures model assets are verified and initializes the singleton OnlineRecognizer on CPU.
@@ -44,6 +49,13 @@ public interface ISherpaTranscriptionService : IDisposable
     /// Starts a new serialized streaming recognition session and its background audio consumer.
     /// </summary>
     Task StartStreamingSessionAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Starts a continuous streaming recognition session that emits <see cref="UtteranceFinalized"/>
+    /// on pauses and resets the stream without stopping audio capture.
+    /// </summary>
+    Task StartContinuousStreamingSessionAsync(CancellationToken cancellationToken = default)
+        => StartStreamingSessionAsync(cancellationToken);
 
     /// <summary>
     /// Enqueues a normalized 16 kHz mono float audio chunk without blocking the audio capture thread.

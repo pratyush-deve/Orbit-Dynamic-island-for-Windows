@@ -1,0 +1,70 @@
+<Window x:Class="Orbit.UI.AiCursorOverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ORBIT AI Cursor"
+        Width="112"
+        Height="112"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        IsHitTestVisible="False"
+        Focusable="False"
+        ResizeMode="NoResize">
+    <Grid IsHitTestVisible="False">
+        <!-- Soft ambient purple outer glow surrounding the enlarged AI cursor -->
+        <Ellipse x:Name="OuterAura"
+                 Width="84"
+                 Height="84"
+                 Opacity="0.88"
+                 HorizontalAlignment="Center"
+                 VerticalAlignment="Center">
+            <Ellipse.Fill>
+                <RadialGradientBrush GradientOrigin="0.5,0.5" Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+                    <GradientStop x:Name="AuraInnerStop" Color="#78C084FC" Offset="0.0"/>
+                    <GradientStop x:Name="AuraMidStop" Color="#3AA855F7" Offset="0.48"/>
+                    <GradientStop Color="#00A855F7" Offset="1.0"/>
+                </RadialGradientBrush>
+            </Ellipse.Fill>
+        </Ellipse>
+
+        <!-- Coloring brush tint ring (visible when cursor is actively coloring a shape) -->
+        <Ellipse x:Name="ColoringBrushRing"
+                 Width="36"
+                 Height="36"
+                 Stroke="#C084FC"
+                 StrokeThickness="2.5"
+                 StrokeDashArray="3 2"
+                 Opacity="0"
+                 HorizontalAlignment="Center"
+                 VerticalAlignment="Center"
+                 RenderTransformOrigin="0.5,0.5">
+            <Ellipse.RenderTransform>
+                <RotateTransform x:Name="BrushSpinTransform" Angle="0"/>
+            </Ellipse.RenderTransform>
+        </Ellipse>
+
+        <!-- Click ripple feedback -->
+        <Ellipse x:Name="ClickRipple"
+                 Width="56"
+                 Height="56"
+                 Stroke="#E9D5FF"
+                 StrokeThickness="2.5"
+                 Opacity="0"
+                 HorizontalAlignment="Center"
+                 VerticalAlignment="Center"/>
+
+        <!-- Crisp purple halo ring around cursor hotspot -->
+        <Border x:Name="PointerRing"
+                Width="28"
+                Height="28"
+                CornerRadius="14"
+                Background="#2EA855F7"
+                BorderBrush="#D8B4FE"
+                BorderThickness="1.8"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"/>
+    </Grid>
+</Window>

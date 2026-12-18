@@ -12,16 +12,21 @@ public interface IVoiceSessionManager : IDisposable
 {
     VoiceSessionState CurrentState { get; }
     bool IsActive { get; }
+    bool IsConversationMode => false;
 
     event EventHandler<VoiceSessionState>? StateChanged;
     event EventHandler<float>? AudioLevelUpdated;
     event EventHandler<byte[]>? UtteranceCompleted;
     event EventHandler<string>? PartialTranscriptionReceived;
     event EventHandler<string>? TranscriptionReceived;
+    event EventHandler<string>? ContinuousUtteranceFinalized { add { } remove { } }
 
     bool StartSession();
     void StopSession(string reason = "Manual");
     void CancelSession();
+
+    bool StartConversationSession() => StartSession();
+    void StopConversationSession() => StopSession("Manual");
 }
 
 public sealed class VoiceSessionManager : IVoiceSessionManager
@@ -37,7 +42,15 @@ public sealed class VoiceSessionManager : IVoiceSessionManager
     private VoiceSessionState _currentState = VoiceSessionState.Idle;
     private CancellationTokenSource? _transcriptionCts;
     private int _sessionCounter = 0;
+    private bool _isConversationMode;
+    private string _lastFinalizedUtterance = string.Empty;
+    private DateTime _lastFinalizedUtc = DateTime.MinValue;
     private bool _disposed;
+
+    public bool IsConversationMode
+    {
+        get { lock (_stateLock) return _isConversationMode; }
+    }
 
     public VoiceSessionState CurrentState
     {
@@ -76,6 +89,7 @@ public sealed class VoiceSessionManager : IVoiceSessionManager
     public event EventHandler<byte[]>? UtteranceCompleted;
     public event EventHandler<string>? PartialTranscriptionReceived;
     public event EventHandler<string>? TranscriptionReceived;
+    public event EventHandler<string>? ContinuousUtteranceFinalized;
 
     [ActivatorUtilitiesConstructor]
     public VoiceSessionManager(
@@ -96,6 +110,7 @@ public sealed class VoiceSessionManager : IVoiceSessionManager
             _captureService.AudioSamplesCaptured += OnAudioSamplesCaptured;
             _sherpaService.PartialTranscriptUpdated += OnSherpaPartialTranscriptUpdated;
             _sherpaService.EndpointDetected += OnSherpaEndpointDetected;
+            _sherpaService.UtteranceFinalized += OnSherpaUtteranceFinalized;
         }
 
         _captureService.AudioLevelUpdated += OnAudioLevelUpdated;
@@ -113,6 +128,12 @@ public sealed class VoiceSessionManager : IVoiceSessionManager
     }
 
     public bool StartSession()
+        => StartSessionInternal(continuousConversation: false);
+
+    public bool StartConversationSession()
+        => StartSessionInternal(continuousConversation: true);
+
+    private bool StartSessionInternal(bool continuousConversation)
     {
         lock (_stateLock)
         {
@@ -123,23 +144,36 @@ public sealed class VoiceSessionManager : IVoiceSessionManager
                 return false;
             }
 
-            OrbitLogger.Info(LogCategory, "Starting Voice Mode session...");
+            OrbitLogger.Info(LogCategory, continuousConversation
+                ? "Starting Continuous Voice Conversation session..."
+                : "Starting Voice Mode session...");
+
             Interlocked.Increment(ref _sessionCounter);
+            _isConversationMode = continuousConversation;
+            _lastFinalizedUtterance = string.Empty;
+            _lastFinalizedUtc = DateTime.MinValue;
+
             _transcriptionCts?.Cancel();
             _transcriptionCts?.Dispose();
             _transcriptionCts = new CancellationTokenSource();
 
             _vad.Reset();
-            _vad.Start();
+            if (!continuousConversation)
+            {
+                _vad.Start();
+            }
 
             if (_sherpaService != null)
             {
-                _ = _sherpaService.StartStreamingSessionAsync(_transcriptionCts.Token);
+                _ = continuousConversation
+                    ? _sherpaService.StartContinuousStreamingSessionAsync(_transcriptionCts.Token)
+                    : _sherpaService.StartStreamingSessionAsync(_transcriptionCts.Token);
             }
 
             if (!_captureService.StartCapture())
             {
                 _vad.Stop();
+                _isConversationMode = false;
                 _transcriptionCts.Cancel();
                 _transcriptionCts.Dispose();
                 _transcriptionCts = null;
@@ -153,7 +187,28 @@ public sealed class VoiceSessionManager : IVoiceSessionManager
         }
     }
 
+    public void StopConversationSession()
+    {
+        bool wasConversation;
+        lock (_stateLock)
+        {
+            wasConversation = _isConversationMode;
+            _isConversationMode = false;
+        }
+
+        if (!wasConversation)
+        {
+            StopSession("Manual");
+            return;
+        }
+
+        StopSession("ConversationStop", emitOnContinuousEvent: true);
+    }
+
     public void StopSession(string reason = "Manual")
+        => StopSession(reason, emitOnContinuousEvent: false);
+
+    private void StopSession(string reason, bool emitOnContinuousEvent)
     {
         byte[] recordedPcm;
         int sessionId;
@@ -225,7 +280,14 @@ public sealed class VoiceSessionManager : IVoiceSessionManager
                     }
 
                     OrbitLogger.Info(LogCategory, $"Transcription received (length={recognized?.Length ?? 0}).");
-                    TranscriptionReceived?.Invoke(this, recognized);
+                    if (emitOnContinuousEvent)
+                    {
+                        EmitDeduplicatedContinuousUtterance(recognized);
+                    }
+                    else
+                    {
+                        TranscriptionReceived?.Invoke(this, recognized ?? string.Empty);
+                    }
                     CurrentState = VoiceSessionState.Completed;
                     CurrentState = VoiceSessionState.Idle;
                 }
@@ -300,8 +362,35 @@ public sealed class VoiceSessionManager : IVoiceSessionManager
 
     private void OnSherpaEndpointDetected(object? sender, string finalText)
     {
+        if (IsConversationMode) return;
         OrbitLogger.Info(LogCategory, "Sherpa-ONNX endpoint detected. Finalizing active voice session.");
         StopSession("SherpaEndpoint");
+    }
+
+    private void OnSherpaUtteranceFinalized(object? sender, string finalText)
+    {
+        if (!IsConversationMode) return;
+        EmitDeduplicatedContinuousUtterance(finalText);
+    }
+
+    private void EmitDeduplicatedContinuousUtterance(string? rawText)
+    {
+        string trimmed = rawText?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(trimmed)) return;
+
+        lock (_stateLock)
+        {
+            if (string.Equals(trimmed, _lastFinalizedUtterance, StringComparison.Ordinal) &&
+                (DateTime.UtcNow - _lastFinalizedUtc).TotalSeconds < 2.0)
+            {
+                return;
+            }
+
+            _lastFinalizedUtterance = trimmed;
+            _lastFinalizedUtc = DateTime.UtcNow;
+        }
+
+        ContinuousUtteranceFinalized?.Invoke(this, trimmed);
     }
 
     private void OnCaptureErrorOccurred(object? sender, string errorMessage)
@@ -322,6 +411,7 @@ public sealed class VoiceSessionManager : IVoiceSessionManager
 
     private void OnVadUtteranceCompleted(object? sender, string reason)
     {
+        if (IsConversationMode) return;
         OrbitLogger.Info(LogCategory, $"VAD signaled completion ({reason}). Finalizing session.");
         StopSession(reason);
     }
@@ -341,6 +431,7 @@ public sealed class VoiceSessionManager : IVoiceSessionManager
                 _captureService.AudioSamplesCaptured -= OnAudioSamplesCaptured;
                 _sherpaService.PartialTranscriptUpdated -= OnSherpaPartialTranscriptUpdated;
                 _sherpaService.EndpointDetected -= OnSherpaEndpointDetected;
+                _sherpaService.UtteranceFinalized -= OnSherpaUtteranceFinalized;
                 _sherpaService.CancelStreamingSession();
             }
 

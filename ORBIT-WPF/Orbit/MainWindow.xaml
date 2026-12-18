@@ -1914,5 +1914,32 @@
                                   Opacity="0.90"/>
             </Path.Effect>
         </Path>
+
+        <!-- Compact 1-line error banner directly below mascot -->
+        <Popup x:Name="MascotErrorToastPopup"
+               PlacementTarget="{Binding ElementName=CollapsedNotchOutline}"
+               Placement="Bottom"
+               VerticalOffset="4"
+               AllowsTransparency="True"
+               StaysOpen="True"
+               IsOpen="False"
+               Focusable="False">
+            <Border Background="#EE130918"
+                    BorderBrush="#BBEF4444"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="10,4"
+                    MaxWidth="320"
+                    HorizontalAlignment="Center"
+                    IsHitTestVisible="False">
+                <TextBlock x:Name="MascotErrorToastText"
+                           Foreground="#FCA5A5"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           TextWrapping="NoWrap"
+                           TextTrimming="CharacterEllipsis"
+                           HorizontalAlignment="Center"/>
+            </Border>
+        </Popup>
     </Grid>
 </Window>

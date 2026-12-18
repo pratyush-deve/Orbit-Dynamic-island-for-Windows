@@ -44,6 +44,56 @@ public sealed class SherpaOnnxModelManager : ISherpaModelManager
         "\n",
         "ORBIT :2.5",
         "WINDOWS :1.8",
+        "CAMERA :2.5",
+        "OPEN :1.8",
+        "OPEN CAMERA :2.5",
+        "CLOSE CAMERA :2.5",
+        "CLOSE :1.8",
+        "WRITE :2.2",
+        "DRAW :2.2",
+        "COLOR :2.2",
+        "COLOR INSIDE :2.4",
+        "FILL :2.0",
+        "SHADE :2.0",
+        "PAINT :2.0",
+        "PURPLE :2.0",
+        "RED :1.8",
+        "GREEN :1.8",
+        "BLUE :1.8",
+        "YELLOW :2.0",
+        "CYAN :2.0",
+        "PINK :2.0",
+        "ORANGE :2.0",
+        "BOX :2.2",
+        "CIRCLE :2.2",
+        "ARROW :2.2",
+        "LINE :2.0",
+        "LABEL :2.2",
+        "CARD :2.2",
+        "CLEAR :2.0",
+        "HUMAN :2.2",
+        "ABOVE :1.8",
+        "BELOW :1.8",
+        "FRONT :2.2",
+        "ACTIVE WINDOW :2.2",
+        "SCROLL :2.0",
+        "SCROLL DOWN :2.2",
+        "SCROLL UP :2.2",
+        "SEARCH :2.0",
+        "CLICK :2.0",
+        "TYPE :2.0",
+        "NOTEPAD :2.2",
+        "CALCULATOR :2.2",
+        "SETTINGS :2.0",
+        "WHATSAPP :2.2",
+        "SPOTIFY :2.2",
+        "DISCORD :2.2",
+        "MUTE :2.2",
+        "UNMUTE :2.2",
+        "VOLUME :2.0",
+        "BRIGHTNESS :2.0",
+        "MINIMIZE :2.0",
+        "SWITCH SCREEN :2.2",
         "ANDROID STUDIO :2.2",
         "VISUAL STUDIO CODE :2.2",
         "VS CODE :2.0",
@@ -137,6 +187,7 @@ public sealed class SherpaOnnxModelManager : ISherpaModelManager
     {
         if (IsModelAvailable)
         {
+            EnsureHotwordsFileAvailable();
             OrbitLogger.Debug(LogCategory, $"Sherpa-ONNX FP32 model assets verified locally at: {_modelDirectory}");
             return GetAssetPaths();
         }
@@ -315,18 +366,30 @@ public sealed class SherpaOnnxModelManager : ISherpaModelManager
 
     private void EnsureHotwordsFileAvailable()
     {
-        if (CheckFile(_hotwordsPath, MinBytesHotwords))
+        try
         {
-            OrbitLogger.Debug(LogCategory, "Asset already present and verified: hotwords.txt");
-            return;
+            if (File.Exists(_hotwordsPath))
+            {
+                string existing = File.ReadAllText(_hotwordsPath, Utf8NoBom);
+                if (string.Equals(existing, DefaultHotwordsContent, StringComparison.Ordinal))
+                {
+                    OrbitLogger.Debug(LogCategory, "Asset already present and up to date: hotwords.txt");
+                    return;
+                }
+            }
+        }
+        catch
+        {
+            // Fall through to rewrite hotwords.txt
         }
 
         string tempPath = _hotwordsPath + ".tmp";
         try
         {
+            Directory.CreateDirectory(_modelDirectory);
             File.WriteAllText(tempPath, DefaultHotwordsContent, Utf8NoBom);
             File.Move(tempPath, _hotwordsPath, overwrite: true);
-            OrbitLogger.Info(LogCategory, $"Created default technical hotwords.txt at: {_hotwordsPath}");
+            OrbitLogger.Info(LogCategory, $"Updated default technical hotwords.txt at: {_hotwordsPath}");
         }
         catch
         {

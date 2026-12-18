@@ -41,6 +41,9 @@ public sealed class SherpaOnnxTranscriptionService : ISherpaTranscriptionService
 
     public event EventHandler<string>? PartialTranscriptUpdated;
     public event EventHandler<string>? EndpointDetected;
+    public event EventHandler<string>? UtteranceFinalized;
+
+    private volatile bool _isContinuousMode;
 
     public SherpaOnnxTranscriptionService(ISherpaModelManager modelManager)
     {
@@ -102,9 +105,9 @@ public sealed class SherpaOnnxTranscriptionService : ISherpaTranscriptionService
             config.HotwordsScore = 1.5f;
 
             config.EnableEndpoint = 1;
-            config.Rule1MinTrailingSilence = 4.5f;
-            config.Rule2MinTrailingSilence = 1.2f;
-            config.Rule3MinUtteranceLength = 15.0f;
+            config.Rule1MinTrailingSilence = 3.0f;
+            config.Rule2MinTrailingSilence = 1.35f;
+            config.Rule3MinUtteranceLength = 20.0f;
 
             return config;
         }
@@ -153,6 +156,12 @@ public sealed class SherpaOnnxTranscriptionService : ISherpaTranscriptionService
     }
 
     public Task StartStreamingSessionAsync(CancellationToken cancellationToken = default)
+        => StartStreamingSessionInternalAsync(continuousMode: false, cancellationToken);
+
+    public Task StartContinuousStreamingSessionAsync(CancellationToken cancellationToken = default)
+        => StartStreamingSessionInternalAsync(continuousMode: true, cancellationToken);
+
+    private Task StartStreamingSessionInternalAsync(bool continuousMode, CancellationToken cancellationToken)
     {
         if (_disposed) throw new ObjectDisposedException(nameof(SherpaOnnxTranscriptionService));
 
@@ -179,6 +188,7 @@ public sealed class SherpaOnnxTranscriptionService : ISherpaTranscriptionService
             previousCts = _sessionCts;
             previousChannel = _audioChannel;
 
+            _isContinuousMode = continuousMode;
             _currentPartialTranscript = string.Empty;
             sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             _audioChannel = channel;
@@ -359,6 +369,34 @@ public sealed class SherpaOnnxTranscriptionService : ISherpaTranscriptionService
 
                     if (!ct.IsCancellationRequested && recognizer.IsEndpoint(stream))
                     {
+                        if (_isContinuousMode)
+                        {
+                            stream.InputFinished();
+                            while (!ct.IsCancellationRequested && recognizer.IsReady(stream))
+                            {
+                                recognizer.Decode(stream);
+                            }
+
+                            var segResult = recognizer.GetResult(stream);
+                            string finalizedSeg = NormalizeTranscript(segResult?.Text);
+
+                            stream.Dispose();
+                            stream = recognizer.CreateStream();
+                            _currentPartialTranscript = string.Empty;
+                            PartialTranscriptUpdated?.Invoke(this, string.Empty);
+
+                            if (!string.IsNullOrWhiteSpace(finalizedSeg))
+                            {
+                                OrbitLogger.Info(LogCategory, $"Continuous utterance finalized (length={finalizedSeg.Length}).");
+                                _ = Task.Run(() =>
+                                {
+                                    try { UtteranceFinalized?.Invoke(this, finalizedSeg); }
+                                    catch (Exception ex) { OrbitLogger.Warn(LogCategory, $"UtteranceFinalized listener error: {ex.Message}"); }
+                                });
+                            }
+                            continue;
+                        }
+
                         endpointHit = true;
                         OrbitLogger.Info(LogCategory, $"Sherpa-ONNX endpoint detected at {sw.ElapsedMilliseconds}ms.");
                         break;

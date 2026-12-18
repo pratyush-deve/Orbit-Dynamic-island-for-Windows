@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Orbit.Services.DesktopAwareness;
 
 namespace Orbit.Services.DesktopInteraction;
 
@@ -22,17 +23,24 @@ public sealed class DesktopInteractionService : IDesktopInteractionService
     private readonly MouseController _mouse;
     private readonly KeyboardController _keyboard;
     private readonly IUiAutomationInteractionProvider _uia;
+    private readonly IDesktopAppService? _appService;
+    private readonly IDesktopVisualOverlayService? _visualOverlay;
 
     public DesktopInteractionService(
         IInputSimulator simulator,
         IUiAutomationInteractionProvider uia,
-        DesktopInteractionOptions? options = null)
+        DesktopInteractionOptions? options = null,
+        IAiCursorOverlayService? cursorOverlay = null,
+        IDesktopAppService? appService = null,
+        IDesktopVisualOverlayService? visualOverlay = null)
     {
         _simulator = simulator ?? throw new ArgumentNullException(nameof(simulator));
         _uia = uia ?? throw new ArgumentNullException(nameof(uia));
         var opts = options ?? new DesktopInteractionOptions();
-        _mouse = new MouseController(_simulator, opts);
+        _mouse = new MouseController(_simulator, opts, cursorOverlay);
         _keyboard = new KeyboardController(_simulator, opts);
+        _appService = appService;
+        _visualOverlay = visualOverlay;
     }
 
     public void ReleaseAllInputs() => _simulator.ReleaseAllHeldInputs();
@@ -46,7 +54,8 @@ public sealed class DesktopInteractionService : IDesktopInteractionService
             case DesktopActionType.MoveMouse:
                 if (!action.X.HasValue || !action.Y.HasValue)
                     return new DesktopActionResult(action.ActionId, false, "Input", "MoveMouse requires X and Y.", "INVALID_ARGS");
-                return await _mouse.MoveAbsoluteAsync(action.ActionId, action.X.Value, action.Y.Value, cancellationToken).ConfigureAwait(false);
+                var (moveX, moveY) = ResolveCoordinates(action.X.Value, action.Y.Value, action.UseNormalizedCoordinates);
+                return await _mouse.MoveAbsoluteAsync(action.ActionId, moveX, moveY, cancellationToken).ConfigureAwait(false);
 
             case DesktopActionType.MoveMouseRelative:
                 if (!action.X.HasValue || !action.Y.HasValue)
@@ -56,7 +65,8 @@ public sealed class DesktopInteractionService : IDesktopInteractionService
             case DesktopActionType.ClickCoordinates:
                 if (!action.X.HasValue || !action.Y.HasValue)
                     return new DesktopActionResult(action.ActionId, false, "CoordinateFallback", "ClickCoordinates requires X and Y.", "INVALID_ARGS");
-                return await _mouse.ClickAsync(action.ActionId, action.X.Value, action.Y.Value, action.Button, action.ClickCount, cancellationToken).ConfigureAwait(false);
+                var (clickX, clickY) = ResolveCoordinates(action.X.Value, action.Y.Value, action.UseNormalizedCoordinates);
+                return await _mouse.ClickAsync(action.ActionId, clickX, clickY, action.Button, action.ClickCount, cancellationToken).ConfigureAwait(false);
 
             case DesktopActionType.ClickElement:
                 return await ClickElementWithFallbackAsync(action, cancellationToken).ConfigureAwait(false);
@@ -72,7 +82,9 @@ public sealed class DesktopInteractionService : IDesktopInteractionService
             case DesktopActionType.DragAndDrop:
                 if (!action.X.HasValue || !action.Y.HasValue || !action.EndX.HasValue || !action.EndY.HasValue)
                     return new DesktopActionResult(action.ActionId, false, "Input", "DragAndDrop requires X, Y, EndX, EndY.", "INVALID_ARGS");
-                return await _mouse.DragAndDropAsync(action.ActionId, action.X.Value, action.Y.Value, action.EndX.Value, action.EndY.Value, action.Button, cancellationToken).ConfigureAwait(false);
+                var (dragStartX, dragStartY) = ResolveCoordinates(action.X.Value, action.Y.Value, action.UseNormalizedCoordinates);
+                var (dragEndX, dragEndY) = ResolveCoordinates(action.EndX.Value, action.EndY.Value, action.UseNormalizedCoordinates);
+                return await _mouse.DragAndDropAsync(action.ActionId, dragStartX, dragStartY, dragEndX, dragEndY, action.Button, cancellationToken).ConfigureAwait(false);
 
             case DesktopActionType.KeyPress:
             case DesktopActionType.KeyboardShortcut:
@@ -103,9 +115,139 @@ public sealed class DesktopInteractionService : IDesktopInteractionService
                     return new DesktopActionResult(action.ActionId, false, "UIA", "SetElementValue requires target and text.", "INVALID_ARGS");
                 return await RunStaAsync(() => _uia.SetValue(action.ActionId, action.Target, action.Text), cancellationToken).ConfigureAwait(false);
 
+            case DesktopActionType.LaunchApp:
+                if (_appService == null)
+                    return new DesktopActionResult(action.ActionId, false, "AppService", "Application service unavailable.", "APP_SERVICE_UNAVAILABLE");
+                var launchRes = await _appService.LaunchAppAsync(action.AppQuery ?? action.Text ?? string.Empty, cancellationToken).ConfigureAwait(false);
+                return new DesktopActionResult(
+                    action.ActionId,
+                    launchRes.Success,
+                    "AppService",
+                    launchRes.Message,
+                    launchRes.Success ? null : "APP_LAUNCH_FAILED");
+
+            case DesktopActionType.FocusWindow:
+                if (_appService == null)
+                    return new DesktopActionResult(action.ActionId, false, "AppService", "Application service unavailable.", "APP_SERVICE_UNAVAILABLE");
+                var focusRes = _appService.FocusWindow(action.WindowHandle, action.AppQuery ?? action.Text);
+                return new DesktopActionResult(
+                    action.ActionId,
+                    focusRes.Success,
+                    "AppService",
+                    focusRes.Message,
+                    focusRes.Success ? null : "WINDOW_FOCUS_FAILED");
+
+            case DesktopActionType.Wait:
+                int waitMs = Math.Clamp(action.WaitMs ?? 250, 10, 10_000);
+                await Task.Delay(waitMs, cancellationToken).ConfigureAwait(false);
+                return new DesktopActionResult(action.ActionId, true, "Wait", $"Waited {waitMs}ms.");
+
+            case DesktopActionType.OverlayLabel:
+                if (_visualOverlay == null)
+                    return new DesktopActionResult(action.ActionId, false, "Overlay", "Visual overlay unavailable.", "OVERLAY_UNAVAILABLE");
+                _visualOverlay.ShowLabel(action.X ?? 500, action.Y ?? 500, action.Text ?? string.Empty, action.Color);
+                return new DesktopActionResult(action.ActionId, true, "Overlay", $"Displayed live card label '{action.Text}' at ({action.X},{action.Y}).");
+
+            case DesktopActionType.OverlayBox:
+                if (_visualOverlay == null)
+                    return new DesktopActionResult(action.ActionId, false, "Overlay", "Visual overlay unavailable.", "OVERLAY_UNAVAILABLE");
+                if (action.AnimateFill)
+                {
+                    return await ExecuteAnimatedShapeColoringAsync(action, "box", cancellationToken).ConfigureAwait(false);
+                }
+                _visualOverlay.ShowBox(action.X ?? 0, action.Y ?? 0, action.Width ?? 100, action.Height ?? 100, action.Text, action.Color);
+                return new DesktopActionResult(action.ActionId, true, "Overlay", $"Displayed live highlight box at ({action.X},{action.Y},{action.Width}x{action.Height}).");
+
+            case DesktopActionType.OverlayCircle:
+                if (_visualOverlay == null)
+                    return new DesktopActionResult(action.ActionId, false, "Overlay", "Visual overlay unavailable.", "OVERLAY_UNAVAILABLE");
+                if (action.AnimateFill)
+                {
+                    return await ExecuteAnimatedShapeColoringAsync(action, "circle", cancellationToken).ConfigureAwait(false);
+                }
+                _visualOverlay.ShowCircle(action.X ?? 0, action.Y ?? 0, action.Width ?? 120, action.Height ?? 120, action.Text, action.Color);
+                return new DesktopActionResult(action.ActionId, true, "Overlay", $"Displayed live circle/ellipse at ({action.X},{action.Y},{action.Width}x{action.Height}).");
+
+            case DesktopActionType.OverlayColorShape:
+                return await ExecuteAnimatedShapeColoringAsync(action, action.ShapeKind ?? "circle", cancellationToken).ConfigureAwait(false);
+
+            case DesktopActionType.OverlayLine:
+                if (_visualOverlay == null)
+                    return new DesktopActionResult(action.ActionId, false, "Overlay", "Visual overlay unavailable.", "OVERLAY_UNAVAILABLE");
+                _visualOverlay.ShowLine(action.X ?? 0, action.Y ?? 0, action.EndX ?? 500, action.EndY ?? 500, action.Text, action.Color);
+                return new DesktopActionResult(action.ActionId, true, "Overlay", $"Displayed live line from ({action.X},{action.Y}) to ({action.EndX},{action.EndY}).");
+
+            case DesktopActionType.OverlayArrow:
+                if (_visualOverlay == null)
+                    return new DesktopActionResult(action.ActionId, false, "Overlay", "Visual overlay unavailable.", "OVERLAY_UNAVAILABLE");
+                _visualOverlay.ShowArrow(action.X ?? 0, action.Y ?? 0, action.EndX ?? 500, action.EndY ?? 500, action.Text, action.Color);
+                return new DesktopActionResult(action.ActionId, true, "Overlay", $"Displayed live arrow pointing to ({action.EndX},{action.EndY}).");
+
+            case DesktopActionType.ClearOverlay:
+                _visualOverlay?.Clear();
+                return new DesktopActionResult(action.ActionId, true, "Overlay", "Cleared live visual overlays.");
+
             default:
                 return new DesktopActionResult(action.ActionId, false, "None", $"Unsupported action type '{action.Type}'.", "UNSUPPORTED_ACTION");
         }
+    }
+
+    private async Task<DesktopActionResult> ExecuteAnimatedShapeColoringAsync(
+        DesktopAction action,
+        string shapeKind,
+        CancellationToken ct)
+    {
+        int nx = action.X ?? 350;
+        int ny = action.Y ?? 300;
+        int nw = action.Width ?? 200;
+        int nh = action.Height ?? 200;
+
+        if (action.PressMouse)
+        {
+            // Real canvas app coloring (e.g., MS Paint): hold left button and sweep brush strokes inside shape bounds
+            return await _mouse.ColorInsideShapeAsync(
+                action.ActionId,
+                shapeKind,
+                nx,
+                ny,
+                nw,
+                nh,
+                action.Color,
+                pressMouseWhileColoring: true,
+                onBrushSegment: null,
+                onComplete: null,
+                ct).ConfigureAwait(false);
+        }
+
+        if (_visualOverlay == null)
+        {
+            return new DesktopActionResult(action.ActionId, false, "Overlay", "Visual overlay unavailable.", "OVERLAY_UNAVAILABLE");
+        }
+
+        string shapeId = _visualOverlay.BeginColorableShape(shapeKind, nx, ny, nw, nh, action.Text, action.Color);
+        return await _mouse.ColorInsideShapeAsync(
+            action.ActionId,
+            shapeKind,
+            nx,
+            ny,
+            nw,
+            nh,
+            action.Color,
+            pressMouseWhileColoring: false,
+            onBrushSegment: (fx, fy, tx, ty) => _visualOverlay.AddColoringBrushStroke(shapeId, fx, fy, tx, ty, action.Color),
+            onComplete: () => _visualOverlay.CompleteColorableShape(shapeId),
+            ct).ConfigureAwait(false);
+    }
+
+    private (int X, int Y) ResolveCoordinates(int x, int y, bool useNormalized)
+    {
+        if (!useNormalized)
+        {
+            return (x, y);
+        }
+
+        var vs = _simulator.GetVirtualScreenBounds();
+        return CoordinateConverter.NormalizedToPhysical(x, y, vs.Left, vs.Top, vs.Width, vs.Height);
     }
 
     private async Task<DesktopActionResult> ClickElementWithFallbackAsync(DesktopAction action, CancellationToken ct)

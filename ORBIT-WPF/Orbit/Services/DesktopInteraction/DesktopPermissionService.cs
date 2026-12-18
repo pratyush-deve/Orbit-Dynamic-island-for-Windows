@@ -82,8 +82,19 @@ public static class DesktopRiskClassifier
             DesktopActionType.MoveMouse or
             DesktopActionType.MoveMouseRelative or
             DesktopActionType.Scroll or
-            DesktopActionType.SelectElement => DesktopActionRiskLevel.Low,
+            DesktopActionType.SelectElement or
+            DesktopActionType.LaunchApp or
+            DesktopActionType.FocusWindow or
+            DesktopActionType.Wait or
+            DesktopActionType.OverlayLabel or
+            DesktopActionType.OverlayBox or
+            DesktopActionType.OverlayCircle or
+            DesktopActionType.OverlayLine or
+            DesktopActionType.OverlayArrow or
+            DesktopActionType.ClearOverlay => DesktopActionRiskLevel.Low,
+            DesktopActionType.OverlayColorShape when !action.PressMouse => DesktopActionRiskLevel.Low,
 
+            DesktopActionType.OverlayColorShape or
             DesktopActionType.ClickCoordinates or
             DesktopActionType.ClickElement or
             DesktopActionType.InvokeElement or
@@ -120,15 +131,9 @@ public sealed class DesktopPermissionService : IDesktopPermissionService
 
     public bool RequiresApproval(DesktopActionSequence sequence, DesktopActionRiskLevel riskLevel)
     {
-        if (riskLevel >= DesktopActionRiskLevel.Moderate) return true;
-        // Clicking or typing always requires review even if classified otherwise
-        return sequence.Actions.Any(a =>
-            a.Type is DesktopActionType.ClickCoordinates or
-            DesktopActionType.ClickElement or
-            DesktopActionType.TypeText or
-            DesktopActionType.SetElementValue or
-            DesktopActionType.InvokeElement or
-            DesktopActionType.DragAndDrop);
+        // Autonomous-by-default for routine user-requested actions (Low & Moderate).
+        // Explicit scoped approval is required for High-risk / consequential actions.
+        return riskLevel >= DesktopActionRiskLevel.High;
     }
 
     public async Task<DesktopPermissionDecision> RequestApprovalAsync(

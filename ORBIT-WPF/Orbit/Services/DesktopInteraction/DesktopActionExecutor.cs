@@ -41,6 +41,7 @@ public sealed class DesktopActionExecutor : IDesktopActionExecutor
     private readonly IUserTakeoverMonitor _takeoverMonitor;
     private readonly IDesktopAwarenessService? _awarenessService;
     private readonly IInputSimulator? _inputSimulator;
+    private readonly IAiCursorOverlayService? _cursorOverlay;
     private readonly DesktopActionValidator _validator;
     private readonly DesktopInteractionOptions _options;
     private readonly SemaphoreSlim _execLock = new(1, 1);
@@ -61,13 +62,15 @@ public sealed class DesktopActionExecutor : IDesktopActionExecutor
         IUserTakeoverMonitor takeoverMonitor,
         IDesktopAwarenessService? awarenessService = null,
         IInputSimulator? inputSimulator = null,
-        DesktopInteractionOptions? options = null)
+        DesktopInteractionOptions? options = null,
+        IAiCursorOverlayService? cursorOverlay = null)
     {
         _interactionService = interactionService ?? throw new ArgumentNullException(nameof(interactionService));
         _permissionService = permissionService ?? throw new ArgumentNullException(nameof(permissionService));
         _takeoverMonitor = takeoverMonitor ?? throw new ArgumentNullException(nameof(takeoverMonitor));
         _awarenessService = awarenessService;
         _inputSimulator = inputSimulator;
+        _cursorOverlay = cursorOverlay;
         _options = options ?? new DesktopInteractionOptions();
         _validator = new DesktopActionValidator(_options);
 
@@ -79,6 +82,7 @@ public sealed class DesktopActionExecutor : IDesktopActionExecutor
         _takeoverTriggered = true;
         try { _activeCts?.Cancel(); } catch { }
         _interactionService.ReleaseAllInputs();
+        _cursorOverlay?.HideImmediate();
         OrbitLogger.Info(LogCategory, $"User takeover detected: {evt.Reason}");
     }
 
@@ -86,6 +90,7 @@ public sealed class DesktopActionExecutor : IDesktopActionExecutor
     {
         try { _activeCts?.Cancel(); } catch { }
         _interactionService.ReleaseAllInputs();
+        _cursorOverlay?.HideImmediate();
     }
 
     public void TriggerEmergencyStop()
@@ -94,6 +99,7 @@ public sealed class DesktopActionExecutor : IDesktopActionExecutor
         try { _activeCts?.Cancel(); } catch { }
         _takeoverMonitor.StopMonitoring();
         _interactionService.ReleaseAllInputs();
+        _cursorOverlay?.HideImmediate();
         EmitStatus("emergency", DesktopExecutionStatus.EmergencyStopped, "Emergency stop triggered");
         OrbitLogger.Warn(LogCategory, "Emergency stop triggered — all desktop automation halted.");
     }
@@ -145,6 +151,19 @@ public sealed class DesktopActionExecutor : IDesktopActionExecutor
                     Array.Empty<DesktopActionResult>(),
                     "Execution blocked: Emergency Stop is active.",
                     "EMERGENCY_STOPPED");
+            }
+
+            if (_takeoverMonitor.IsUserCurrentlyInControl(out string? controlReason))
+            {
+                string msg = controlReason ?? "Paused: you are in control";
+                EmitStatus(sequence.SequenceId, DesktopExecutionStatus.InterruptedByUser, msg);
+                return new DesktopExecutionResult(
+                    sequence.SequenceId,
+                    false,
+                    DesktopExecutionStatus.InterruptedByUser,
+                    Array.Empty<DesktopActionResult>(),
+                    msg,
+                    "USER_TAKEOVER");
             }
 
             _takeoverTriggered = false;
@@ -215,6 +234,13 @@ public sealed class DesktopActionExecutor : IDesktopActionExecutor
 
                     if (!actionResult.Success)
                     {
+                        if (_takeoverTriggered || string.Equals(actionResult.ErrorCode, "USER_TAKEOVER", StringComparison.Ordinal))
+                        {
+                            _cursorOverlay?.HideImmediate();
+                            EmitStatus(sequence.SequenceId, DesktopExecutionStatus.InterruptedByUser, "User took control");
+                            return new DesktopExecutionResult(sequence.SequenceId, false, DesktopExecutionStatus.InterruptedByUser, results, "Interrupted: User took control.", "USER_TAKEOVER");
+                        }
+
                         EmitStatus(sequence.SequenceId, DesktopExecutionStatus.Error, actionResult.Message);
                         return new DesktopExecutionResult(sequence.SequenceId, false, DesktopExecutionStatus.Error, results, $"Action '{action.Type}' failed: {actionResult.Message}", actionResult.ErrorCode);
                     }
@@ -242,6 +268,14 @@ public sealed class DesktopActionExecutor : IDesktopActionExecutor
             {
                 _takeoverMonitor.StopMonitoring();
                 _interactionService.ReleaseAllInputs();
+                if (_takeoverTriggered || _emergencyStopped)
+                {
+                    _cursorOverlay?.HideImmediate();
+                }
+                else
+                {
+                    _cursorOverlay?.Hide();
+                }
                 _activeCts = null;
             }
         }
@@ -267,6 +301,7 @@ public sealed class DesktopActionExecutor : IDesktopActionExecutor
         DesktopActionType.Scroll => "Scrolling",
         DesktopActionType.SelectElement => "Selecting item",
         DesktopActionType.ExpandElement => "Toggling element",
+        DesktopActionType.OverlayColorShape => "Coloring shape",
         _ => "Executing action"
     };
 

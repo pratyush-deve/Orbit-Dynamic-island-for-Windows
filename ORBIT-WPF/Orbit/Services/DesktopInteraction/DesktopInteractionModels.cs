@@ -20,7 +20,17 @@ public enum DesktopActionType
     InvokeElement,
     SelectElement,
     ExpandElement,
-    SetElementValue
+    SetElementValue,
+    LaunchApp,
+    FocusWindow,
+    Wait,
+    OverlayLabel,
+    OverlayBox,
+    OverlayCircle,
+    OverlayLine,
+    OverlayArrow,
+    OverlayColorShape,
+    ClearOverlay
 }
 
 public enum DesktopMouseButton
@@ -83,7 +93,17 @@ public sealed record DesktopAction(
     IReadOnlyList<string>? Keys = null,
     string? Text = null,
     bool? Expand = null,
-    string? Reason = null);
+    string? Reason = null,
+    int? WaitMs = null,
+    long? WindowHandle = null,
+    string? AppQuery = null,
+    bool UseNormalizedCoordinates = false,
+    int? Width = null,
+    int? Height = null,
+    string? Color = null,
+    string? ShapeKind = null,
+    bool AnimateFill = false,
+    bool PressMouse = false);
 
 public sealed record DesktopActionSequence(
     string SequenceId,
@@ -113,7 +133,11 @@ public sealed record DesktopInteractionOptions(
     int MaxScrollDelta = 2400,
     int MaxDragDurationMs = 3000,
     int ApprovalTimeoutMs = 45_000,
-    int TypingDelayMs = 15);
+    int TypingDelayMs = 15,
+    int MinCursorGlideDurationMs = 340,
+    int MaxCursorGlideDurationMs = 820,
+    int CursorGlideFrameMs = 15,
+    int ColoringFrameMs = 24);
 
 public sealed record VirtualScreenBounds(int Left, int Top, int Width, int Height)
 {

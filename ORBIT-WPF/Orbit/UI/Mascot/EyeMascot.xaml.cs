@@ -201,6 +201,54 @@ public partial class EyeMascot : UserControl
 
     private bool _isGlowEnabled = true;
     private bool _isTrackingCursor = false;
+    private bool _isMicModeActive = false;
+
+    public bool IsMicModeActive => _isMicModeActive;
+
+    /// <summary>
+    /// Replaces the mascot's eyes with a glowing pulsing microphone while the mic is active,
+    /// and restores normal eyes when microphone capture stops.
+    /// </summary>
+    public void SetMicMode(bool active)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => SetMicMode(active));
+            return;
+        }
+
+        if (_isMicModeActive == active) return;
+        _isMicModeActive = active;
+
+        if (active)
+        {
+            EyesRowPanel.Visibility = Visibility.Collapsed;
+            MouthPath.Visibility = Visibility.Collapsed;
+            MicIndicatorContainer.Visibility = Visibility.Visible;
+            MicIndicatorContainer.Opacity = 1.0;
+
+            var pulse = new DoubleAnimation(0.95, 1.12, TimeSpan.FromMilliseconds(700))
+            {
+                AutoReverse = true,
+                RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+            };
+            MicIndicatorScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, pulse);
+            MicIndicatorScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, pulse);
+        }
+        else
+        {
+            MicIndicatorScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, null);
+            MicIndicatorScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, null);
+            MicIndicatorScale.ScaleX = 1.0;
+            MicIndicatorScale.ScaleY = 1.0;
+            MicIndicatorContainer.Opacity = 0.0;
+            MicIndicatorContainer.Visibility = Visibility.Collapsed;
+
+            EyesRowPanel.Visibility = Visibility.Visible;
+            MouthPath.Visibility = Visibility.Visible;
+        }
+    }
 
     /// <summary>
     /// Pure facial features mascot component (eyes, purple iris glow, and tiny smile).
