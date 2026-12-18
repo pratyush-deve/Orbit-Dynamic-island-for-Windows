@@ -138,12 +138,57 @@ public sealed class DesktopActionValidator
 
             case DesktopActionType.OverlayBox:
             case DesktopActionType.OverlayCircle:
-            case DesktopActionType.OverlayColorShape:
                 if (!action.X.HasValue || !action.Y.HasValue || !action.Width.HasValue || !action.Height.HasValue)
                     return new DesktopValidationResult(false, $"{action.Type} requires X, Y, Width, and Height (0..1000).");
                 if (action.X.Value < 0 || action.X.Value > 1000 || action.Y.Value < 0 || action.Y.Value > 1000 ||
                     action.Width.Value < 1 || action.Width.Value > 1000 || action.Height.Value < 1 || action.Height.Value > 1000)
                     return new DesktopValidationResult(false, $"{action.Type} bounds must be within 0..1000.");
+                break;
+
+            case DesktopActionType.OverlayColorShape:
+                if (action.PathPoints != null && action.PathPoints.Count > 0)
+                {
+                    if (action.PathPoints.Count < 3)
+                        return new DesktopValidationResult(false, "OverlayColorShape with 'points' requires at least 3 vertices.");
+                    if (action.PathPoints.Count > 120)
+                        return new DesktopValidationResult(false, "OverlayColorShape exceeds maximum of 120 vertices.");
+                    foreach (var (px, py) in action.PathPoints)
+                    {
+                        if (px < 0 || px > 1000 || py < 0 || py > 1000)
+                            return new DesktopValidationResult(false, "OverlayColorShape points must be within 0..1000.");
+                    }
+                }
+                else
+                {
+                    if (!action.X.HasValue || !action.Y.HasValue || !action.Width.HasValue || !action.Height.HasValue)
+                        return new DesktopValidationResult(false, "OverlayColorShape requires 'points' or X, Y, Width, Height (0..1000).");
+                    if (action.X.Value < 0 || action.X.Value > 1000 || action.Y.Value < 0 || action.Y.Value > 1000 ||
+                        action.Width.Value < 1 || action.Width.Value > 1000 || action.Height.Value < 1 || action.Height.Value > 1000)
+                        return new DesktopValidationResult(false, "OverlayColorShape bounds must be within 0..1000.");
+                }
+                break;
+
+            case DesktopActionType.DrawPath:
+                if (action.PathPoints != null && action.PathPoints.Count > 0)
+                {
+                    if (action.PathPoints.Count < 2)
+                        return new DesktopValidationResult(false, "DrawPath requires at least 2 points.");
+                    if (action.PathPoints.Count > 120)
+                        return new DesktopValidationResult(false, "DrawPath exceeds maximum of 120 control points.");
+                    foreach (var (px, py) in action.PathPoints)
+                    {
+                        if (px < 0 || px > 1000 || py < 0 || py > 1000)
+                            return new DesktopValidationResult(false, "DrawPath points must be within 0..1000.");
+                    }
+                }
+                else
+                {
+                    if (!action.X.HasValue || !action.Y.HasValue || !action.Width.HasValue || !action.Height.HasValue)
+                        return new DesktopValidationResult(false, "DrawPath requires either 'points' or preset bounds (x, y, width, height).");
+                    if (action.X.Value < 0 || action.X.Value > 1000 || action.Y.Value < 0 || action.Y.Value > 1000 ||
+                        action.Width.Value < 1 || action.Width.Value > 1000 || action.Height.Value < 1 || action.Height.Value > 1000)
+                        return new DesktopValidationResult(false, "DrawPath bounds must be within 0..1000.");
+                }
                 break;
 
             case DesktopActionType.OverlayLine:

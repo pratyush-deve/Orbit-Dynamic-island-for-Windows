@@ -42,6 +42,7 @@ public sealed class DesktopInteractionToolProvider : IDesktopInteractionToolProv
     public const string ToolClickCoordinates = "click_coordinates";
     public const string ToolDoubleClick = "double_click";
     public const string ToolRightClick = "right_click";
+    public const string ToolDrag = "drag";
     public const string ToolTypeText = "type_text";
     public const string ToolKeyboardShortcut = "keyboard_shortcut";
     public const string ToolScroll = "scroll";
@@ -55,6 +56,7 @@ public sealed class DesktopInteractionToolProvider : IDesktopInteractionToolProv
     public const string ToolLine = "line";
     public const string ToolArrow = "arrow";
     public const string ToolColorShape = "color_shape";
+    public const string ToolDrawPath = "draw_path";
     public const string ToolClearOverlay = "clear_overlay";
     public const string ToolGetExecutionStatus = "get_execution_status";
     public const string ToolCancelExecution = "cancel_execution";
@@ -115,6 +117,14 @@ public sealed class DesktopInteractionToolProvider : IDesktopInteractionToolProv
             ["x"] = new("integer", "X coordinate", true),
             ["y"] = new("integer", "Y coordinate", true),
             ["reason"] = new("string", "Why right-click is needed")
+        }),
+        new(ToolDrag, "Hold left mouse button and smoothly drag from (x, y) to (endX, endY) in 0..1000 normalized coordinates.", new Dictionary<string, DesktopAwarenessToolParam>
+        {
+            ["x"] = new("integer", "Start X (0..1000)", true),
+            ["y"] = new("integer", "Start Y (0..1000)", true),
+            ["endX"] = new("integer", "End X (0..1000)", true),
+            ["endY"] = new("integer", "End Y (0..1000)", true),
+            ["reason"] = new("string", "Why drag is needed")
         }),
         new(ToolTypeText, "Enter text into the approved target or focused non-password input field.", new Dictionary<string, DesktopAwarenessToolParam>
         {
@@ -207,16 +217,33 @@ public sealed class DesktopInteractionToolProvider : IDesktopInteractionToolProv
             ["text"] = new("string", "Optional card label text"),
             ["color"] = new("string", "Optional color")
         }),
-        new(ToolColorShape, "Animate the cursor physically coloring/shading inside a box or circle at 0..1000 normalized coordinates with expressive diagonal brush strokes.", new Dictionary<string, DesktopAwarenessToolParam>
+        new(ToolColorShape, "Calculate interior coordinates of an already-drawn outline (circle, box, or custom points polygon) and color it edge-to-edge with animated cursor brush strokes.", new Dictionary<string, DesktopAwarenessToolParam>
         {
-            ["shape"] = new("string", "Shape kind: 'circle' or 'box' (default 'circle')"),
-            ["x"] = new("integer", "Normalized top-left X (0..1000)", true),
-            ["y"] = new("integer", "Normalized top-left Y (0..1000)", true),
-            ["width"] = new("integer", "Normalized width (1..1000)", true),
-            ["height"] = new("integer", "Normalized height (1..1000)", true),
+            ["shape"] = new("string", "Shape kind: 'circle', 'box', or 'polygon' (default 'circle')"),
+            ["points"] = new("array", "Optional polygon vertices [{x, y}, ...] (0..1000) for arbitrary shapes"),
+            ["x"] = new("integer", "Normalized top-left X (0..1000)"),
+            ["y"] = new("integer", "Normalized top-left Y (0..1000)"),
+            ["width"] = new("integer", "Normalized width (1..1000)"),
+            ["height"] = new("integer", "Normalized height (1..1000)"),
             ["color"] = new("string", "Color name (purple, red, green, blue, cyan, yellow, orange, pink, #RRGGBB)"),
             ["text"] = new("string", "Optional card label text"),
-            ["pressMouse"] = new("boolean", "Set true ONLY when coloring inside an actual drawing canvas app like MS Paint; leave false for live screen overlay coloring")
+            ["drawOutline"] = new("boolean", "Default false (assumes outline was already drawn and confirmed first)"),
+            ["pressMouse"] = new("boolean", "Optional override: auto-true when MS Paint is active, auto-false for screen overlay")
+        }),
+        new(ToolDrawPath, "Draw a smooth curve, arc, smile, circle, or custom polyline with animated purple AI cursor. Auto-holds mouse down when MS Paint is active; otherwise simulates live drawing on the screen overlay.", new Dictionary<string, DesktopAwarenessToolParam>
+        {
+            ["points"] = new("array", "Optional array of {x, y} control points in 0..1000 coords for freehand curves"),
+            ["preset"] = new("string", "Optional preset curve: 'circle', 'arc', 'smile', 'frown', or 'box' (uses x, y, width, height)"),
+            ["x"] = new("integer", "Preset top-left X (0..1000)"),
+            ["y"] = new("integer", "Preset top-left Y (0..1000)"),
+            ["width"] = new("integer", "Preset width (1..1000)"),
+            ["height"] = new("integer", "Preset height (1..1000)"),
+            ["startAngle"] = new("number", "Optional arc start angle in degrees"),
+            ["endAngle"] = new("number", "Optional arc end angle in degrees"),
+            ["smooth"] = new("boolean", "Smooth points with Catmull-Rom curve interpolation (default true)"),
+            ["color"] = new("string", "Optional overlay stroke color"),
+            ["text"] = new("string", "Optional card label text"),
+            ["pressMouse"] = new("boolean", "Optional override: auto-true when MS Paint is active, auto-false for screen overlay")
         }),
         new(ToolClearOverlay, "Clear all live floating cards, labels, boxes, and lines from the screen.", new Dictionary<string, DesktopAwarenessToolParam>()),
         new(ToolGetExecutionStatus, "Get current desktop execution status and emergency-stop state.", new Dictionary<string, DesktopAwarenessToolParam>()),
@@ -226,9 +253,9 @@ public sealed class DesktopInteractionToolProvider : IDesktopInteractionToolProv
     private static readonly HashSet<string> AllowedTools = new(StringComparer.Ordinal)
     {
         ToolListInstalledApps, ToolListOpenWindows, ToolLaunchApp, ToolFocusWindow,
-        ToolMoveMouse, ToolClickElement, ToolClickCoordinates, ToolDoubleClick, ToolRightClick,
+        ToolMoveMouse, ToolClickElement, ToolClickCoordinates, ToolDoubleClick, ToolRightClick, ToolDrag,
         ToolTypeText, ToolKeyboardShortcut, ToolScroll, ToolInvokeElement, ToolSelectElement,
-        ToolExpandElement, ToolWait, ToolLabel, ToolBox, ToolCircle, ToolLine, ToolArrow, ToolColorShape, ToolClearOverlay,
+        ToolExpandElement, ToolWait, ToolLabel, ToolBox, ToolCircle, ToolLine, ToolArrow, ToolColorShape, ToolDrawPath, ToolClearOverlay,
         ToolGetExecutionStatus, ToolCancelExecution
     };
 
@@ -333,9 +360,9 @@ public sealed class DesktopInteractionToolProvider : IDesktopInteractionToolProv
             return new DesktopAwarenessToolResult("desktop_batch", false, ErrorMessage: "Batch cannot be empty.");
         }
 
-        if (steps.Count > 8)
+        if (steps.Count > 20)
         {
-            return new DesktopAwarenessToolResult("desktop_batch", false, ErrorMessage: "Batch exceeds maximum of 8 steps.");
+            return new DesktopAwarenessToolResult("desktop_batch", false, ErrorMessage: "Batch exceeds maximum of 20 steps.");
         }
 
         try
@@ -398,10 +425,15 @@ public sealed class DesktopInteractionToolProvider : IDesktopInteractionToolProv
         sb.AppendLine("To open an app (e.g. Notepad, Calculator, Chrome, Camera, Settings), use launch_app directly instead of clicking the Start Menu.");
         sb.AppendLine("To close an active app (e.g. Camera), focus_window if needed and use keyboard_shortcut [\"alt\",\"f4\"] or click its Close button.");
         sb.AppendLine("When clicking search bars, inputs, or buttons so the user sees live cursor movement and live typing, use click_coordinates (with 0..1000 centerX/centerY from uiHints or screenshot) followed by type_text and keyboard_shortcut (e.g. [\"enter\"]).");
-        sb.AppendLine("To draw live shapes/cards on screen (cards/labels, boxes/rectangles, circles/ellipses, arrows, lines), use label, box, circle, arrow, line, color_shape, and clear_overlay (0..1000 normalized coordinates, with optional color).");
-        sb.AppendLine("Whenever the user asks to color, shade, or fill inside a shape (e.g., 'color inside a circle', 'draw a box and color it red', 'color within that shape'), use color_shape (or set \"fill\":true on box/circle) so the cursor physically glides over and animates brush strokes coloring inside the shape!");
-        sb.AppendLine("All coordinate actions (move_mouse, click_coordinates, double_click, right_click, label, box, circle, arrow, line, color_shape) in batched steps use 0..1000 normalized screen space matching the screenshot and uiHints.");
-        sb.AppendLine("Prefer batched steps (1..8 actions) when predictable:");
+        sb.AppendLine("To draw live shapes/cards/curves on screen (cards/labels, boxes, circles, arrows, lines, curves/smiles), use label, box, circle, arrow, line, draw_path, color_shape, and clear_overlay (0..1000 normalized coordinates, with optional color).");
+        sb.AppendLine("DRAWING MODE: draw_path, circle, box, line, and color_shape automatically animate the purple AI cursor tracing/drawing in real time! When MS Paint is the active foreground window, they automatically hold left-click and draw directly onto the MS Paint canvas (and you can also use drag). When MS Paint is NOT open, they simulate the drawing live on the transparent screen overlay without clicking/dragging desktop windows.");
+        sb.AppendLine("To draw a smiley face or curved shapes, combine draw_path (e.g. preset:'circle' for head, small circle/dot for eyes, preset:'smile' for curved smile, or custom smooth points array).");
+        sb.AppendLine("DRAWING & COLORING WORKFLOW (MANDATORY 2-PHASE RULE): Whenever the user asks to draw AND color/fill something (e.g. 'draw a smiley face and color it', 'draw a house and color the roof'):");
+        sb.AppendLine("  1. PHASE 1 (OUTLINE FIRST): In your FIRST batch, draw ONLY the complete outline of the entire final picture using draw_path, circle, box, and/or line. Do NOT include color_shape or fill:true in Phase 1.");
+        sb.AppendLine("  2. CONFIRM OUTLINE SCREENSHOT: Wait for the automatic post-action screenshot after Phase 1 and visually verify that the entire outline looks right.");
+        sb.AppendLine("  3. PHASE 2 (EDGE-TO-EDGE COLORING): Only AFTER confirming the outline screenshot, issue color_shape step(s) using the exact coordinates (x, y, width, height or points polygon) of the confirmed outline(s) to fill them edge-to-edge. Then inspect the final automatic post-action screenshot to confirm the finished colored picture before giving your final reply.");
+        sb.AppendLine("All coordinate actions (move_mouse, click_coordinates, double_click, right_click, drag, label, box, circle, arrow, line, draw_path, color_shape) in batched steps use 0..1000 normalized screen space matching the screenshot and uiHints.");
+        sb.AppendLine("Prefer batched steps (1..20 actions) when predictable (e.g. draw complete outlines or multi-stroke drawings in fewer turns):");
         sb.AppendLine("{\"orbit_tool_call\":{\"request_id\":\"id\",\"steps\":[{\"action\":\"launch_app\",\"arguments\":{\"app\":\"chrome\"}},{\"action\":\"wait\",\"arguments\":{\"ms\":400}}]}}");
         sb.AppendLine("Single-tool form is also accepted: {\"orbit_tool_call\":{\"name\":\"<tool_name>\",\"arguments\":{...}}}");
         foreach (var def in Definitions)
@@ -467,17 +499,61 @@ public sealed class DesktopInteractionToolProvider : IDesktopInteractionToolProv
 
             case ToolColorShape:
             {
-                int w = ReadOptionalInt(args, "width") ?? ReadOptionalInt(args, "w") ?? throw new ArgumentException("Missing required 'width'.");
+                var pts = ReadPointArray(args, "points");
+                string shapeKind = ReadString(args, "shape") ?? (pts != null ? "polygon" : "circle");
+                bool? pressMouse = ReadOptionalBool(args, "pressMouse");
+                bool drawOutline = ReadOptionalBool(args, "drawOutline") ?? false;
+
+                if (pts != null)
+                {
+                    return new DesktopAction(actionId, DesktopActionType.OverlayColorShape,
+                        PathPoints: pts, Text: ReadString(args, "text"), Color: ReadString(args, "color"),
+                        ShapeKind: shapeKind,
+                        AnimateFill: true,
+                        SmoothPath: !drawOutline,
+                        PressMouse: pressMouse,
+                        Reason: reason ?? $"Color inside {shapeKind}");
+                }
+
+                int w = ReadOptionalInt(args, "width") ?? ReadOptionalInt(args, "w") ?? throw new ArgumentException("Missing required 'width' or 'points'.");
                 int h = ReadOptionalInt(args, "height") ?? ReadOptionalInt(args, "h") ?? w;
-                string shapeKind = ReadString(args, "shape") ?? "circle";
-                bool pressMouse = ReadOptionalBool(args, "pressMouse") ?? false;
                 return new DesktopAction(actionId, DesktopActionType.OverlayColorShape,
                     X: ReadRequiredInt(args, "x"), Y: ReadRequiredInt(args, "y"),
                     Width: w, Height: h, Text: ReadString(args, "text"), Color: ReadString(args, "color"),
                     ShapeKind: shapeKind,
                     AnimateFill: true,
+                    SmoothPath: !drawOutline,
                     PressMouse: pressMouse,
                     Reason: reason ?? $"Color inside {shapeKind}");
+            }
+
+            case ToolDrawPath:
+            {
+                var pts = ReadPointArray(args, "points");
+                string? preset = ReadString(args, "preset") ?? ReadString(args, "shape");
+                bool smooth = ReadOptionalBool(args, "smooth") ?? true;
+                bool? pressMouse = ReadOptionalBool(args, "pressMouse");
+                double? startAngle = ReadOptionalDouble(args, "startAngle");
+                double? endAngle = ReadOptionalDouble(args, "endAngle");
+                double thickness = ReadOptionalDouble(args, "thickness") ?? 4.0;
+
+                if (pts != null)
+                {
+                    return new DesktopAction(actionId, DesktopActionType.DrawPath,
+                        PathPoints: pts, SmoothPath: smooth, Text: ReadString(args, "text"),
+                        Color: ReadString(args, "color"), PressMouse: pressMouse,
+                        StrokeThickness: thickness, Reason: reason ?? "Draw smooth curve path");
+                }
+
+                int w = ReadOptionalInt(args, "width") ?? ReadOptionalInt(args, "w") ?? throw new ArgumentException("DrawPath requires 'points' or preset 'width'.");
+                int h = ReadOptionalInt(args, "height") ?? ReadOptionalInt(args, "h") ?? w;
+                return new DesktopAction(actionId, DesktopActionType.DrawPath,
+                    X: ReadRequiredInt(args, "x"), Y: ReadRequiredInt(args, "y"),
+                    Width: w, Height: h, ShapeKind: preset ?? "arc",
+                    StartAngleDeg: startAngle, EndAngleDeg: endAngle,
+                    SmoothPath: smooth, Text: ReadString(args, "text"),
+                    Color: ReadString(args, "color"), PressMouse: pressMouse,
+                    StrokeThickness: thickness, Reason: reason ?? $"Draw {preset ?? "arc"}");
             }
 
             case ToolLine:
@@ -517,6 +593,16 @@ public sealed class DesktopInteractionToolProvider : IDesktopInteractionToolProv
                     X: ReadRequiredInt(args, "x"), Y: ReadRequiredInt(args, "y"),
                     Button: DesktopMouseButton.Right, ClickCount: 1,
                     Reason: reason, UseNormalizedCoordinates: useNormalized);
+
+            case ToolDrag:
+            {
+                int endX = ReadOptionalInt(args, "endX") ?? ReadOptionalInt(args, "x2") ?? throw new ArgumentException("Missing required 'endX'.");
+                int endY = ReadOptionalInt(args, "endY") ?? ReadOptionalInt(args, "y2") ?? throw new ArgumentException("Missing required 'endY'.");
+                return new DesktopAction(actionId, DesktopActionType.DragAndDrop,
+                    X: ReadRequiredInt(args, "x"), Y: ReadRequiredInt(args, "y"),
+                    EndX: endX, EndY: endY, Button: DesktopMouseButton.Left,
+                    Reason: reason ?? "Drag", UseNormalizedCoordinates: useNormalized);
+            }
 
             case ToolScroll:
                 return new DesktopAction(actionId, DesktopActionType.Scroll,
@@ -631,6 +717,42 @@ public sealed class DesktopInteractionToolProvider : IDesktopInteractionToolProv
         args.Value.TryGetProperty(key, out var p) && (p.ValueKind == JsonValueKind.True || p.ValueKind == JsonValueKind.False)
             ? p.GetBoolean()
             : null;
+
+    private static double? ReadOptionalDouble(JsonElement? args, string key) =>
+        args.HasValue && args.Value.ValueKind == JsonValueKind.Object &&
+        args.Value.TryGetProperty(key, out var p) && p.ValueKind == JsonValueKind.Number && p.TryGetDouble(out double v)
+            ? v
+            : null;
+
+    private static IReadOnlyList<(int X, int Y)>? ReadPointArray(JsonElement? args, string key)
+    {
+        if (!args.HasValue || args.Value.ValueKind != JsonValueKind.Object ||
+            !args.Value.TryGetProperty(key, out var p) || p.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var list = new List<(int X, int Y)>();
+        foreach (var item in p.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.Object &&
+                item.TryGetProperty("x", out var px) && px.TryGetInt32(out int x) &&
+                item.TryGetProperty("y", out var py) && py.TryGetInt32(out int y))
+            {
+                list.Add((x, y));
+            }
+            else if (item.ValueKind == JsonValueKind.Array && item.GetArrayLength() >= 2 &&
+                     item[0].TryGetInt32(out int ax) && item[1].TryGetInt32(out int ay))
+            {
+                list.Add((ax, ay));
+            }
+            else
+            {
+                throw new ArgumentException($"Each item in '{key}' must be {{x, y}} or [x, y].");
+            }
+        }
+        return list;
+    }
 
     private static DesktopMouseButton ReadButton(JsonElement? args) =>
         (ReadString(args, "button")?.ToLowerInvariant()) switch

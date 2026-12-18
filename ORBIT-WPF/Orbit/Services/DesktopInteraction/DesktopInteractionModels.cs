@@ -30,6 +30,7 @@ public enum DesktopActionType
     OverlayLine,
     OverlayArrow,
     OverlayColorShape,
+    DrawPath,
     ClearOverlay
 }
 
@@ -103,7 +104,12 @@ public sealed record DesktopAction(
     string? Color = null,
     string? ShapeKind = null,
     bool AnimateFill = false,
-    bool PressMouse = false);
+    bool? PressMouse = null,
+    IReadOnlyList<(int X, int Y)>? PathPoints = null,
+    double? StartAngleDeg = null,
+    double? EndAngleDeg = null,
+    bool SmoothPath = true,
+    double StrokeThickness = 4.0);
 
 public sealed record DesktopActionSequence(
     string SequenceId,
@@ -127,8 +133,8 @@ public sealed record DesktopExecutionResult(
     string? ErrorCode = null);
 
 public sealed record DesktopInteractionOptions(
-    int MaxActionsPerSequence = 10,
-    int MaxSequenceDurationMs = 30_000,
+    int MaxActionsPerSequence = 20,
+    int MaxSequenceDurationMs = 60_000,
     int MaxTextLength = 1000,
     int MaxScrollDelta = 2400,
     int MaxDragDurationMs = 3000,

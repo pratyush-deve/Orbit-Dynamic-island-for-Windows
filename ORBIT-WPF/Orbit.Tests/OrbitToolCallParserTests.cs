@@ -147,11 +147,18 @@ public sealed class OrbitToolCallParserTests
         var emptySteps = OrbitToolCallParser.Parse("{\"orbit_tool_call\":{\"steps\":[]}}");
         Assert.Equal(OrbitToolCallParseStatus.InvalidSchema, emptySteps.Status);
 
-        var nineSteps = OrbitToolCallParser.Parse(
+        var twentySteps = OrbitToolCallParser.Parse(
             "{\"orbit_tool_call\":{\"steps\":[" +
-            string.Join(",", Enumerable.Repeat("{\"action\":\"wait\"}", 9)) +
+            string.Join(",", Enumerable.Repeat("{\"action\":\"wait\"}", 20)) +
             "]}}");
-        Assert.Equal(OrbitToolCallParseStatus.InvalidSchema, nineSteps.Status);
+        Assert.Equal(OrbitToolCallParseStatus.Parsed, twentySteps.Status);
+        Assert.Equal(20, twentySteps.Envelope!.Steps.Count);
+
+        var twentyOneSteps = OrbitToolCallParser.Parse(
+            "{\"orbit_tool_call\":{\"steps\":[" +
+            string.Join(",", Enumerable.Repeat("{\"action\":\"wait\"}", 21)) +
+            "]}}");
+        Assert.Equal(OrbitToolCallParseStatus.InvalidSchema, twentyOneSteps.Status);
 
         var missingName = OrbitToolCallParser.Parse("{\"orbit_tool_call\":{\"arguments\":{}}}");
         Assert.Equal(OrbitToolCallParseStatus.InvalidSchema, missingName.Status);

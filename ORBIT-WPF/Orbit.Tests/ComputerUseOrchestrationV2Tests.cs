@@ -213,13 +213,19 @@ public sealed class ComputerUseOrchestrationV2Tests
     [Fact]
     public async Task LiveOverlayAndSmoothCursorGlide_ExecuteThroughBatchExecutor()
     {
+        var fastOpts = new DesktopInteractionOptions(
+            MinCursorGlideDurationMs: 30,
+            MaxCursorGlideDurationMs: 60,
+            CursorGlideFrameMs: 0,
+            ColoringFrameMs: 0);
         var sim = new StubGlideInputSimulator();
         var uia = new StubUiaInteraction();
         var overlay = new StubVisualOverlay();
-        var interaction = new DesktopInteractionService(sim, uia, visualOverlay: overlay);
+        var cursorOverlay = new StubCursorOverlay();
+        var interaction = new DesktopInteractionService(sim, uia, fastOpts, cursorOverlay: cursorOverlay, visualOverlay: overlay, isPaintCanvasActive: () => false);
         var perms = new DesktopPermissionService(uiPromptHandler: (req, _) =>
             Task.FromResult(new DesktopPermissionDecision(req.RequestId, req.Sequence.SequenceId, true)));
-        var executor = new DesktopActionExecutor(interaction, perms, new StubTakeoverMonitor(), inputSimulator: sim);
+        var executor = new DesktopActionExecutor(interaction, perms, new StubTakeoverMonitor(), inputSimulator: sim, cursorOverlay: cursorOverlay);
         var provider = new DesktopInteractionToolProvider(executor, uia);
 
         using var moveDoc = JsonDocument.Parse("{\"x\":500,\"y\":500}");
@@ -238,13 +244,57 @@ public sealed class ComputerUseOrchestrationV2Tests
         }, "overlay-batch-1");
 
         Assert.True(res.Success);
-        Assert.True(sim.MoveCount >= 12); // Slower, multi-step eased cursor glide!
-        Assert.InRange(sim.LastX, 958, 962);
-        Assert.InRange(sim.LastY, 538, 542);
+        Assert.True(sim.MoveCount >= 12); // Smooth live cursor glide + live simulated outline drawing!
+        Assert.Equal(0, sim.MouseDownCount); // Simulated screen overlay drawing NEVER holds real mouse button down!
         Assert.Contains("label:500,220:Human:cyan", overlay.Events);
-        Assert.Contains("box:420,250,160,220:Face:", overlay.Events);
-        Assert.Contains("circle:300,300,120,120:Target:green", overlay.Events);
-        Assert.Contains("arrow:100,100->300,300:Look here:#EF4444", overlay.Events);
+        Assert.Contains("beginPath:Face:", overlay.Events);
+        Assert.Contains("beginPath:Target:green", overlay.Events);
+        Assert.Contains("beginPath:Look here:#EF4444", overlay.Events);
+        Assert.Contains("completePath:arrow=True", overlay.Events);
+        Assert.Contains("coloring:True:green", cursorOverlay.Events);
+    }
+
+    [Fact]
+    public async Task DrawPath_SimulatesOverlayNormally_AndHoldsMouseOnlyInMsPaint()
+    {
+        var fastOpts = new DesktopInteractionOptions(
+            MinCursorGlideDurationMs: 20,
+            MaxCursorGlideDurationMs: 40,
+            CursorGlideFrameMs: 0,
+            ColoringFrameMs: 0);
+
+        // 1. Normal mode (not MS Paint): simulates curve drawing on screen overlay without holding mouse down
+        var simNormal = new StubGlideInputSimulator();
+        var uia = new StubUiaInteraction();
+        var overlay = new StubVisualOverlay();
+        var cursorNormal = new StubCursorOverlay();
+        var svcNormal = new DesktopInteractionService(simNormal, uia, fastOpts, cursorOverlay: cursorNormal, visualOverlay: overlay, isPaintCanvasActive: () => false);
+        var perms = new DesktopPermissionService(uiPromptHandler: (req, _) =>
+            Task.FromResult(new DesktopPermissionDecision(req.RequestId, req.Sequence.SequenceId, true)));
+        var execNormal = new DesktopActionExecutor(svcNormal, perms, new StubTakeoverMonitor(), inputSimulator: simNormal, cursorOverlay: cursorNormal);
+        var provNormal = new DesktopInteractionToolProvider(execNormal, uia);
+
+        using var smileDoc = JsonDocument.Parse("{\"preset\":\"smile\",\"x\":380,\"y\":420,\"width\":240,\"height\":140,\"color\":\"yellow\",\"text\":\"Smile\"}");
+        var normalRes = await provNormal.InvokeBatchAsync(new[] { ("draw_path", (JsonElement?)smileDoc.RootElement.Clone()) }, "smile-overlay");
+        Assert.True(normalRes.Success);
+        Assert.Equal(0, simNormal.MouseDownCount);
+        Assert.True(overlay.AnimatedPathSegmentCount >= 18);
+        Assert.Contains("coloring:True:yellow", cursorNormal.Events);
+
+        // 2. MS Paint mode: holds left mouse button down, traces smooth Catmull-Rom curve, then releases cleanly
+        var simPaint = new StubGlideInputSimulator();
+        var cursorPaint = new StubCursorOverlay();
+        var svcPaint = new DesktopInteractionService(simPaint, uia, fastOpts, cursorOverlay: cursorPaint, visualOverlay: overlay, isPaintCanvasActive: () => true);
+        var execPaint = new DesktopActionExecutor(svcPaint, perms, new StubTakeoverMonitor(), inputSimulator: simPaint, cursorOverlay: cursorPaint);
+        var provPaint = new DesktopInteractionToolProvider(execPaint, uia);
+
+        using var curveDoc = JsonDocument.Parse("{\"points\":[{\"x\":300,\"y\":500},{\"x\":400,\"y\":600},{\"x\":500,\"y\":500}],\"smooth\":true}");
+        var paintRes = await provPaint.InvokeBatchAsync(new[] { ("draw_path", (JsonElement?)curveDoc.RootElement.Clone()) }, "paint-curve");
+        Assert.True(paintRes.Success);
+        Assert.Equal(1, simPaint.MouseDownCount);
+        Assert.Equal(1, simPaint.MouseUpCount);
+        Assert.Contains("coloring:True:", cursorPaint.Events);
+        Assert.Contains("coloring:False:", cursorPaint.Events);
     }
 
     [Fact]
@@ -258,6 +308,16 @@ public sealed class ComputerUseOrchestrationV2Tests
         {
             double normEllipse = (((nx - cx) / rx) * ((nx - cx) / rx)) + (((ny - cy) / ry) * ((ny - cy) / ry));
             Assert.True(normEllipse <= 1.0, $"Waypoint ({nx},{ny}) fell outside circle (ellipseValue={normEllipse:F3})");
+        }
+
+        // 1b. Verify arbitrary polygon scanline waypoints sweep edge-to-edge inside a triangle
+        var triWaypoints = MouseController.BuildPolygonScanlineWaypoints([(500, 200), (700, 600), (300, 600)]);
+        Assert.True(triWaypoints.Count >= 18);
+        foreach (var (tx, ty) in triWaypoints)
+        {
+            Assert.InRange(ty, 200, 600);
+            double halfSpan = (ty - 200) * 0.5; // Triangle widens linearly from x=500 at y=200 to [300..700] at y=600
+            Assert.InRange(tx, 500 - halfSpan - 2, 500 + halfSpan + 2);
         }
 
         // 2. Verify color_shape executes progressive cursor brush strokes and coloring aura lifecycle
@@ -329,16 +389,22 @@ public sealed class ComputerUseOrchestrationV2Tests
         public int LastX { get; private set; } = 10;
         public int LastY { get; private set; } = 10;
         public int MoveCount { get; private set; }
+        private int _readsSinceMove;
+        public int MouseDownCount { get; private set; }
+        public int MouseUpCount { get; private set; }
         public int SimulateUserNudgeOnMoveNumber { get; set; } = -1;
         public VirtualScreenBounds GetVirtualScreenBounds() => new(0, 0, 1920, 1080);
-        public (int X, int Y) GetCursorPosition() =>
-            (SimulateUserNudgeOnMoveNumber > 0 && MoveCount >= SimulateUserNudgeOnMoveNumber)
+        public (int X, int Y) GetCursorPosition()
+        {
+            _readsSinceMove++;
+            return (SimulateUserNudgeOnMoveNumber > 0 && MoveCount >= SimulateUserNudgeOnMoveNumber && _readsSinceMove >= 2)
                 ? (LastX + 120, LastY + 120)
                 : (LastX, LastY);
-        public bool MoveCursorAbsolute(int x, int y) { LastX = x; LastY = y; MoveCount++; return true; }
+        }
+        public bool MoveCursorAbsolute(int x, int y) { LastX = x; LastY = y; MoveCount++; _readsSinceMove = 0; return true; }
         public bool MoveCursorRelative(int dx, int dy) => true;
-        public bool MouseButtonDown(DesktopMouseButton button) => true;
-        public bool MouseButtonUp(DesktopMouseButton button) => true;
+        public bool MouseButtonDown(DesktopMouseButton button) { MouseDownCount++; return true; }
+        public bool MouseButtonUp(DesktopMouseButton button) { MouseUpCount++; return true; }
         public bool MouseScroll(int deltaX, int deltaY) => true;
         public bool KeyDown(ushort vk) => true;
         public bool KeyUp(ushort vk) => true;
@@ -363,6 +429,7 @@ public sealed class ComputerUseOrchestrationV2Tests
     {
         public List<string> Events { get; } = new();
         public int BrushStrokeCount { get; private set; }
+        public int AnimatedPathSegmentCount { get; private set; }
         public void ShowLabel(int normX, int normY, string text, string? color = null) =>
             Events.Add($"label:{normX},{normY}:{text}:{color}");
         public void ShowBox(int normX, int normY, int normWidth, int normHeight, string? text = null, string? color = null) =>
@@ -373,7 +440,16 @@ public sealed class ComputerUseOrchestrationV2Tests
             Events.Add($"line:{normX1},{normY1},{normX2},{normY2}:{text}:{color}");
         public void ShowArrow(int normX1, int normY1, int normX2, int normY2, string? text = null, string? color = null) =>
             Events.Add($"arrow:{normX1},{normY1}->{normX2},{normY2}:{text}:{color}");
-        public string BeginColorableShape(string shapeKind, int normX, int normY, int normWidth, int normHeight, string? text = null, string? color = null)
+        public string BeginColorableShape(
+            string shapeKind,
+            int normX,
+            int normY,
+            int normWidth,
+            int normHeight,
+            string? text = null,
+            string? color = null,
+            IReadOnlyList<(int NormX, int NormY)>? polygonPoints = null,
+            bool drawOutline = false)
         {
             Events.Add($"begin:{shapeKind}:{normX},{normY},{normWidth},{normHeight}:{text}:{color}");
             return "shape-1";
@@ -381,6 +457,15 @@ public sealed class ComputerUseOrchestrationV2Tests
         public void AddColoringBrushStroke(string shapeId, int fromNormX, int fromNormY, int toNormX, int toNormY, string? color = null)
             => BrushStrokeCount++;
         public void CompleteColorableShape(string shapeId) => Events.Add($"complete:{shapeId}");
+        public string BeginAnimatedPath(string? text = null, string? color = null, double thickness = 4.0)
+        {
+            Events.Add($"beginPath:{text}:{color}");
+            return "path-1";
+        }
+        public void AddAnimatedPathSegment(string pathId, int fromNormX, int fromNormY, int toNormX, int toNormY, string? color = null, double thickness = 4.0)
+            => AnimatedPathSegmentCount++;
+        public void CompleteAnimatedPath(string pathId, bool withArrowHead = false, int tailNormX = 0, int tailNormY = 0, int tipNormX = 0, int tipNormY = 0)
+            => Events.Add($"completePath:arrow={withArrowHead}");
         public void Clear() => Events.Add("clear");
     }
 

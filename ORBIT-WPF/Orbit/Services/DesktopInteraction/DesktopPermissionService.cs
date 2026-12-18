@@ -92,9 +92,11 @@ public static class DesktopRiskClassifier
             DesktopActionType.OverlayLine or
             DesktopActionType.OverlayArrow or
             DesktopActionType.ClearOverlay => DesktopActionRiskLevel.Low,
-            DesktopActionType.OverlayColorShape when !action.PressMouse => DesktopActionRiskLevel.Low,
+            DesktopActionType.OverlayColorShape when action.PressMouse != true => DesktopActionRiskLevel.Low,
+            DesktopActionType.DrawPath when action.PressMouse != true => DesktopActionRiskLevel.Low,
 
             DesktopActionType.OverlayColorShape or
+            DesktopActionType.DrawPath or
             DesktopActionType.ClickCoordinates or
             DesktopActionType.ClickElement or
             DesktopActionType.InvokeElement or

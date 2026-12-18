@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Orbit.Services.DesktopAwareness;
@@ -25,6 +28,13 @@ public sealed class DesktopInteractionService : IDesktopInteractionService
     private readonly IUiAutomationInteractionProvider _uia;
     private readonly IDesktopAppService? _appService;
     private readonly IDesktopVisualOverlayService? _visualOverlay;
+    private readonly Func<bool>? _isPaintCanvasActive;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
     public DesktopInteractionService(
         IInputSimulator simulator,
@@ -32,7 +42,8 @@ public sealed class DesktopInteractionService : IDesktopInteractionService
         DesktopInteractionOptions? options = null,
         IAiCursorOverlayService? cursorOverlay = null,
         IDesktopAppService? appService = null,
-        IDesktopVisualOverlayService? visualOverlay = null)
+        IDesktopVisualOverlayService? visualOverlay = null,
+        Func<bool>? isPaintCanvasActive = null)
     {
         _simulator = simulator ?? throw new ArgumentNullException(nameof(simulator));
         _uia = uia ?? throw new ArgumentNullException(nameof(uia));
@@ -41,6 +52,7 @@ public sealed class DesktopInteractionService : IDesktopInteractionService
         _keyboard = new KeyboardController(_simulator, opts);
         _appService = appService;
         _visualOverlay = visualOverlay;
+        _isPaintCanvasActive = isPaintCanvasActive;
     }
 
     public void ReleaseAllInputs() => _simulator.ReleaseAllHeldInputs();
@@ -149,39 +161,50 @@ public sealed class DesktopInteractionService : IDesktopInteractionService
                 return new DesktopActionResult(action.ActionId, true, "Overlay", $"Displayed live card label '{action.Text}' at ({action.X},{action.Y}).");
 
             case DesktopActionType.OverlayBox:
-                if (_visualOverlay == null)
-                    return new DesktopActionResult(action.ActionId, false, "Overlay", "Visual overlay unavailable.", "OVERLAY_UNAVAILABLE");
                 if (action.AnimateFill)
                 {
                     return await ExecuteAnimatedShapeColoringAsync(action, "box", cancellationToken).ConfigureAwait(false);
                 }
-                _visualOverlay.ShowBox(action.X ?? 0, action.Y ?? 0, action.Width ?? 100, action.Height ?? 100, action.Text, action.Color);
-                return new DesktopActionResult(action.ActionId, true, "Overlay", $"Displayed live highlight box at ({action.X},{action.Y},{action.Width}x{action.Height}).");
+                return await ExecuteAnimatedShapeOutlineAsync(
+                    action,
+                    MouseController.BuildPresetShapePoints("box", action.X ?? 0, action.Y ?? 0, action.Width ?? 100, action.Height ?? 100),
+                    smoothCurve: false,
+                    withArrowHead: false,
+                    cancellationToken).ConfigureAwait(false);
 
             case DesktopActionType.OverlayCircle:
-                if (_visualOverlay == null)
-                    return new DesktopActionResult(action.ActionId, false, "Overlay", "Visual overlay unavailable.", "OVERLAY_UNAVAILABLE");
                 if (action.AnimateFill)
                 {
                     return await ExecuteAnimatedShapeColoringAsync(action, "circle", cancellationToken).ConfigureAwait(false);
                 }
-                _visualOverlay.ShowCircle(action.X ?? 0, action.Y ?? 0, action.Width ?? 120, action.Height ?? 120, action.Text, action.Color);
-                return new DesktopActionResult(action.ActionId, true, "Overlay", $"Displayed live circle/ellipse at ({action.X},{action.Y},{action.Width}x{action.Height}).");
+                return await ExecuteAnimatedShapeOutlineAsync(
+                    action,
+                    MouseController.BuildPresetShapePoints("circle", action.X ?? 0, action.Y ?? 0, action.Width ?? 120, action.Height ?? 120),
+                    smoothCurve: false,
+                    withArrowHead: false,
+                    cancellationToken).ConfigureAwait(false);
 
             case DesktopActionType.OverlayColorShape:
                 return await ExecuteAnimatedShapeColoringAsync(action, action.ShapeKind ?? "circle", cancellationToken).ConfigureAwait(false);
 
             case DesktopActionType.OverlayLine:
-                if (_visualOverlay == null)
-                    return new DesktopActionResult(action.ActionId, false, "Overlay", "Visual overlay unavailable.", "OVERLAY_UNAVAILABLE");
-                _visualOverlay.ShowLine(action.X ?? 0, action.Y ?? 0, action.EndX ?? 500, action.EndY ?? 500, action.Text, action.Color);
-                return new DesktopActionResult(action.ActionId, true, "Overlay", $"Displayed live line from ({action.X},{action.Y}) to ({action.EndX},{action.EndY}).");
+                return await ExecuteAnimatedShapeOutlineAsync(
+                    action,
+                    [(action.X ?? 0, action.Y ?? 0), (action.EndX ?? 500, action.EndY ?? 500)],
+                    smoothCurve: false,
+                    withArrowHead: false,
+                    cancellationToken).ConfigureAwait(false);
 
             case DesktopActionType.OverlayArrow:
-                if (_visualOverlay == null)
-                    return new DesktopActionResult(action.ActionId, false, "Overlay", "Visual overlay unavailable.", "OVERLAY_UNAVAILABLE");
-                _visualOverlay.ShowArrow(action.X ?? 0, action.Y ?? 0, action.EndX ?? 500, action.EndY ?? 500, action.Text, action.Color);
-                return new DesktopActionResult(action.ActionId, true, "Overlay", $"Displayed live arrow pointing to ({action.EndX},{action.EndY}).");
+                return await ExecuteAnimatedShapeOutlineAsync(
+                    action,
+                    [(action.X ?? 0, action.Y ?? 0), (action.EndX ?? 500, action.EndY ?? 500)],
+                    smoothCurve: false,
+                    withArrowHead: true,
+                    cancellationToken).ConfigureAwait(false);
+
+            case DesktopActionType.DrawPath:
+                return await ExecuteDrawPathAsync(action, cancellationToken).ConfigureAwait(false);
 
             case DesktopActionType.ClearOverlay:
                 _visualOverlay?.Clear();
@@ -189,6 +212,95 @@ public sealed class DesktopInteractionService : IDesktopInteractionService
 
             default:
                 return new DesktopActionResult(action.ActionId, false, "None", $"Unsupported action type '{action.Type}'.", "UNSUPPORTED_ACTION");
+        }
+    }
+
+    private async Task<DesktopActionResult> ExecuteAnimatedShapeOutlineAsync(
+        DesktopAction action,
+        IReadOnlyList<(int NormX, int NormY)> points,
+        bool smoothCurve,
+        bool withArrowHead,
+        CancellationToken ct)
+    {
+        bool useRealMouse = action.PressMouse ?? IsPaintCanvasForeground();
+        if (useRealMouse)
+        {
+            return await _mouse.DrawPathAsync(
+                action.ActionId,
+                points,
+                smoothCurve,
+                action.Color,
+                pressMouse: true,
+                onSegment: null,
+                onComplete: null,
+                ct).ConfigureAwait(false);
+        }
+
+        if (_visualOverlay == null)
+        {
+            return new DesktopActionResult(action.ActionId, false, "Overlay", "Visual overlay unavailable.", "OVERLAY_UNAVAILABLE");
+        }
+
+        string pathId = _visualOverlay.BeginAnimatedPath(action.Text, action.Color, action.StrokeThickness);
+        var (tailX, tailY) = points[0];
+        var (tipX, tipY) = points[^1];
+        return await _mouse.DrawPathAsync(
+            action.ActionId,
+            points,
+            smoothCurve,
+            action.Color,
+            pressMouse: false,
+            onSegment: (fx, fy, tx, ty) => _visualOverlay.AddAnimatedPathSegment(pathId, fx, fy, tx, ty, action.Color, action.StrokeThickness),
+            onComplete: () => _visualOverlay.CompleteAnimatedPath(pathId, withArrowHead, tailX, tailY, tipX, tipY),
+            ct).ConfigureAwait(false);
+    }
+
+    private Task<DesktopActionResult> ExecuteDrawPathAsync(DesktopAction action, CancellationToken ct)
+    {
+        IReadOnlyList<(int NormX, int NormY)> points;
+        bool smoothCurve = action.SmoothPath;
+
+        if (action.PathPoints != null && action.PathPoints.Count >= 2)
+        {
+            points = action.PathPoints;
+        }
+        else
+        {
+            string preset = action.ShapeKind ?? "arc";
+            points = MouseController.BuildPresetShapePoints(
+                preset,
+                action.X ?? 350,
+                action.Y ?? 300,
+                action.Width ?? 200,
+                action.Height ?? 200,
+                action.StartAngleDeg,
+                action.EndAngleDeg);
+            smoothCurve = false; // Preset trig/rect points are already densely sampled
+        }
+
+        return ExecuteAnimatedShapeOutlineAsync(action, points, smoothCurve, withArrowHead: false, ct);
+    }
+
+    private bool IsPaintCanvasForeground()
+    {
+        if (_isPaintCanvasActive != null)
+        {
+            return _isPaintCanvasActive();
+        }
+
+        try
+        {
+            IntPtr hwnd = GetForegroundWindow();
+            if (hwnd == IntPtr.Zero) return false;
+            _ = GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid == 0) return false;
+            using var proc = Process.GetProcessById((int)pid);
+            string name = proc.ProcessName.ToLowerInvariant();
+            return name is "mspaint" or "mspaint3d" or "paintdotnet";
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -202,7 +314,8 @@ public sealed class DesktopInteractionService : IDesktopInteractionService
         int nw = action.Width ?? 200;
         int nh = action.Height ?? 200;
 
-        if (action.PressMouse)
+        bool useRealMouse = action.PressMouse ?? IsPaintCanvasForeground();
+        if (useRealMouse)
         {
             // Real canvas app coloring (e.g., MS Paint): hold left button and sweep brush strokes inside shape bounds
             return await _mouse.ColorInsideShapeAsync(
@@ -216,7 +329,8 @@ public sealed class DesktopInteractionService : IDesktopInteractionService
                 pressMouseWhileColoring: true,
                 onBrushSegment: null,
                 onComplete: null,
-                ct).ConfigureAwait(false);
+                ct,
+                polygonPoints: action.PathPoints).ConfigureAwait(false);
         }
 
         if (_visualOverlay == null)
@@ -224,7 +338,10 @@ public sealed class DesktopInteractionService : IDesktopInteractionService
             return new DesktopActionResult(action.ActionId, false, "Overlay", "Visual overlay unavailable.", "OVERLAY_UNAVAILABLE");
         }
 
-        string shapeId = _visualOverlay.BeginColorableShape(shapeKind, nx, ny, nw, nh, action.Text, action.Color);
+        string shapeId = _visualOverlay.BeginColorableShape(
+            shapeKind, nx, ny, nw, nh, action.Text, action.Color,
+            polygonPoints: action.PathPoints,
+            drawOutline: action.SmoothPath == false); // drawOutline=false when coloring an already-drawn outline
         return await _mouse.ColorInsideShapeAsync(
             action.ActionId,
             shapeKind,
@@ -236,7 +353,8 @@ public sealed class DesktopInteractionService : IDesktopInteractionService
             pressMouseWhileColoring: false,
             onBrushSegment: (fx, fy, tx, ty) => _visualOverlay.AddColoringBrushStroke(shapeId, fx, fy, tx, ty, action.Color),
             onComplete: () => _visualOverlay.CompleteColorableShape(shapeId),
-            ct).ConfigureAwait(false);
+            ct,
+            polygonPoints: action.PathPoints).ConfigureAwait(false);
     }
 
     private (int X, int Y) ResolveCoordinates(int x, int y, bool useNormalized)

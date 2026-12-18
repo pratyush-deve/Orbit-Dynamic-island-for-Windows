@@ -96,6 +96,8 @@ public partial class MainWindow : Window
     private readonly IOllamaServerManager? _ollamaServerManager;
     private readonly Orbit.UI.Panels.MobileDeviceViewModel? _mobileDeviceViewModel;
     private readonly Orbit.Services.Mobile.IWindowsClipboardMonitorService? _windowsClipboardMonitor;
+    private readonly Orbit.Services.DesktopInteraction.IDesktopVisualOverlayService? _desktopVisualOverlay;
+    private readonly Orbit.Services.DesktopInteraction.IDesktopActionExecutor? _desktopActionExecutor;
     private bool _clipboardReactionsEnabled = false;
     private bool _hasMascotClipboardListener = false;
     private DispatcherTimer? _fileDockAutoCollapseTimer;
@@ -389,7 +391,8 @@ public partial class MainWindow : Window
         IBatteryMonitorService? batteryMonitorService = null,
         Orbit.Services.Mobile.Voice.IMobileVoiceService? mobileVoiceService = null,
         Orbit.Services.DesktopInteraction.IDesktopActionExecutor? desktopActionExecutor = null,
-        VoiceConversationCoordinator? voiceConversationCoordinator = null)
+        VoiceConversationCoordinator? voiceConversationCoordinator = null,
+        Orbit.Services.DesktopInteraction.IDesktopVisualOverlayService? desktopVisualOverlay = null)
     {
         InitializeComponent();
 
@@ -418,6 +421,8 @@ public partial class MainWindow : Window
         _ollamaServerManager = ollamaServerManager;
         _mobileDeviceViewModel = mobileDeviceViewModel;
         _windowsClipboardMonitor = windowsClipboardMonitor;
+        _desktopVisualOverlay = desktopVisualOverlay;
+        _desktopActionExecutor = desktopActionExecutor;
 
         _chargingCelebrationTimer = new DispatcherTimer
         {
@@ -456,6 +461,7 @@ public partial class MainWindow : Window
 
         // Wire Copilot key listener & Native Windows Voice Conversation Mode
         _hotkeyService.StartCopilotKeyListener();
+        _hotkeyService.EscapeKeyPressed += OnGlobalEscapeKeyPressed;
         if (_voiceConversationCoordinator != null)
         {
             _voiceConversationCoordinator.MicActiveChanged += _ => Dispatcher.BeginInvoke(SyncVoiceConversationVisuals);
@@ -3673,6 +3679,19 @@ public partial class MainWindow : Window
         {
             MascotErrorToastPopup.IsOpen = false;
         }
+    }
+
+    private void OnGlobalEscapeKeyPressed()
+    {
+        if (_desktopVisualOverlay == null || !_desktopVisualOverlay.HasVisibleOverlay) return;
+        if (_desktopActionExecutor != null &&
+            _desktopActionExecutor.CurrentStatus == Orbit.Services.DesktopInteraction.DesktopExecutionStatus.Executing)
+        {
+            return;
+        }
+        if (_isAiGenerating || _aiAssistantService?.IsGenerating == true) return;
+
+        _desktopVisualOverlay.Clear();
     }
 
     private bool IsVoiceConversationVisualActive =>

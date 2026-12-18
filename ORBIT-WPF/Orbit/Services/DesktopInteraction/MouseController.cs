@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Orbit.Core;
 using Orbit.Services.DesktopAwareness;
 
 namespace Orbit.Services.DesktopInteraction;
@@ -76,10 +77,13 @@ public sealed class MouseController
                 int ix = ClampToBoundsX(bounds, (int)Math.Round(startX + (dx * eased) + (perpX * arc)));
                 int iy = ClampToBoundsY(bounds, (int)Math.Round(startY + (dy * eased) + (perpY * arc)));
 
-                _simulator.MoveCursorAbsolute(ix, iy);
-                _cursorOverlay?.ShowMove(ix, iy);
-                lastTargetX = ix;
-                lastTargetY = iy;
+                if (_simulator.MoveCursorAbsolute(ix, iy))
+                {
+                    var (obsStepX, obsStepY) = _simulator.GetCursorPosition();
+                    _cursorOverlay?.ShowMove(obsStepX, obsStepY);
+                    lastTargetX = obsStepX;
+                    lastTargetY = obsStepY;
+                }
 
                 if (_options.CursorGlideFrameMs > 0)
                 {
@@ -220,10 +224,13 @@ public sealed class MouseController
                 double eased = CubicEaseInOut((double)i / steps);
                 int ix = startX + (int)Math.Round((endX - startX) * eased);
                 int iy = startY + (int)Math.Round((endY - startY) * eased);
-                _simulator.MoveCursorAbsolute(ix, iy);
-                _cursorOverlay?.ShowMove(ix, iy);
-                lastTargetX = ix;
-                lastTargetY = iy;
+                if (_simulator.MoveCursorAbsolute(ix, iy))
+                {
+                    var (obsStepX, obsStepY) = _simulator.GetCursorPosition();
+                    _cursorOverlay?.ShowMove(obsStepX, obsStepY);
+                    lastTargetX = obsStepX;
+                    lastTargetY = obsStepY;
+                }
                 await Task.Delay(stepDelay, ct).ConfigureAwait(false);
             }
         }
@@ -251,11 +258,14 @@ public sealed class MouseController
         bool pressMouseWhileColoring,
         Action<int, int, int, int>? onBrushSegment,
         Action? onComplete,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<(int NormX, int NormY)>? polygonPoints = null)
     {
         ct.ThrowIfCancellationRequested();
         var bounds = _simulator.GetVirtualScreenBounds();
-        var waypoints = BuildDiagonalColoringWaypoints(shapeKind, normX, normY, normWidth, normHeight);
+        var waypoints = polygonPoints != null && polygonPoints.Count >= 3
+            ? BuildPolygonScanlineWaypoints(polygonPoints)
+            : BuildDiagonalColoringWaypoints(shapeKind, normX, normY, normWidth, normHeight);
         if (waypoints.Count < 2)
         {
             return new DesktopActionResult(actionId, false, "Overlay", "Shape is too small to color.", "INVALID_ARGS");
@@ -316,14 +326,17 @@ public sealed class MouseController
                     physX = ClampToBoundsX(bounds, physX);
                     physY = ClampToBoundsY(bounds, physY);
 
-                    _simulator.MoveCursorAbsolute(physX, physY);
-                    _cursorOverlay?.ShowMove(physX, physY);
+                    if (_simulator.MoveCursorAbsolute(physX, physY))
+                    {
+                        var (obsStepX, obsStepY) = _simulator.GetCursorPosition();
+                        _cursorOverlay?.ShowMove(obsStepX, obsStepY);
+                        lastPhysX = obsStepX;
+                        lastPhysY = obsStepY;
+                    }
                     onBrushSegment?.Invoke(prevNormX, prevNormY, curNormX, curNormY);
 
                     prevNormX = curNormX;
                     prevNormY = curNormY;
-                    lastPhysX = physX;
-                    lastPhysY = physY;
 
                     if (_options.ColoringFrameMs > 0)
                     {
@@ -349,6 +362,75 @@ public sealed class MouseController
         }
     }
 
+    internal static IReadOnlyList<(int NormX, int NormY)> BuildPolygonScanlineWaypoints(
+        IReadOnlyList<(int NormX, int NormY)> polygonPoints)
+    {
+        if (polygonPoints.Count < 3) return Array.Empty<(int, int)>();
+
+        // Rotate polygon by -28 deg so diagonal scanlines sweep edge-to-edge like natural crayon shading
+        const double angle = -28.0 * Math.PI / 180.0;
+        double cosA = Math.Cos(angle);
+        double sinA = Math.Sin(angle);
+
+        var rot = new (double U, double V)[polygonPoints.Count];
+        double minV = double.MaxValue, maxV = double.MinValue;
+        for (int i = 0; i < polygonPoints.Count; i++)
+        {
+            double x = polygonPoints[i].NormX;
+            double y = polygonPoints[i].NormY;
+            double u = (x * cosA) - (y * sinA);
+            double v = (x * sinA) + (y * cosA);
+            rot[i] = (u, v);
+            if (v < minV) minV = v;
+            if (v > maxV) maxV = v;
+        }
+
+        double spanV = maxV - minV;
+        if (spanV < 2.0) return Array.Empty<(int, int)>();
+
+        int sweepCount = Math.Clamp((int)Math.Round(spanV / 16.0), 10, 18);
+        var pts = new List<(int NormX, int NormY)>(sweepCount * 2);
+        var hits = new List<double>(8);
+
+        for (int i = 0; i < sweepCount; i++)
+        {
+            double frac = (i + 0.25) / (sweepCount - 0.5);
+            double vScan = minV + (spanV * Math.Clamp(frac, 0.02, 0.98));
+            hits.Clear();
+
+            for (int e = 0; e < rot.Length; e++)
+            {
+                var a = rot[e];
+                var b = rot[(e + 1) % rot.Length];
+                if ((a.V <= vScan && b.V > vScan) || (b.V <= vScan && a.V > vScan))
+                {
+                    double t = (vScan - a.V) / (b.V - a.V);
+                    hits.Add(a.U + t * (b.U - a.U));
+                }
+            }
+
+            if (hits.Count < 2) continue;
+            hits.Sort();
+
+            // Sweep edge-to-edge across each interior span [hits[0], hits[1]] (and any additional even-odd spans)
+            for (int k = 0; k + 1 < hits.Count; k += 2)
+            {
+                double uStart = (i % 2 == 0) ? hits[k] : hits[k + 1];
+                double uEnd = (i % 2 == 0) ? hits[k + 1] : hits[k];
+
+                double x1 = (uStart * cosA) + (vScan * sinA);
+                double y1 = (-uStart * sinA) + (vScan * cosA);
+                double x2 = (uEnd * cosA) + (vScan * sinA);
+                double y2 = (-uEnd * sinA) + (vScan * cosA);
+
+                pts.Add((ClampNorm(x1), ClampNorm(y1)));
+                pts.Add((ClampNorm(x2), ClampNorm(y2)));
+            }
+        }
+
+        return pts;
+    }
+
     internal static IReadOnlyList<(int NormX, int NormY)> BuildDiagonalColoringWaypoints(
         string? shapeKind,
         int normX,
@@ -361,25 +443,26 @@ public sealed class MouseController
 
         double cx = normX + (normW / 2.0);
         double cy = normY + (normH / 2.0);
-        double rx = Math.Max(4.0, (normW / 2.0) * 0.88);
-        double ry = Math.Max(4.0, (normH / 2.0) * 0.88);
+        // Use 0.99 of half-size so sweeps reach all the way to the outline edge-to-edge
+        double rx = Math.Max(4.0, (normW / 2.0) * 0.99);
+        double ry = Math.Max(4.0, (normH / 2.0) * 0.99);
 
-        int sweepCount = Math.Clamp((int)Math.Round(Math.Max(normW, normH) / 22.0), 8, 13);
+        int sweepCount = Math.Clamp((int)Math.Round(Math.Max(normW, normH) / 16.0), 10, 18);
         var pts = new List<(int NormX, int NormY)>(sweepCount * 2);
 
         if (isCircle)
         {
             // Rotate parallel chords across the unit disk by -28 deg so every diagonal crayon sweep
-            // hugs the curved ellipse interior without ever spilling outside the circle!
+            // reaches edge-to-edge inside the exact ellipse boundary without spilling outside.
             const double angle = -28.0 * Math.PI / 180.0;
             double cosA = Math.Cos(angle);
             double sinA = Math.Sin(angle);
 
             for (int i = 0; i < sweepCount; i++)
             {
-                double frac = sweepCount == 1 ? 0.0 : (double)i / (sweepCount - 1);
-                double s = -0.86 + (1.72 * frac);
-                double tSpan = Math.Sqrt(Math.Max(0.0, 1.0 - (s * s))) * 0.94;
+                double frac = sweepCount == 1 ? 0.5 : (double)i / (sweepCount - 1);
+                double s = -0.96 + (1.92 * frac);
+                double tSpan = Math.Sqrt(Math.Max(0.0, 1.0 - (s * s))) * 0.99;
 
                 double tStart = (i % 2 == 0) ? -tSpan : tSpan;
                 double tEnd = -tStart;
@@ -395,16 +478,15 @@ public sealed class MouseController
         }
         else
         {
-            // Diagonal crayon sweeps u + 0.55*v = c across the inset rectangle [-1, 1] x [-1, 1]
+            // Diagonal crayon sweeps u + 0.55*v = c across the full box [-1, 1] x [-1, 1] edge-to-edge
             const double slope = 0.55;
             const double maxC = 1.0 + slope; // 1.55
 
             for (int i = 0; i < sweepCount; i++)
             {
                 double frac = sweepCount == 1 ? 0.5 : (double)i / (sweepCount - 1);
-                double c = (-maxC * 0.86) + (2.0 * maxC * 0.86 * frac);
+                double c = (-maxC * 0.96) + (2.0 * maxC * 0.96 * frac);
 
-                // Intersect u + slope * v = c with u in [-1,1], v in [-1,1]
                 double uMin = Math.Max(-1.0, c - slope);
                 double uMax = Math.Min(1.0, c + slope);
                 if (uMin > uMax) continue;
@@ -428,12 +510,235 @@ public sealed class MouseController
         return pts;
     }
 
+    /// <summary>
+    /// Traces an open or closed smooth path/curve across 0..1000 normalized coordinates.
+    /// When pressMouse is true (e.g. MS Paint active), holds left mouse button down to draw
+    /// directly onto the canvas; otherwise animates the purple AI cursor simulating the drawing
+    /// onto ORBIT's live screen overlay.
+    /// </summary>
+    public async Task<DesktopActionResult> DrawPathAsync(
+        string actionId,
+        IReadOnlyList<(int NormX, int NormY)> rawPoints,
+        bool smoothCurve,
+        string? colorName,
+        bool pressMouse,
+        Action<int, int, int, int>? onSegment,
+        Action? onComplete,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var bounds = _simulator.GetVirtualScreenBounds();
+        var points = smoothCurve && rawPoints.Count >= 3
+            ? BuildCatmullRomCurve(rawPoints, subdivisionsPerSegment: 5)
+            : SubdivideLinearSegments(rawPoints, maxStepNorm: 35.0);
+
+        if (points.Count < 2)
+        {
+            return new DesktopActionResult(actionId, false, "Input", "DrawPath requires at least 2 points.", "INVALID_ARGS");
+        }
+
+        var (startNormX, startNormY) = points[0];
+        var (startPhysX, startPhysY) = CoordinateConverter.NormalizedToPhysical(
+            startNormX, startNormY, bounds.Left, bounds.Top, bounds.Width, bounds.Height);
+
+        var moveStart = await MoveAbsoluteAsync(actionId, startPhysX, startPhysY, ct).ConfigureAwait(false);
+        if (!moveStart.Success) return moveStart;
+
+        _cursorOverlay?.SetColoringMode(true, colorName);
+        bool buttonHeld = false;
+
+        try
+        {
+            if (pressMouse)
+            {
+                buttonHeld = _simulator.MouseButtonDown(DesktopMouseButton.Left);
+                if (!buttonHeld)
+                {
+                    return new DesktopActionResult(actionId, false, "Input", "Mouse down blocked while starting draw_path.", "INPUT_BLOCKED");
+                }
+                if (_options.ColoringFrameMs > 0)
+                {
+                    await Task.Delay(25, ct).ConfigureAwait(false);
+                }
+            }
+
+            int prevNormX = startNormX;
+            int prevNormY = startNormY;
+            int lastPhysX = startPhysX;
+            int lastPhysY = startPhysY;
+
+            for (int i = 1; i < points.Count; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (DidUserNudgePointer(lastPhysX, lastPhysY))
+                {
+                    _cursorOverlay?.HideImmediate();
+                    return new DesktopActionResult(actionId, false, "Input", "Interrupted: User took control.", "USER_TAKEOVER");
+                }
+
+                var (curNormX, curNormY) = points[i];
+                var (physX, physY) = CoordinateConverter.NormalizedToPhysical(
+                    curNormX, curNormY, bounds.Left, bounds.Top, bounds.Width, bounds.Height);
+
+                physX = ClampToBoundsX(bounds, physX);
+                physY = ClampToBoundsY(bounds, physY);
+
+                if (_simulator.MoveCursorAbsolute(physX, physY))
+                {
+                    var (obsStepX, obsStepY) = _simulator.GetCursorPosition();
+                    _cursorOverlay?.ShowMove(obsStepX, obsStepY);
+                    lastPhysX = obsStepX;
+                    lastPhysY = obsStepY;
+                }
+                onSegment?.Invoke(prevNormX, prevNormY, curNormX, curNormY);
+
+                prevNormX = curNormX;
+                prevNormY = curNormY;
+
+                if (_options.ColoringFrameMs > 0)
+                {
+                    await Task.Delay(Math.Max(10, _options.ColoringFrameMs - 4), ct).ConfigureAwait(false);
+                }
+            }
+
+            onComplete?.Invoke();
+            return new DesktopActionResult(
+                actionId,
+                true,
+                pressMouse ? "PaintCanvas" : "Overlay",
+                pressMouse
+                    ? $"Drew physical curve path ({points.Count} steps) with mouse held."
+                    : $"Animated simulated curve drawing ({points.Count} steps) on screen overlay.");
+        }
+        finally
+        {
+            if (buttonHeld)
+            {
+                _simulator.MouseButtonUp(DesktopMouseButton.Left);
+            }
+            _cursorOverlay?.SetColoringMode(false);
+        }
+    }
+
+    internal static IReadOnlyList<(int NormX, int NormY)> BuildPresetShapePoints(
+        string preset,
+        int normX,
+        int normY,
+        int normW,
+        int normH,
+        double? startAngleDeg = null,
+        double? endAngleDeg = null)
+    {
+        string kind = preset.Trim().ToLowerInvariant();
+        if (kind is "box" or "rect" or "rectangle" or "square")
+        {
+            int x2 = Math.Clamp(normX + normW, 0, 1000);
+            int y2 = Math.Clamp(normY + normH, 0, 1000);
+            return
+            [
+                (normX, normY),
+                (x2, normY),
+                (x2, y2),
+                (normX, y2),
+                (normX, normY)
+            ];
+        }
+
+        double cx = normX + (normW / 2.0);
+        double cy = normY + (normH / 2.0);
+        double rx = Math.Max(2.0, normW / 2.0);
+        double ry = Math.Max(2.0, normH / 2.0);
+
+        bool isArc = kind is "arc" or "smile" or "curve" or "frown";
+        double a0 = startAngleDeg ?? (kind == "frown" ? 200.0 : isArc ? 20.0 : 0.0);
+        double a1 = endAngleDeg ?? (kind == "frown" ? 340.0 : isArc ? 160.0 : 360.0);
+        int segments = isArc ? 18 : 28;
+
+        var pts = new List<(int NormX, int NormY)>(segments + 1);
+        for (int i = 0; i <= segments; i++)
+        {
+            double deg = a0 + ((a1 - a0) * i / segments);
+            double rad = deg * Math.PI / 180.0;
+            pts.Add((ClampNorm(cx + (rx * Math.Cos(rad))), ClampNorm(cy + (ry * Math.Sin(rad)))));
+        }
+        return pts;
+    }
+
+    internal static IReadOnlyList<(int NormX, int NormY)> BuildCatmullRomCurve(
+        IReadOnlyList<(int NormX, int NormY)> controlPoints,
+        int subdivisionsPerSegment = 5)
+    {
+        if (controlPoints.Count < 3) return controlPoints;
+
+        var result = new List<(int NormX, int NormY)>(controlPoints.Count * subdivisionsPerSegment);
+        for (int i = 0; i < controlPoints.Count - 1; i++)
+        {
+            var p0 = controlPoints[Math.Max(0, i - 1)];
+            var p1 = controlPoints[i];
+            var p2 = controlPoints[i + 1];
+            var p3 = controlPoints[Math.Min(controlPoints.Count - 1, i + 2)];
+
+            for (int step = 0; step < subdivisionsPerSegment; step++)
+            {
+                double t = (double)step / subdivisionsPerSegment;
+                double t2 = t * t;
+                double t3 = t2 * t;
+
+                double x = 0.5 * ((2.0 * p1.NormX)
+                    + (-p0.NormX + p2.NormX) * t
+                    + (2.0 * p0.NormX - 5.0 * p1.NormX + 4.0 * p2.NormX - p3.NormX) * t2
+                    + (-p0.NormX + 3.0 * p1.NormX - 3.0 * p2.NormX + p3.NormX) * t3);
+
+                double y = 0.5 * ((2.0 * p1.NormY)
+                    + (-p0.NormY + p2.NormY) * t
+                    + (2.0 * p0.NormY - 5.0 * p1.NormY + 4.0 * p2.NormY - p3.NormY) * t2
+                    + (-p0.NormY + 3.0 * p1.NormY - 3.0 * p2.NormY + p3.NormY) * t3);
+
+                result.Add((ClampNorm(x), ClampNorm(y)));
+            }
+        }
+
+        result.Add(controlPoints[^1]);
+        return result;
+    }
+
+    private static IReadOnlyList<(int NormX, int NormY)> SubdivideLinearSegments(
+        IReadOnlyList<(int NormX, int NormY)> points,
+        double maxStepNorm)
+    {
+        if (points.Count < 2) return points;
+        var result = new List<(int NormX, int NormY)>(points.Count * 2) { points[0] };
+
+        for (int i = 1; i < points.Count; i++)
+        {
+            var prev = points[i - 1];
+            var next = points[i];
+            double dist = Math.Sqrt(
+                ((double)(next.NormX - prev.NormX) * (next.NormX - prev.NormX)) +
+                ((double)(next.NormY - prev.NormY) * (next.NormY - prev.NormY)));
+            int sub = Math.Clamp((int)Math.Ceiling(dist / maxStepNorm), 1, 14);
+            for (int s = 1; s <= sub; s++)
+            {
+                int nx = ClampNorm(prev.NormX + ((next.NormX - prev.NormX) * (double)s / sub));
+                int ny = ClampNorm(prev.NormY + ((next.NormY - prev.NormY) * (double)s / sub));
+                result.Add((nx, ny));
+            }
+        }
+
+        return result;
+    }
+
     private bool DidUserNudgePointer(int expectedX, int expectedY)
     {
         var (curX, curY) = _simulator.GetCursorPosition();
         double dx = curX - expectedX;
         double dy = curY - expectedY;
-        return ((dx * dx) + (dy * dy)) > (MidMotionUserTakeoverDriftPx * MidMotionUserTakeoverDriftPx);
+        bool nudged = ((dx * dx) + (dy * dy)) > (MidMotionUserTakeoverDriftPx * MidMotionUserTakeoverDriftPx);
+        if (nudged)
+        {
+            OrbitLogger.Info("MOUSE_CTRL", $"Mid-motion pointer drift detected: expected=({expectedX},{expectedY}), observed=({curX},{curY}).");
+        }
+        return nudged;
     }
 
     private static double CubicEaseInOut(double t) =>

@@ -11,6 +11,7 @@ public interface IGlobalHotkeyService : IDisposable
     void Unregister();
 
     event Action? CopilotKeyActivated;
+    event Action? EscapeKeyPressed;
     bool IsCopilotHookActive { get; }
     bool StartCopilotKeyListener();
     void StopCopilotKeyListener();
@@ -25,6 +26,7 @@ public sealed class GlobalHotkeyService : IGlobalHotkeyService
 {
     private const string LogCategory = "GLOBAL_HOTKEY";
     public const int VkF23 = 0x86;
+    public const int VkEscape = 0x1B;
     public const int VkLWin = 0x5B;
     public const int VkLShift = 0xA0;
     public const int VkShift = 0x10;
@@ -50,8 +52,10 @@ public sealed class GlobalHotkeyService : IGlobalHotkeyService
     private bool _f23Held;
     private bool _otherKeyPressedWhileChord;
     private long _lastTriggerMs;
+    private long _lastEscapeMs;
 
     public event Action? CopilotKeyActivated;
+    public event Action? EscapeKeyPressed;
 
     public bool IsCopilotHookActive
     {
@@ -130,7 +134,22 @@ public sealed class GlobalHotkeyService : IGlobalHotkeyService
             if (isKeyDown || isKeyUp)
             {
                 var hookStruct = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
-                bool triggered = ProcessKeyEvent((int)hookStruct.vkCode, isKeyDown, Environment.TickCount64);
+                int vk = (int)hookStruct.vkCode;
+                if (isKeyDown && vk == VkEscape)
+                {
+                    long now = Environment.TickCount64;
+                    if (now - _lastEscapeMs >= 180)
+                    {
+                        _lastEscapeMs = now;
+                        _ = System.Threading.Tasks.Task.Run(() =>
+                        {
+                            try { EscapeKeyPressed?.Invoke(); }
+                            catch (Exception ex) { OrbitLogger.Warn(LogCategory, $"EscapeKeyPressed handler failed: {ex.Message}"); }
+                        });
+                    }
+                }
+
+                bool triggered = ProcessKeyEvent(vk, isKeyDown, Environment.TickCount64);
                 if (triggered)
                 {
                     // Dispatch asynchronously so the low-level hook returns immediately.

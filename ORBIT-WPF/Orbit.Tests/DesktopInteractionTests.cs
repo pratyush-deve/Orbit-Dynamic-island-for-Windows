@@ -337,9 +337,10 @@ public sealed class DesktopInteractionTests
         var executor = new DesktopActionExecutor(svc, approvePerm, takeover, inputSimulator: sim);
         var toolProvider = new DesktopInteractionToolProvider(executor, uia);
 
-        Assert.Equal(25, toolProvider.GetToolDefinitions().Count);
+        Assert.Equal(27, toolProvider.GetToolDefinitions().Count);
         Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolDoubleClick));
         Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolRightClick));
+        Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolDrag));
         Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolWait));
         Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolLabel));
         Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolBox));
@@ -347,6 +348,7 @@ public sealed class DesktopInteractionTests
         Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolLine));
         Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolArrow));
         Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolColorShape));
+        Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolDrawPath));
         Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolClearOverlay));
         Assert.False(toolProvider.IsAllowedTool("send_input_raw"));
 

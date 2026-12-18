@@ -23,11 +23,7 @@ namespace Orbit.UI;
 /// </summary>
 public sealed class DesktopVisualOverlayWindow : Window
 {
-    private const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint dwAffinity);
+    private const int GWL_EXSTYLE = -20;
 
     [DllImport("user32.dll")]
     private static extern int GetWindowLong(IntPtr hwnd, int nIndex);
@@ -44,8 +40,18 @@ public sealed class DesktopVisualOverlayWindow : Window
         Canvas StrokesCanvas,
         WpfRectangle FillBackdrop);
 
+    private sealed record AnimatedPathState(
+        Canvas Container,
+        Color StrokeColor,
+        double Thickness,
+        string? LabelText,
+        double MinX,
+        double MinY,
+        double MaxX);
+
     private readonly Canvas _canvas;
     private readonly Dictionary<string, ColorableShapeState> _colorableShapes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, AnimatedPathState> _animatedPaths = new(StringComparer.Ordinal);
 
     public DesktopVisualOverlayWindow()
     {
@@ -81,7 +87,8 @@ public sealed class DesktopVisualOverlayWindow : Window
                 hwnd,
                 NativeMethods.GWL_EXSTYLE,
                 exStyle | NativeMethods.WS_EX_TRANSPARENT | NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_NOACTIVATE);
-            SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+            // Intentionally keep DesktopVisualOverlayWindow visible in GDI screenshots so Antigravity
+            // can visually confirm drawn outlines before coloring and verify the final colored picture.
         }
     }
 
@@ -306,83 +313,125 @@ public sealed class DesktopVisualOverlayWindow : Window
         int normW,
         int normH,
         string? text,
-        string? color = null)
+        string? color = null,
+        IReadOnlyList<(int NormX, int NormY)>? polygonPoints = null,
+        bool drawOutline = false)
     {
         EnsureShown();
-        var (cx, cy) = NormalizedToCanvasDip(normX, normY);
-        double w = Math.Max(24, Math.Clamp(normW, 1, 1000) / 1000.0 * Width);
-        double h = Math.Max(24, Math.Clamp(normH, 1, 1000) / 1000.0 * Height);
-        bool isCircle = IsCircleKind(shapeKind);
         Color accent = ResolveOverlayColor(color, Color.FromRgb(0xC0, 0x84, 0xFC));
 
-        var container = new Canvas { IsHitTestVisible = false, Opacity = 0.0 };
+        double cx, cy, w, h;
+        Geometry clipGeometry;
+
+        if (polygonPoints != null && polygonPoints.Count >= 3)
+        {
+            double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+            var dipPts = new List<System.Windows.Point>(polygonPoints.Count);
+            foreach (var (px, py) in polygonPoints)
+            {
+                var (dx, dy) = NormalizedToCanvasDip(px, py);
+                dipPts.Add(new System.Windows.Point(dx, dy));
+                if (dx < minX) minX = dx;
+                if (dy < minY) minY = dy;
+                if (dx > maxX) maxX = dx;
+                if (dy > maxY) maxY = dy;
+            }
+
+            cx = minX;
+            cy = minY;
+            w = Math.Max(24, maxX - minX);
+            h = Math.Max(24, maxY - minY);
+
+            var figure = new PathFigure
+            {
+                StartPoint = new System.Windows.Point(dipPts[0].X - cx, dipPts[0].Y - cy),
+                IsClosed = true,
+                IsFilled = true
+            };
+            for (int i = 1; i < dipPts.Count; i++)
+            {
+                figure.Segments.Add(new LineSegment(new System.Windows.Point(dipPts[i].X - cx, dipPts[i].Y - cy), isStroked: true));
+            }
+            clipGeometry = new PathGeometry([figure]);
+        }
+        else
+        {
+            (cx, cy) = NormalizedToCanvasDip(normX, normY);
+            w = Math.Max(24, Math.Clamp(normW, 1, 1000) / 1000.0 * Width);
+            h = Math.Max(24, Math.Clamp(normH, 1, 1000) / 1000.0 * Height);
+            bool isCircle = IsCircleKind(shapeKind);
+            clipGeometry = isCircle
+                ? new EllipseGeometry(new System.Windows.Point(w / 2.0, h / 2.0), w / 2.0, h / 2.0)
+                : new RectangleGeometry(new Rect(0, 0, w, h), 12, 12);
+        }
+
+        var container = new Canvas { IsHitTestVisible = false, Opacity = 1.0 };
 
         var clippedPaintRoot = new Canvas
         {
             Width = w,
             Height = h,
             IsHitTestVisible = false,
-            Clip = isCircle
-                ? new EllipseGeometry(new System.Windows.Point(w / 2.0, h / 2.0), w / 2.0, h / 2.0)
-                : new RectangleGeometry(new Rect(0, 0, w, h), 12, 12)
+            Clip = clipGeometry
         };
         Canvas.SetLeft(clippedPaintRoot, cx);
         Canvas.SetTop(clippedPaintRoot, cy);
 
-        var fillBackdrop = new WpfRectangle
-        {
-            Width = w,
-            Height = h,
-            Fill = new SolidColorBrush(Color.FromArgb(0x56, accent.R, accent.G, accent.B)),
-            Opacity = 0.0
-        };
+        var fillBackdrop = new WpfRectangle { Width = w, Height = h, Fill = Brushes.Transparent, Opacity = 0.0 };
         var strokesCanvas = new Canvas { Width = w, Height = h, IsHitTestVisible = false };
         clippedPaintRoot.Children.Add(fillBackdrop);
         clippedPaintRoot.Children.Add(strokesCanvas);
         container.Children.Add(clippedPaintRoot);
 
-        if (isCircle)
+        if (drawOutline)
         {
-            var outline = new Ellipse
+            if (polygonPoints != null && polygonPoints.Count >= 3)
             {
-                Width = w,
-                Height = h,
-                Stroke = new SolidColorBrush(accent),
-                StrokeThickness = 3.5,
-                Fill = Brushes.Transparent,
-                Effect = new DropShadowEffect
+                var poly = new Polygon
                 {
-                    Color = accent,
-                    BlurRadius = 14,
-                    ShadowDepth = 0,
-                    Opacity = 0.88
+                    Stroke = new SolidColorBrush(accent),
+                    StrokeThickness = 3.5,
+                    Fill = Brushes.Transparent,
+                    StrokeLineJoin = PenLineJoin.Round
+                };
+                foreach (var (px, py) in polygonPoints)
+                {
+                    var (dx, dy) = NormalizedToCanvasDip(px, py);
+                    poly.Points.Add(new System.Windows.Point(dx - cx, dy - cy));
                 }
-            };
-            Canvas.SetLeft(outline, cx);
-            Canvas.SetTop(outline, cy);
-            container.Children.Add(outline);
-        }
-        else
-        {
-            var outline = new Border
+                Canvas.SetLeft(poly, cx);
+                Canvas.SetTop(poly, cy);
+                container.Children.Add(poly);
+            }
+            else if (IsCircleKind(shapeKind))
             {
-                Width = w,
-                Height = h,
-                CornerRadius = new CornerRadius(12),
-                BorderThickness = new Thickness(3),
-                BorderBrush = new SolidColorBrush(accent),
-                Background = Brushes.Transparent,
-                Effect = new DropShadowEffect
+                var outline = new Ellipse
                 {
-                    Color = accent,
-                    BlurRadius = 14,
-                    ShadowDepth = 0,
-                    Opacity = 0.85
-                }
-            };
-            Canvas.SetLeft(outline, cx);
-            Canvas.SetTop(outline, cy);
-            container.Children.Add(outline);
+                    Width = w,
+                    Height = h,
+                    Stroke = new SolidColorBrush(accent),
+                    StrokeThickness = 3.5,
+                    Fill = Brushes.Transparent
+                };
+                Canvas.SetLeft(outline, cx);
+                Canvas.SetTop(outline, cy);
+                container.Children.Add(outline);
+            }
+            else
+            {
+                var outline = new Border
+                {
+                    Width = w,
+                    Height = h,
+                    CornerRadius = new CornerRadius(12),
+                    BorderThickness = new Thickness(3),
+                    BorderBrush = new SolidColorBrush(accent),
+                    Background = Brushes.Transparent
+                };
+                Canvas.SetLeft(outline, cx);
+                Canvas.SetTop(outline, cy);
+                container.Children.Add(outline);
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(text))
@@ -399,7 +448,6 @@ public sealed class DesktopVisualOverlayWindow : Window
 
         _colorableShapes[shapeId] = new ColorableShapeState(cx, cy, w, h, accent, strokesCanvas, fillBackdrop);
         _canvas.Children.Add(container);
-        AnimateFadeIn(container);
     }
 
     public void AddColoringBrushStroke(
@@ -418,14 +466,14 @@ public sealed class DesktopVisualOverlayWindow : Window
             ? state.AccentColor
             : ResolveOverlayColor(color, state.AccentColor);
 
-        double brushThickness = Math.Clamp(Math.Min(state.WidthDip, state.HeightDip) * 0.19, 14.0, 44.0);
+        double brushThickness = Math.Clamp(Math.Min(state.WidthDip, state.HeightDip) * 0.22, 16.0, 48.0);
         var brushStroke = new Line
         {
             X1 = x1 - state.LeftDip,
             Y1 = y1 - state.TopDip,
             X2 = x2 - state.LeftDip,
             Y2 = y2 - state.TopDip,
-            Stroke = new SolidColorBrush(Color.FromArgb(0x74, strokeColor.R, strokeColor.G, strokeColor.B)),
+            Stroke = new SolidColorBrush(Color.FromArgb(0xB8, strokeColor.R, strokeColor.G, strokeColor.B)),
             StrokeThickness = brushThickness,
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round
@@ -436,18 +484,7 @@ public sealed class DesktopVisualOverlayWindow : Window
 
     public void CompleteColorableShape(string shapeId)
     {
-        if (!_colorableShapes.TryGetValue(shapeId, out var state)) return;
-
-        var fillFade = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(240))
-        {
-            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-        };
-        var strokeSoften = new DoubleAnimation(1.0, 0.52, TimeSpan.FromMilliseconds(260))
-        {
-            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-        };
-        state.FillBackdrop.BeginAnimation(OpacityProperty, fillFade);
-        state.StrokesCanvas.BeginAnimation(OpacityProperty, strokeSoften);
+        _colorableShapes.Remove(shapeId);
     }
 
     private static bool IsCircleKind(string? shapeKind)
@@ -457,9 +494,91 @@ public sealed class DesktopVisualOverlayWindow : Window
         return s is "circle" or "ellipse" or "oval" or "round";
     }
 
+    public string BeginAnimatedPath(string pathId, string? text = null, string? color = null, double thickness = 4.0)
+    {
+        EnsureShown();
+        Color stroke = ResolveOverlayColor(color, Color.FromRgb(0xC0, 0x84, 0xFC));
+        var container = new Canvas { IsHitTestVisible = false, Opacity = 1.0 };
+        _canvas.Children.Add(container);
+        _animatedPaths[pathId] = new AnimatedPathState(container, stroke, Math.Clamp(thickness, 1.5, 24.0), text, double.MaxValue, double.MaxValue, double.MinValue);
+        return pathId;
+    }
+
+    public void AddAnimatedPathSegment(string pathId, int fromNormX, int fromNormY, int toNormX, int toNormY, string? color = null, double thickness = 4.0)
+    {
+        if (!_animatedPaths.TryGetValue(pathId, out var state)) return;
+        var (x1, y1) = NormalizedToCanvasDip(fromNormX, fromNormY);
+        var (x2, y2) = NormalizedToCanvasDip(toNormX, toNormY);
+        Color strokeColor = string.IsNullOrWhiteSpace(color) ? state.StrokeColor : ResolveOverlayColor(color, state.StrokeColor);
+        double strokeWidth = thickness > 0 ? Math.Clamp(thickness, 1.5, 24.0) : state.Thickness;
+
+        var seg = new Line
+        {
+            X1 = x1,
+            Y1 = y1,
+            X2 = x2,
+            Y2 = y2,
+            Stroke = new SolidColorBrush(strokeColor),
+            StrokeThickness = strokeWidth,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            Effect = new DropShadowEffect
+            {
+                Color = strokeColor,
+                BlurRadius = 10,
+                ShadowDepth = 0,
+                Opacity = 0.85
+            }
+        };
+        state.Container.Children.Add(seg);
+        _animatedPaths[pathId] = state with
+        {
+            MinX = Math.Min(state.MinX, Math.Min(x1, x2)),
+            MinY = Math.Min(state.MinY, Math.Min(y1, y2)),
+            MaxX = Math.Max(state.MaxX, Math.Max(x1, x2))
+        };
+    }
+
+    public void CompleteAnimatedPath(string pathId, bool withArrowHead = false, int tailNormX = 0, int tailNormY = 0, int tipNormX = 0, int tipNormY = 0)
+    {
+        if (!_animatedPaths.TryGetValue(pathId, out var state)) return;
+
+        if (withArrowHead)
+        {
+            var (x1, y1) = NormalizedToCanvasDip(tailNormX, tailNormY);
+            var (x2, y2) = NormalizedToCanvasDip(tipNormX, tipNormY);
+            double angle = Math.Atan2(y2 - y1, x2 - x1);
+            const double headLen = 18.0;
+            const double headAngle = Math.PI / 6.0;
+            var pTip = new System.Windows.Point(x2, y2);
+            var pLeft = new System.Windows.Point(x2 - headLen * Math.Cos(angle - headAngle), y2 - headLen * Math.Sin(angle - headAngle));
+            var pRight = new System.Windows.Point(x2 - headLen * Math.Cos(angle + headAngle), y2 - headLen * Math.Sin(angle + headAngle));
+            state.Container.Children.Add(new Polygon
+            {
+                Points = new PointCollection { pTip, pLeft, pRight },
+                Fill = new SolidColorBrush(state.StrokeColor)
+            });
+        }
+
+        if (!string.IsNullOrWhiteSpace(state.LabelText) && state.MinX < double.MaxValue)
+        {
+            var badge = BuildCardBadge(state.LabelText, state.StrokeColor);
+            badge.Measure(new Size(Width * 0.4, Height));
+            double centerX = (state.MinX + state.MaxX) / 2.0 - (badge.DesiredSize.Width / 2.0);
+            double topY = state.MinY - badge.DesiredSize.Height - 8;
+            if (topY < 8) topY = state.MinY + 8;
+            Canvas.SetLeft(badge, Math.Clamp(centerX, 8, Math.Max(8, Width - badge.DesiredSize.Width - 8)));
+            Canvas.SetTop(badge, topY);
+            state.Container.Children.Add(badge);
+        }
+
+        _animatedPaths.Remove(pathId);
+    }
+
     public void ClearAll()
     {
         _colorableShapes.Clear();
+        _animatedPaths.Clear();
         _canvas.Children.Clear();
         if (IsVisible)
         {
