@@ -133,8 +133,8 @@ public sealed record DesktopExecutionResult(
     string? ErrorCode = null);
 
 public sealed record DesktopInteractionOptions(
-    int MaxActionsPerSequence = 20,
-    int MaxSequenceDurationMs = 60_000,
+    int MaxActionsPerSequence = 50,
+    int MaxSequenceDurationMs = 150_000,
     int MaxTextLength = 1000,
     int MaxScrollDelta = 2400,
     int MaxDragDurationMs = 3000,

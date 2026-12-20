@@ -37,8 +37,8 @@ public sealed record OrbitToolCallParseResult(
 /// </summary>
 public static class OrbitToolCallParser
 {
-    public const int MaxPayloadBytes = 64 * 1024;
-    public const int MaxStepsPerBatch = 20;
+    public const int MaxPayloadBytes = 128 * 1024;
+    public const int MaxStepsPerBatch = 50;
 
     public static OrbitToolCallParseResult Parse(
         string rawText,

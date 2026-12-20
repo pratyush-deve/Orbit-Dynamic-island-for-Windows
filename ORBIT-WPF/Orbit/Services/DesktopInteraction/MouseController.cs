@@ -9,7 +9,9 @@ namespace Orbit.Services.DesktopInteraction;
 
 public sealed class MouseController
 {
-    private const double MidMotionUserTakeoverDriftPx = 26.0;
+    private const double MidMotionUserTakeoverDriftPx = 180.0;
+    private const int ConsecutiveDriftSamplesRequired = 3;
+    private int _consecutiveDriftCount;
 
     private readonly IInputSimulator _simulator;
     private readonly DesktopInteractionOptions _options;
@@ -44,6 +46,7 @@ public sealed class MouseController
         double dx = x - startX;
         double dy = y - startY;
         double dist = Math.Sqrt((dx * dx) + (dy * dy));
+        _consecutiveDriftCount = 0;
 
         if (dist > 14.0 && bounds.Contains(startX, startY) && _options.MaxCursorGlideDurationMs > 0)
         {
@@ -64,7 +67,7 @@ public sealed class MouseController
             for (int i = 1; i < steps; i++)
             {
                 ct.ThrowIfCancellationRequested();
-                if (DidUserNudgePointer(lastTargetX, lastTargetY))
+                if (DidUserNudgePointer(lastTargetX, lastTargetY, nameof(MoveAbsoluteAsync)))
                 {
                     _cursorOverlay?.HideImmediate();
                     return new DesktopActionResult(actionId, false, "Input", "Interrupted: User took control.", "USER_TAKEOVER");
@@ -91,7 +94,7 @@ public sealed class MouseController
                 }
             }
 
-            if (DidUserNudgePointer(lastTargetX, lastTargetY))
+            if (DidUserNudgePointer(lastTargetX, lastTargetY, nameof(MoveAbsoluteAsync)))
             {
                 _cursorOverlay?.HideImmediate();
                 return new DesktopActionResult(actionId, false, "Input", "Interrupted: User took control.", "USER_TAKEOVER");
@@ -215,7 +218,7 @@ public sealed class MouseController
             for (int i = 1; i <= steps; i++)
             {
                 ct.ThrowIfCancellationRequested();
-                if (DidUserNudgePointer(lastTargetX, lastTargetY))
+                if (DidUserNudgePointer(lastTargetX, lastTargetY, nameof(DragAndDropAsync)))
                 {
                     _cursorOverlay?.HideImmediate();
                     return new DesktopActionResult(actionId, false, "Input", "Interrupted: User took control.", "USER_TAKEOVER");
@@ -309,7 +312,7 @@ public sealed class MouseController
                 for (int s = 1; s <= subSteps; s++)
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (DidUserNudgePointer(lastPhysX, lastPhysY))
+                    if (DidUserNudgePointer(lastPhysX, lastPhysY, nameof(ColorInsideShapeAsync)))
                     {
                         _cursorOverlay?.HideImmediate();
                         return new DesktopActionResult(actionId, false, "Overlay", "Interrupted: User took control.", "USER_TAKEOVER");
@@ -570,7 +573,7 @@ public sealed class MouseController
             for (int i = 1; i < points.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
-                if (DidUserNudgePointer(lastPhysX, lastPhysY))
+                if (DidUserNudgePointer(lastPhysX, lastPhysY, nameof(DrawPathAsync)))
                 {
                     _cursorOverlay?.HideImmediate();
                     return new DesktopActionResult(actionId, false, "Input", "Interrupted: User took control.", "USER_TAKEOVER");
@@ -728,17 +731,34 @@ public sealed class MouseController
         return result;
     }
 
-    private bool DidUserNudgePointer(int expectedX, int expectedY)
+    private bool DidUserNudgePointer(int expectedX, int expectedY, string caller)
     {
         var (curX, curY) = _simulator.GetCursorPosition();
         double dx = curX - expectedX;
         double dy = curY - expectedY;
-        bool nudged = ((dx * dx) + (dy * dy)) > (MidMotionUserTakeoverDriftPx * MidMotionUserTakeoverDriftPx);
-        if (nudged)
+        double distSq = (dx * dx) + (dy * dy);
+        bool exceeded = distSq > (MidMotionUserTakeoverDriftPx * MidMotionUserTakeoverDriftPx);
+        if (!exceeded)
         {
-            OrbitLogger.Info("MOUSE_CTRL", $"Mid-motion pointer drift detected: expected=({expectedX},{expectedY}), observed=({curX},{curY}).");
+            _consecutiveDriftCount = 0;
+            return false;
         }
-        return nudged;
+
+        _consecutiveDriftCount++;
+        double delta = Math.Sqrt(distSq);
+        if (_consecutiveDriftCount < ConsecutiveDriftSamplesRequired)
+        {
+            OrbitLogger.Warn(
+                "MOUSE_CTRL",
+                $"Transient pointer jump ignored ({caller}, streak={_consecutiveDriftCount}/{ConsecutiveDriftSamplesRequired}): expected=({expectedX},{expectedY}), observed=({curX},{curY}), delta={delta:F0}px (threshold={MidMotionUserTakeoverDriftPx:F0}px).");
+            return false;
+        }
+
+        _consecutiveDriftCount = 0;
+        OrbitLogger.Info(
+            "MOUSE_CTRL",
+            $"Sustained large pointer movement confirmed ({caller}, streak={ConsecutiveDriftSamplesRequired}/{ConsecutiveDriftSamplesRequired}): expected=({expectedX},{expectedY}), observed=({curX},{curY}), delta={delta:F0}px (threshold={MidMotionUserTakeoverDriftPx:F0}px).");
+        return true;
     }
 
     private static double CubicEaseInOut(double t) =>

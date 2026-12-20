@@ -147,18 +147,18 @@ public sealed class OrbitToolCallParserTests
         var emptySteps = OrbitToolCallParser.Parse("{\"orbit_tool_call\":{\"steps\":[]}}");
         Assert.Equal(OrbitToolCallParseStatus.InvalidSchema, emptySteps.Status);
 
-        var twentySteps = OrbitToolCallParser.Parse(
+        var maxSteps = OrbitToolCallParser.Parse(
             "{\"orbit_tool_call\":{\"steps\":[" +
-            string.Join(",", Enumerable.Repeat("{\"action\":\"wait\"}", 20)) +
+            string.Join(",", Enumerable.Repeat("{\"action\":\"wait\"}", 50)) +
             "]}}");
-        Assert.Equal(OrbitToolCallParseStatus.Parsed, twentySteps.Status);
-        Assert.Equal(20, twentySteps.Envelope!.Steps.Count);
+        Assert.Equal(OrbitToolCallParseStatus.Parsed, maxSteps.Status);
+        Assert.Equal(50, maxSteps.Envelope!.Steps.Count);
 
-        var twentyOneSteps = OrbitToolCallParser.Parse(
+        var overMaxSteps = OrbitToolCallParser.Parse(
             "{\"orbit_tool_call\":{\"steps\":[" +
-            string.Join(",", Enumerable.Repeat("{\"action\":\"wait\"}", 21)) +
+            string.Join(",", Enumerable.Repeat("{\"action\":\"wait\"}", 51)) +
             "]}}");
-        Assert.Equal(OrbitToolCallParseStatus.InvalidSchema, twentyOneSteps.Status);
+        Assert.Equal(OrbitToolCallParseStatus.InvalidSchema, overMaxSteps.Status);
 
         var missingName = OrbitToolCallParser.Parse("{\"orbit_tool_call\":{\"arguments\":{}}}");
         Assert.Equal(OrbitToolCallParseStatus.InvalidSchema, missingName.Status);

@@ -398,7 +398,7 @@ public sealed class ComputerUseOrchestrationV2Tests
         {
             _readsSinceMove++;
             return (SimulateUserNudgeOnMoveNumber > 0 && MoveCount >= SimulateUserNudgeOnMoveNumber && _readsSinceMove >= 2)
-                ? (LastX + 120, LastY + 120)
+                ? (LastX + 200, LastY + 150)
                 : (LastX, LastY);
         }
         public bool MoveCursorAbsolute(int x, int y) { LastX = x; LastY = y; MoveCount++; _readsSinceMove = 0; return true; }

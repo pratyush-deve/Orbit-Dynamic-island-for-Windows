@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
@@ -41,6 +44,48 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
     private AiBackendStatus _currentStatus;
     private bool _isInitialized;
     private bool _disposed;
+    private bool _stderrSubscribed;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    private static readonly Regex LaunchIntentRegex = new(
+        @"^(?:(?:hey|hi|orbit|okay|ok|so|just|please|can\s+you|could\s+you|would\s+you)\s+)*(?:open|launch|start|switch\s+to|focus|go\s+to)\s+(?:up\s+)?(?:the\s+|my\s+)?([a-z0-9][a-z0-9\s\.\-]{0,32}?)(?:\s+(?:and|then|to|for|search|find|message|send|type|write|draw|sketch|paint|play|check|call|close|please)\b|[,.!?]|$)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex PureTextQuestionRegex = new(
+        @"^(?:(?:hey|hi|orbit|okay|ok|please|can\s+you|could\s+you|would\s+you)\s+)*(?:explain\b|what\s+(?:is|are|was|were)\b|define\b|summarize\b|summarise\b|difference\s+between\b|compare\b|how\s+does\b|why\s+(?:does|do|did|is|are|was|were)\b|who\s+(?:is|was|are)\b|when\s+(?:was|did|is)\b|tell\s+me\s+about\b|give\s+me\s+(?:an?\s+)?(?:example|summary|overview|explanation|definition)\b|write\s+(?:a|an|me\s+a)\s+(?:short\s+)?(?:essay|email|letter|poem|story|regex|function|class|script|summary|bio|paragraph)\b)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex DesktopOrVisualCueRegex = new(
+        @"\b(screen|screenshot|window|desktop|display|monitor|visible|click|tap|press|scroll|swipe|hover|drag|drop|move|cursor|mouse|keyboard|type|write|enter|shortcut|draw|sketch|paint|color|colour|fill|circle|box|line|arrow|highlight|label|annotate|overlay|open|launch|start|run|close|exit|minimize|maximize|switch|focus|whatsapp|chrome|edge|browser|notepad|calculator|camera|settings|folder|explorer|search|find|message|send|chat|reply|post|look\s+at|show\s+me|what'?s\s+on|on\s+my|this\s+(?:screen|page|window|error|button|image|photo|app|dialog|popup|tab|box|chart|code|ui))\b",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Dictionary<string, string[]> AppProcessAliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["vs code"] = new[] { "code", "visual studio code" },
+        ["vscode"] = new[] { "code", "visual studio code" },
+        ["visual studio code"] = new[] { "code", "visual studio code" },
+        ["paint"] = new[] { "mspaint", "paint" },
+        ["ms paint"] = new[] { "mspaint", "paint" },
+        ["edge"] = new[] { "msedge", "microsoft edge" },
+        ["microsoft edge"] = new[] { "msedge", "microsoft edge" },
+        ["chrome"] = new[] { "chrome", "google chrome" },
+        ["google chrome"] = new[] { "chrome", "google chrome" },
+        ["word"] = new[] { "winword", "word" },
+        ["excel"] = new[] { "excel" },
+        ["powerpoint"] = new[] { "powerpnt", "powerpoint" },
+        ["teams"] = new[] { "ms-teams", "teams" },
+        ["whatsapp"] = new[] { "whatsapp" },
+        ["terminal"] = new[] { "windowsterminal", "wt", "cmd", "powershell" },
+        ["file explorer"] = new[] { "explorer" }
+    };
 
     /// <summary>
     /// Event raised when the backend operational status changes.
@@ -81,6 +126,12 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
         _desktopToolProvider = desktopToolProvider;
         _interactionToolProvider = interactionToolProvider;
         _desktopAwarenessService = desktopAwarenessService;
+
+        if (!_stderrSubscribed)
+        {
+            _processManager.StderrLineReceived += OnAcpStderrLineReceived;
+            _stderrSubscribed = true;
+        }
 
         _currentStatus = new AiBackendStatus(
             AiBackendState.Uninitialized,
@@ -331,7 +382,10 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
         await InitializeAsync(cancellationToken).ConfigureAwait(false);
 
         string cwd = workspacePath ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var sw = Stopwatch.StartNew();
         var resp = await _rpcClient!.SendRequestAsync("session/new", new { cwd }, cancellationToken).ConfigureAwait(false);
+        sw.Stop();
+        OrbitLogger.Info(LogCategory, $"ACP session/new completed in {sw.ElapsedMilliseconds}ms (Origin: {origin}).");
 
         if (resp.Error != null)
         {
@@ -488,13 +542,24 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
                 string? lastImageHash = null;
 
                 DesktopObservation? initialObservation = null;
-                if (hasTools && _desktopAwarenessService != null)
+                bool captureInitialObs = hasTools && _desktopAwarenessService != null &&
+                                         ShouldCaptureInitialObservation(promptText, TryGetForegroundWindowDescriptor);
+
+                if (hasTools && _desktopAwarenessService != null && !captureInitialObs)
+                {
+                    OrbitLogger.Info(LogCategory, "Deferred Round-0 screenshot/UIA observation (pure Q&A or target app not in foreground).");
+                }
+                else if (captureInitialObs && _desktopAwarenessService != null)
                 {
                     try
                     {
+                        var obsSw = Stopwatch.StartNew();
                         initialObservation = await _desktopAwarenessService
                             .CaptureObservationAsync(allowCachedFrame: true, linkedCts.Token)
                             .ConfigureAwait(false);
+                        obsSw.Stop();
+                        double kb = initialObservation.Screenshot != null ? initialObservation.Screenshot.ImageBytes.Length / 1024.0 : 0.0;
+                        OrbitLogger.Info(LogCategory, $"Initial observation completed in {obsSw.ElapsedMilliseconds}ms (JPEG={kb:F1}KB).");
                     }
                     catch (OperationCanceledException)
                     {
@@ -523,6 +588,7 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
                         : null;
                     bool streamErrored = false;
 
+                    var roundSw = Stopwatch.StartNew();
                     var promptTask = _rpcClient!.SendRequestAsync(
                         "session/prompt",
                         new { sessionId, prompt = currentPromptBlocks },
@@ -571,6 +637,9 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
                         }
                     }
 
+                    roundSw.Stop();
+                    OrbitLogger.Info(LogCategory, $"ACP session/prompt round {round} finished in {roundSw.ElapsedMilliseconds}ms (errored={streamErrored}).");
+
                     if (accumulator != null)
                     {
                         foreach (string tailText in accumulator.Complete(streamErrored))
@@ -604,6 +673,7 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
                                 channel.Writer.TryWrite(new AiResponseChunk($"⚡ [{activityTitle}] running", AiChunkKind.ToolCall, Detail: runningDetail));
 
                                 DesktopAwarenessToolResult toolResult;
+                                var toolExecSw = Stopwatch.StartNew();
                                 if (envelope.IsBatch && _interactionToolProvider != null && isInteraction)
                                 {
                                     var batchSteps = envelope.Steps
@@ -625,6 +695,10 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
                                 {
                                     toolResult = new DesktopAwarenessToolResult(toolName, false, ErrorMessage: "Tool provider unavailable.");
                                 }
+                                toolExecSw.Stop();
+                                OrbitLogger.Info(
+                                    LogCategory,
+                                    $"ACP round {round} executed tool '{toolName}' (steps={envelope.Steps.Count}, success={toolResult.Success}) in {toolExecSw.ElapsedMilliseconds}ms.");
 
                                 string doneStatus = toolResult.Success ? "completed" : "failed";
                                 string doneDetail = JsonSerializer.Serialize(new
@@ -652,9 +726,13 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
                                 {
                                     try
                                     {
+                                        var postObsSw = Stopwatch.StartNew();
                                         postObservation = await _desktopAwarenessService
                                             .CaptureObservationAsync(allowCachedFrame: false, linkedCts.Token)
                                             .ConfigureAwait(false);
+                                        postObsSw.Stop();
+                                        double postKb = postObservation.Screenshot != null ? postObservation.Screenshot.ImageBytes.Length / 1024.0 : 0.0;
+                                        OrbitLogger.Info(LogCategory, $"Post-action observation (round {round}, tool='{toolName}') completed in {postObsSw.ElapsedMilliseconds}ms (JPEG={postKb:F1}KB).");
                                     }
                                     catch (OperationCanceledException)
                                     {
@@ -1056,10 +1134,127 @@ public sealed class AntigravityAcpBackendProvider : IAiBackendProvider
         return _sessionMetadata.TryGetValue(sessionId, out var meta) ? meta : null;
     }
 
+    private void OnAcpStderrLineReceived(string line)
+    {
+        if (string.IsNullOrWhiteSpace(line)) return;
+        string trimmed = line.Trim();
+        if (trimmed.Length > 1000) trimmed = trimmed[..1000] + "...";
+        OrbitLogger.Warn("ACP_STDERR", trimmed);
+    }
+
+    internal static bool ShouldCaptureInitialObservation(
+        string? promptText,
+        Func<string?>? foregroundDescriptorProvider = null)
+    {
+        if (string.IsNullOrWhiteSpace(promptText)) return false;
+
+        string trimmed = promptText.Trim();
+
+        // Rule A: Recognizable launch/open/switch intent -> only capture Round-0 screenshot
+        // if the requested application is already the active foreground window.
+        var launchMatch = LaunchIntentRegex.Match(trimmed);
+        if (launchMatch.Success)
+        {
+            string requestedApp = launchMatch.Groups[1].Value.Trim();
+            requestedApp = Regex.Replace(requestedApp, @"\s+(?:app|application|program)$", string.Empty, RegexOptions.IgnoreCase).Trim();
+
+            if (!string.IsNullOrWhiteSpace(requestedApp) &&
+                !requestedApp.Equals("this", StringComparison.OrdinalIgnoreCase) &&
+                !requestedApp.Equals("that", StringComparison.OrdinalIgnoreCase) &&
+                !requestedApp.Equals("it", StringComparison.OrdinalIgnoreCase))
+            {
+                string? fg = foregroundDescriptorProvider?.Invoke();
+                return IsForegroundMatchingApp(fg, requestedApp);
+            }
+        }
+
+        // Rule B: Only defer Round-0 for CLEAR pure text/knowledge questions without desktop/visual cues.
+        // Ambiguous or garbled STT utterances retain the fast (~60-170ms) Round-0 observation
+        // so Antigravity doesn't waste a 13-15s cloud round calling capture_desktop.
+        if (PureTextQuestionRegex.IsMatch(trimmed) && !DesktopOrVisualCueRegex.IsMatch(trimmed))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsForegroundMatchingApp(string? foregroundDescriptor, string requestedApp)
+    {
+        if (string.IsNullOrWhiteSpace(foregroundDescriptor)) return false;
+
+        string fg = foregroundDescriptor.ToLowerInvariant();
+        string req = requestedApp.ToLowerInvariant();
+
+        if (fg.Contains(req, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (AppProcessAliases.TryGetValue(req, out var aliases))
+        {
+            foreach (var alias in aliases)
+            {
+                if (fg.Contains(alias, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        // Also match if every non-trivial word of the requested app appears in the foreground descriptor
+        var words = req.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => w.Length >= 3)
+            .ToArray();
+        if (words.Length > 0 && words.All(w => fg.Contains(w, StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static string? TryGetForegroundWindowDescriptor()
+    {
+        try
+        {
+            IntPtr hwnd = GetForegroundWindow();
+            if (hwnd == IntPtr.Zero) return null;
+
+            var sb = new System.Text.StringBuilder(256);
+            GetWindowText(hwnd, sb, sb.Capacity);
+            string title = sb.ToString();
+
+            string procName = string.Empty;
+            GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid > 0)
+            {
+                try
+                {
+                    using var proc = Process.GetProcessById((int)pid);
+                    procName = proc.ProcessName;
+                }
+                catch { }
+            }
+
+            return $"{title} {procName}".Trim();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+
+        if (_stderrSubscribed)
+        {
+            _processManager.StderrLineReceived -= OnAcpStderrLineReceived;
+            _stderrSubscribed = false;
+        }
 
         CancelActiveGeneration();
         _rpcClient?.Dispose();

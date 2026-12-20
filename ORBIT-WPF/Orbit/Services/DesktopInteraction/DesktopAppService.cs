@@ -289,6 +289,11 @@ public sealed class DesktopAppService : IDesktopAppService
             }
 
             FocusWindow(newWindow.WindowHandle);
+            if (ShouldApplyColdStartSettleDelay(app.Name, app.ExecutablePath, newWindow.ClassName))
+            {
+                OrbitLogger.Info(LogCategory, $"Applying 550ms cold-start settle delay for Electron/WebView2 app '{app.Name}'.");
+                await Task.Delay(550, cancellationToken).ConfigureAwait(false);
+            }
             OrbitLogger.Info(LogCategory, $"Launched '{app.Name}' (PID={newWindow.ProcessId}, HWND=0x{newWindow.WindowHandle:X}).");
             return new LaunchAppResult(
                 Success: true,
@@ -308,6 +313,40 @@ public sealed class DesktopAppService : IDesktopAppService
             OrbitLogger.Warn(LogCategory, $"Failed to launch '{app.Name}': {ex.Message}");
             return new LaunchAppResult(false, app.Name, 0, 0, "", false, $"Failed to launch '{app.Name}': {ex.Message}");
         }
+    }
+
+    internal static bool ShouldApplyColdStartSettleDelay(string appName, string executablePath, string? windowClassName = null)
+    {
+        string combined = $"{appName} {executablePath}".ToLowerInvariant();
+        if (combined.Contains("shell:appsfolder\\", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        string[] heavyApps =
+        {
+            "whatsapp", "discord", "slack", "teams", "ms-teams", "spotify",
+            "vscode", "visual studio code", "\\code.exe", "cursor", "windsurf",
+            "notion", "telegram", "signal", "chrome", "msedge"
+        };
+        foreach (var token in heavyApps)
+        {
+            if (combined.Contains(token, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(windowClassName))
+        {
+            string cls = windowClassName.ToLowerInvariant();
+            if (cls.Contains("chrome_widgetwin") || cls.Contains("winuidesktopwin32") || cls.Contains("applicationframewindow"))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public FocusWindowResult FocusWindow(long? windowHandle = null, string? titleOrProcessQuery = null)

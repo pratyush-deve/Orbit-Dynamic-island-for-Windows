@@ -933,8 +933,23 @@ public sealed class SqliteAiConversationRepository : IAiConversationRepository
         return list;
     }
 
+    public static string NormalizeToolActivityStatus(string? rawStatus)
+    {
+        if (string.IsNullOrWhiteSpace(rawStatus)) return "running";
+
+        return rawStatus.Trim().ToLowerInvariant() switch
+        {
+            "pending" => "pending",
+            "running" or "in_progress" or "started" or "executing" => "running",
+            "completed" or "done" or "success" or "succeeded" => "completed",
+            "failed" or "error" or "cancelled" or "canceled" => "failed",
+            _ => "running"
+        };
+    }
+
     public Task AddToolActivityAsync(AiToolActivityEntity toolActivity, CancellationToken cancellationToken = default)
     {
+        string normalizedStatus = NormalizeToolActivityStatus(toolActivity.Status);
         return EnqueueWriteAsync(async conn =>
         {
             await using var checkCmd = conn.CreateCommand();
@@ -953,9 +968,9 @@ public sealed class SqliteAiConversationRepository : IAiConversationRepository
                 }
             }
 
-            var terminalStatuses = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "completed", "failed", "cancelled" };
-            string resolvedStatus = toolActivity.Status;
-            if (!string.IsNullOrEmpty(existingStatus) && terminalStatuses.Contains(existingStatus) && !terminalStatuses.Contains(toolActivity.Status))
+            var terminalStatuses = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "completed", "failed" };
+            string resolvedStatus = normalizedStatus;
+            if (!string.IsNullOrEmpty(existingStatus) && terminalStatuses.Contains(existingStatus) && !terminalStatuses.Contains(normalizedStatus))
             {
                 resolvedStatus = existingStatus;
             }
@@ -1011,6 +1026,7 @@ public sealed class SqliteAiConversationRepository : IAiConversationRepository
 
     public Task UpdateToolActivityStatusAsync(string toolActivityId, string status, string? argumentsSummary = null, string? resultSummary = null, CancellationToken cancellationToken = default)
     {
+        string normalizedStatus = NormalizeToolActivityStatus(status);
         return EnqueueWriteAsync(async conn =>
         {
             await using var cmd = conn.CreateCommand();
@@ -1021,7 +1037,7 @@ public sealed class SqliteAiConversationRepository : IAiConversationRepository
                     result_summary = COALESCE(@result, result_summary)
                 WHERE id = @id;
             ";
-            cmd.Parameters.AddWithValue("@status", status);
+            cmd.Parameters.AddWithValue("@status", normalizedStatus);
             cmd.Parameters.AddWithValue("@args", (object?)TruncateAndRedact(argumentsSummary, 1024) ?? DBNull.Value);
             cmd.Parameters.AddWithValue("@result", (object?)TruncateAndRedact(resultSummary, 4096) ?? DBNull.Value);
             cmd.Parameters.AddWithValue("@id", toolActivityId);

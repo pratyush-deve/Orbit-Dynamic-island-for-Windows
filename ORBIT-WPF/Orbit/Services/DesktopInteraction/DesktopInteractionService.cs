@@ -12,6 +12,7 @@ public interface IDesktopInteractionService
 {
     Task<DesktopActionResult> ExecuteActionAsync(DesktopAction action, CancellationToken cancellationToken = default);
     void ReleaseAllInputs();
+    bool RestoreWindowFocus(long windowHandle) => false;
 }
 
 /// <summary>
@@ -32,6 +33,20 @@ public sealed class DesktopInteractionService : IDesktopInteractionService
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    private const int SW_RESTORE = 9;
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
@@ -56,6 +71,31 @@ public sealed class DesktopInteractionService : IDesktopInteractionService
     }
 
     public void ReleaseAllInputs() => _simulator.ReleaseAllHeldInputs();
+
+    public bool RestoreWindowFocus(long windowHandle)
+    {
+        if (windowHandle <= 0) return false;
+
+        try
+        {
+            if (_appService != null)
+            {
+                var res = _appService.FocusWindow(windowHandle);
+                if (res.Success) return true;
+            }
+
+            IntPtr hwnd = new(windowHandle);
+            if (IsIconic(hwnd))
+            {
+                ShowWindow(hwnd, SW_RESTORE);
+            }
+            return SetForegroundWindow(hwnd);
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     public async Task<DesktopActionResult> ExecuteActionAsync(DesktopAction action, CancellationToken cancellationToken = default)
     {

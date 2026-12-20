@@ -320,9 +320,13 @@ public sealed class DesktopInteractionTests
         Assert.Null(monitor.EvaluateSample((500, 500), null, now + 20));
         Assert.Null(monitor.EvaluateSample((600, 600), "Key 0x41", now + 20));
 
-        // Outside grace window: physical key or >16px cursor drift triggers takeover
+        // Outside grace window: small bumps (<=180px) and a single stray jump are ignored;
+        // proper keyboard interruption or 2 consecutive large mouse moves (>180px) trigger takeover
         Assert.NotNull(monitor.EvaluateSample((500, 500), "Key 0x41", now + 400));
-        Assert.NotNull(monitor.EvaluateSample((550, 500), null, now + 400));
+        Assert.Null(monitor.EvaluateSample((550, 500), null, now + 400));
+        Assert.Null(monitor.EvaluateSample((642, 500), null, now + 400));
+        Assert.Null(monitor.EvaluateSample((720, 500), null, now + 400));
+        Assert.NotNull(monitor.EvaluateSample((720, 500), null, now + 430));
     }
 
     [Fact]

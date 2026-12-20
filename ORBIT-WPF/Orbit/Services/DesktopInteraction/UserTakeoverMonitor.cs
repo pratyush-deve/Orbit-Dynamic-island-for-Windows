@@ -32,7 +32,9 @@ public interface IUserTakeoverMonitor : IDisposable
 public sealed class UserTakeoverMonitor : IUserTakeoverMonitor
 {
     private const int PollIntervalMs = 40;
-    private const int CursorDriftTolerancePx = 16;
+    private const int CursorDriftTolerancePx = 180;
+    private const int ConsecutiveDriftSamplesRequired = 2;
+    private int _consecutiveDriftSamples;
     private const int InjectedInputGraceMs = 250;
     private const int ActiveUserControlWindowMs = 1200;
 
@@ -193,8 +195,15 @@ public sealed class UserTakeoverMonitor : IUserTakeoverMonitor
             double dist = Math.Sqrt(dx * dx + dy * dy);
             if (dist > CursorDriftTolerancePx && !withinInjectedGrace)
             {
-                return $"Physical pointer movement detected (delta={dist:F0}px).";
+                _consecutiveDriftSamples++;
+                if (_consecutiveDriftSamples >= ConsecutiveDriftSamplesRequired)
+                {
+                    _consecutiveDriftSamples = 0;
+                    return $"Physical pointer movement detected (delta={dist:F0}px).";
+                }
+                return null;
             }
+            _consecutiveDriftSamples = 0;
         }
 
         return null;

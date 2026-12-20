@@ -421,10 +421,26 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
 
                 if (isAntigravity)
                 {
-                    // 1. Deterministic local SystemControl (volume/mute/unmute/brightness/minimize all/switch screen)
-                    if (intent.Type == CommandType.SystemControl && intent.Confidence >= 0.60f)
+                    // 1. Deterministic local fast-paths under Antigravity (high confidence >= 0.60f)
+                    bool isSafeLocalIntent = intent.Confidence >= 0.60f && intent.Type switch
                     {
-                        OrbitLogger.Info(LogCategory, $"Executing local SystemControl fast-path under Antigravity: {intent.ControlAction}");
+                        CommandType.SystemControl => true,
+                        CommandType.ActivateWorkspace => true,
+                        CommandType.SystemMetrics => true,
+                        CommandType.TakeNote => true,
+                        CommandType.FileSearch => true,
+                        CommandType.WebsiteSearch => true,
+                        CommandType.WebSearch => true,
+                        CommandType.Screenshot => !Regex.IsMatch(
+                            transcription,
+                            @"\b(and|then|explain|what|why|describe|tell|analyze|check|fix|read)\b",
+                            RegexOptions.IgnoreCase),
+                        _ => false
+                    };
+
+                    if (isSafeLocalIntent)
+                    {
+                        OrbitLogger.Info(LogCategory, $"Executing local {intent.Type} fast-path under Antigravity (conf={intent.Confidence:F2}).");
                         var execResult = await _commandExecutor.ExecuteAsync(intent, linkedCts.Token).ConfigureAwait(false);
                         string feedbackText = execResult.Message;
                         if (execResult.Success)
@@ -441,12 +457,14 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
                         return feedbackText;
                     }
 
-                    // 2. Single-app opening pipeline:
+                    // 2. Single-app opening pipeline (gated on >= 0.60f so ambiguous/low-confidence requests fall through to ACP):
                     //    - Exact actual-app match -> instant launch (<30ms)
-                    //    - Typo / non-exact app name -> ask Antigravity ONCE for spelling check, pick highest-similarity
+                    //    - Typo / fuzzy candidate match -> ask Antigravity ONCE for spelling check, pick highest-similarity
                     //      actual app (never a website!), or open Windows Search and launch 1st actual App match!
-                    bool isSingleAppOpen = intent.Type == CommandType.LaunchApp ||
-                                           (intent.Type == CommandType.Clarification && intent.PendingAction?.Type == CommandType.LaunchApp);
+                    bool isSingleAppOpen = (intent.Type == CommandType.LaunchApp && intent.Confidence >= 0.60f) ||
+                                           (intent.Type == CommandType.Clarification &&
+                                            intent.Confidence >= 0.60f &&
+                                            intent.PendingAction?.Type == CommandType.LaunchApp);
                     if (isSingleAppOpen)
                     {
                         string rawAppQuery = ExtractSpokenAppQuery(transcription) ?? intent.Target ?? string.Empty;
@@ -766,23 +784,28 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
 
                         ToolActivityUpdated?.Invoke(new AiToolActivity(toolCallId, toolName, title, toolStatus, argsSummary));
 
-                        // Persist tool activity
+                        // Persist tool activity (observe background task faults to avoid UnobservedTaskException)
                         if (_conversationRepository != null && !string.IsNullOrEmpty(toolCallId))
                         {
-                            _ = _conversationRepository.AddToolActivityAsync(new Orbit.Services.Ai.Persistence.AiToolActivityEntity(
-                                Guid.NewGuid().ToString("N"),
-                                assistantMsgId,
-                                toolCallId,
-                                toolName,
-                                title,
-                                toolStatus,
-                                argsSummary,
-                                null,
-                                DateTime.UtcNow
-                            ));
+                            ObserveBackgroundTask(
+                                _conversationRepository.AddToolActivityAsync(new Orbit.Services.Ai.Persistence.AiToolActivityEntity(
+                                    Guid.NewGuid().ToString("N"),
+                                    assistantMsgId,
+                                    toolCallId,
+                                    toolName,
+                                    title,
+                                    toolStatus,
+                                    argsSummary,
+                                    null,
+                                    DateTime.UtcNow
+                                )),
+                                $"AddToolActivityAsync({toolCallId}, status={toolStatus})");
                         }
                     }
-                    catch { }
+                    catch (Exception ex)
+                    {
+                        OrbitLogger.Warn(LogCategory, $"Failed to process tool activity chunk: {ex.Message}");
+                    }
                     continue;
                 }
 
@@ -795,11 +818,13 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
                 {
                     if (_conversationRepository != null)
                     {
-                        _ = _conversationRepository.UpdateMessageContentAndStatusAsync(
-                            assistantMsgId,
-                            accumulatedResponse.ToString(),
-                            Orbit.Services.Ai.Persistence.AiGenerationStatus.Streaming
-                        );
+                        ObserveBackgroundTask(
+                            _conversationRepository.UpdateMessageContentAndStatusAsync(
+                                assistantMsgId,
+                                accumulatedResponse.ToString(),
+                                Orbit.Services.Ai.Persistence.AiGenerationStatus.Streaming
+                            ),
+                            $"UpdateMessageContentAndStatusAsync({assistantMsgId})");
                     }
                     tokensSinceCheckpoint = 0;
                     checkpointStopwatch.Restart();
@@ -1813,6 +1838,20 @@ Always output clean JSON inside the ```filesystem``` block, followed by a friend
         if (target.StartsWith("my ", StringComparison.OrdinalIgnoreCase)) target = target[3..].Trim();
         target = Regex.Replace(target, @"\s+(?:app|application|program|please|for\s+me)$", string.Empty, RegexOptions.IgnoreCase).Trim();
         return string.IsNullOrWhiteSpace(target) ? null : target;
+    }
+
+    internal static void ObserveBackgroundTask(Task task, string operationName)
+    {
+        if (task == null) return;
+        _ = task.ContinueWith(
+            t =>
+            {
+                var ex = t.Exception?.GetBaseException();
+                OrbitLogger.Warn(LogCategory, $"Background task '{operationName}' failed: {ex?.Message ?? "Unknown error"}");
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     public void Dispose()

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Orbit.Services.Ai.Providers;
 using Orbit.Services.DesktopAwareness;
 
 namespace Orbit.Services.DesktopInteraction;
@@ -360,9 +361,9 @@ public sealed class DesktopInteractionToolProvider : IDesktopInteractionToolProv
             return new DesktopAwarenessToolResult("desktop_batch", false, ErrorMessage: "Batch cannot be empty.");
         }
 
-        if (steps.Count > 20)
+        if (steps.Count > OrbitToolCallParser.MaxStepsPerBatch)
         {
-            return new DesktopAwarenessToolResult("desktop_batch", false, ErrorMessage: "Batch exceeds maximum of 20 steps.");
+            return new DesktopAwarenessToolResult("desktop_batch", false, ErrorMessage: $"Batch exceeds maximum of {OrbitToolCallParser.MaxStepsPerBatch} steps.");
         }
 
         try
@@ -432,8 +433,13 @@ public sealed class DesktopInteractionToolProvider : IDesktopInteractionToolProv
         sb.AppendLine("  1. PHASE 1 (OUTLINE FIRST): In your FIRST batch, draw ONLY the complete outline of the entire final picture using draw_path, circle, box, and/or line. Do NOT include color_shape or fill:true in Phase 1.");
         sb.AppendLine("  2. CONFIRM OUTLINE SCREENSHOT: Wait for the automatic post-action screenshot after Phase 1 and visually verify that the entire outline looks right.");
         sb.AppendLine("  3. PHASE 2 (EDGE-TO-EDGE COLORING): Only AFTER confirming the outline screenshot, issue color_shape step(s) using the exact coordinates (x, y, width, height or points polygon) of the confirmed outline(s) to fill them edge-to-edge. Then inspect the final automatic post-action screenshot to confirm the finished colored picture before giving your final reply.");
+        sb.AppendLine("WHATSAPP HYBRID WORKFLOW (OPTION B WITH OPTION A FALLBACK): For 'open WhatsApp and message/search <contact>':");
+        sb.AppendLine("  1. When WhatsApp is not already focused, batch: launch_app('WhatsApp'), wait(600), keyboard_shortcut(['ctrl','f']), type_text('<contact>').");
+        sb.AppendLine("  2. Inspect the automatic post-action screenshot to verify the global chat search actually opened and shows the matching contact.");
+        sb.AppendLine("  3. If Ctrl+F did NOT open chat search (e.g. cold start, in-chat search opened instead, or KEYBOARD_SEARCH_FALLBACK_REQUIRED was returned), fall back to the visible cursor workflow (Option A): click_coordinates on the WhatsApp search bar, type_text('<contact>'), verify on screenshot.");
+        sb.AppendLine("  4. Once the contact is visible, always use click_coordinates (animated purple cursor) to select the contact, click the message compose box, type_text('<message>'), and click Send or press Enter.");
         sb.AppendLine("All coordinate actions (move_mouse, click_coordinates, double_click, right_click, drag, label, box, circle, arrow, line, draw_path, color_shape) in batched steps use 0..1000 normalized screen space matching the screenshot and uiHints.");
-        sb.AppendLine("Prefer batched steps (1..20 actions) when predictable (e.g. draw complete outlines or multi-stroke drawings in fewer turns):");
+        sb.AppendLine("Prefer batched steps (1..50 actions) when predictable (e.g. draw complete outlines or multi-stroke drawings in fewer turns):");
         sb.AppendLine("{\"orbit_tool_call\":{\"request_id\":\"id\",\"steps\":[{\"action\":\"launch_app\",\"arguments\":{\"app\":\"chrome\"}},{\"action\":\"wait\",\"arguments\":{\"ms\":400}}]}}");
         sb.AppendLine("Single-tool form is also accepted: {\"orbit_tool_call\":{\"name\":\"<tool_name>\",\"arguments\":{...}}}");
         foreach (var def in Definitions)

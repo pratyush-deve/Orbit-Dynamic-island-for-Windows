@@ -365,7 +365,10 @@ public sealed class MobileAiService : IMobileAiService
                                 TimestampUtc: DateTime.UtcNow
                             ), cancellationToken).ConfigureAwait(false);
                         }
-                        catch { }
+                        catch (Exception ex)
+                        {
+                            OrbitLogger.Warn(LogCategory, $"Failed to persist mobile tool activity '{toolCallId ?? "unknown"}' (status='{toolStatus}'): {ex.Message}");
+                        }
 
                         var toolEvent = new MobileAiEvent(
                             Type: "tool",

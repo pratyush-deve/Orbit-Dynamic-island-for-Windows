@@ -249,19 +249,6 @@ public sealed class WindowsUiAutomationProvider : IUiAutomationProvider
             ? new DesktopBoundingRect(0, 0, 0, 0)
             : new DesktopBoundingRect(rect.X, rect.Y, rect.Width, rect.Height);
 
-        var patterns = new List<string>();
-        try
-        {
-            foreach (var p in element.GetSupportedPatterns())
-            {
-                if (!string.IsNullOrWhiteSpace(p.ProgrammaticName))
-                {
-                    patterns.Add(p.ProgrammaticName);
-                }
-            }
-        }
-        catch { }
-
         return new UIElementInfo(
             Name: info.Name ?? string.Empty,
             AutomationId: info.AutomationId ?? string.Empty,
@@ -270,7 +257,7 @@ public sealed class WindowsUiAutomationProvider : IUiAutomationProvider
             BoundingRectangle: bounds,
             IsEnabled: info.IsEnabled,
             IsOffscreen: info.IsOffscreen,
-            SupportedPatterns: patterns,
+            SupportedPatterns: Array.Empty<string>(),
             Depth: depth);
     }
 

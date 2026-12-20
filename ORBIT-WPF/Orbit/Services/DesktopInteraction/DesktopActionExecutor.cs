@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Orbit.Core;
@@ -50,6 +54,15 @@ public sealed class DesktopActionExecutor : IDesktopActionExecutor
     private volatile bool _emergencyStopped;
     private volatile bool _takeoverTriggered;
     private bool _disposed;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
     public event Action<DesktopExecutionStatusUpdate>? StatusChanged;
     public DesktopExecutionStatus CurrentStatus { get; private set; } = DesktopExecutionStatus.Idle;
@@ -172,14 +185,19 @@ public sealed class DesktopActionExecutor : IDesktopActionExecutor
             _activeCts = linkedCts;
 
             string targetWindowTitle = "Active Desktop Window";
+            long targetWindowHandle = 0;
             if (_awarenessService != null)
             {
                 try
                 {
                     var win = await _awarenessService.GetActiveWindowAsync(linkedCts.Token).ConfigureAwait(false);
-                    if (win != null && !string.IsNullOrWhiteSpace(win.Title))
+                    if (win != null)
                     {
-                        targetWindowTitle = $"{win.Title} ({win.ProcessName})";
+                        targetWindowHandle = win.WindowHandle;
+                        if (!string.IsNullOrWhiteSpace(win.Title))
+                        {
+                            targetWindowTitle = $"{win.Title} ({win.ProcessName})";
+                        }
                     }
                 }
                 catch { }
@@ -205,9 +223,21 @@ public sealed class DesktopActionExecutor : IDesktopActionExecutor
                 }
 
                 EmitStatus(sequence.SequenceId, DesktopExecutionStatus.Approved, "Action approved");
+
+                // Restore focus to the original target window if the approval modal stole foreground focus
+                if (targetWindowHandle > 0)
+                {
+                    bool restored = _interactionService.RestoreWindowFocus(targetWindowHandle);
+                    OrbitLogger.Info(LogCategory, $"Restored target window focus after approval (HWND=0x{targetWindowHandle:X}, success={restored}).");
+                    if (restored)
+                    {
+                        await Task.Delay(120, linkedCts.Token).ConfigureAwait(false);
+                    }
+                }
             }
 
             var results = new List<DesktopActionResult>(sequence.Actions.Count);
+            string? launchedAppContext = null;
             _takeoverMonitor.StartMonitoring(
                 heldKeysProvider: _inputSimulator != null ? _inputSimulator.GetCurrentlyHeldVirtualKeys : null,
                 heldButtonsProvider: _inputSimulator != null ? _inputSimulator.GetCurrentlyHeldMouseButtons : null);
@@ -227,10 +257,30 @@ public sealed class DesktopActionExecutor : IDesktopActionExecutor
                     }
 
                     linkedCts.Token.ThrowIfCancellationRequested();
+
+                    // Guard against typing or sending Ctrl+F into an unintended window after a LaunchApp step
+                    if (!string.IsNullOrEmpty(launchedAppContext) && IsKeyboardSearchOrTypingAction(action))
+                    {
+                        if (!await VerifyForegroundMatchesAppAsync(launchedAppContext, linkedCts.Token).ConfigureAwait(false))
+                        {
+                            string guardMsg = $"Target app '{launchedAppContext}' is not focused/ready for keyboard input ({action.Type}). Fall back to clicking the search bar with click_coordinates.";
+                            var guardResult = new DesktopActionResult(action.ActionId, false, "ForegroundGuard", guardMsg, "KEYBOARD_SEARCH_FALLBACK_REQUIRED");
+                            results.Add(guardResult);
+                            OrbitLogger.Warn(LogCategory, guardMsg);
+                            EmitStatus(sequence.SequenceId, DesktopExecutionStatus.Error, guardMsg);
+                            return new DesktopExecutionResult(sequence.SequenceId, false, DesktopExecutionStatus.Error, results, guardMsg, "KEYBOARD_SEARCH_FALLBACK_REQUIRED");
+                        }
+                    }
+
                     EmitStatus(sequence.SequenceId, DesktopExecutionStatus.Executing, DescribeActivity(action));
 
                     var actionResult = await _interactionService.ExecuteActionAsync(action, linkedCts.Token).ConfigureAwait(false);
                     results.Add(actionResult);
+
+                    if (actionResult.Success && action.Type == DesktopActionType.LaunchApp)
+                    {
+                        launchedAppContext = action.AppQuery ?? action.Text;
+                    }
 
                     if (!actionResult.Success)
                     {
@@ -290,6 +340,70 @@ public sealed class DesktopActionExecutor : IDesktopActionExecutor
         CurrentStatus = status;
         CurrentActivityText = activity;
         StatusChanged?.Invoke(new DesktopExecutionStatusUpdate(sequenceId, status, activity));
+    }
+
+    private static bool IsKeyboardSearchOrTypingAction(DesktopAction action)
+    {
+        if (action.Type == DesktopActionType.TypeText) return true;
+        if (action.Type == DesktopActionType.KeyboardShortcut && action.Keys != null)
+        {
+            string joined = string.Join("+", action.Keys).ToLowerInvariant();
+            return joined is "ctrl+f" or "control+f" or "ctrl+k" or "control+k";
+        }
+        return false;
+    }
+
+    private async Task<bool> VerifyForegroundMatchesAppAsync(string expectedApp, CancellationToken ct)
+    {
+        try
+        {
+            string? fg = null;
+            if (_awarenessService != null)
+            {
+                var win = await _awarenessService.GetActiveWindowAsync(ct).ConfigureAwait(false);
+                if (win != null)
+                {
+                    fg = $"{win.Title} {win.ProcessName}".Trim();
+                }
+            }
+            else
+            {
+                IntPtr hwnd = GetForegroundWindow();
+                if (hwnd != IntPtr.Zero)
+                {
+                    var sb = new StringBuilder(256);
+                    GetWindowText(hwnd, sb, sb.Capacity);
+                    string procName = string.Empty;
+                    GetWindowThreadProcessId(hwnd, out uint pid);
+                    if (pid > 0)
+                    {
+                        try
+                        {
+                            using var proc = Process.GetProcessById((int)pid);
+                            procName = proc.ProcessName;
+                        }
+                        catch { }
+                    }
+                    fg = $"{sb} {procName}".Trim();
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(fg)) return false;
+
+            string expected = expectedApp.Trim().ToLowerInvariant();
+            if (fg.Contains(expected, StringComparison.OrdinalIgnoreCase)) return true;
+
+            var words = expected.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => w.Length >= 3).ToArray();
+            return words.Length > 0 && words.All(w => fg.Contains(w, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static string DescribeActivity(DesktopAction action) => action.Type switch

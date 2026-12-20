@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -258,9 +259,14 @@ public sealed class DesktopAwarenessService : IDesktopAwarenessService
         IReadOnlyList<UIElementInfo> elements = Array.Empty<UIElementInfo>();
         DesktopScreenshot? screenshot = null;
 
-        try
+        var totalSw = Stopwatch.StartNew();
+        long uiaMs = 0;
+        long gdiMs = 0;
+
+        var uiaTask = RunStaAsync(effectiveCt, ct =>
         {
-            var uiaTask = RunStaAsync(effectiveCt, ct =>
+            var uiaSw = Stopwatch.StartNew();
+            try
             {
                 ct.ThrowIfCancellationRequested();
                 var win = _uiAutomation.GetActiveWindow(_defaultOptions.ExcludeSelfProcess);
@@ -280,14 +286,43 @@ public sealed class DesktopAwarenessService : IDesktopAwarenessService
                 }
 
                 return (win, focused, tree);
-            });
+            }
+            finally
+            {
+                uiaSw.Stop();
+                uiaMs = uiaSw.ElapsedMilliseconds;
+            }
+        });
 
-            var captureTask = Task.Run(
-                () => _screenCapture.CaptureScaledVirtualScreenJpeg(1440, 78, effectiveCt),
-                effectiveCt);
+        var captureTask = Task.Run(() =>
+        {
+            var gdiSw = Stopwatch.StartNew();
+            try
+            {
+                return _screenCapture.CaptureScaledVirtualScreenJpeg(1440, 78, effectiveCt);
+            }
+            finally
+            {
+                gdiSw.Stop();
+                gdiMs = gdiSw.ElapsedMilliseconds;
+            }
+        }, effectiveCt);
 
-            await Task.WhenAll(uiaTask, captureTask).ConfigureAwait(false);
+        try
+        {
             (activeWindow, focusedElement, elements) = await uiaTask.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            OrbitLogger.Warn(LogCategory, $"Observation UIA inspection failed after {uiaMs}ms: {ex.Message}");
+        }
+
+        try
+        {
             screenshot = await captureTask.ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -296,8 +331,14 @@ public sealed class DesktopAwarenessService : IDesktopAwarenessService
         }
         catch (Exception ex)
         {
-            OrbitLogger.Warn(LogCategory, $"Observation capture encountered error: {ex.Message}");
+            OrbitLogger.Warn(LogCategory, $"Observation screenshot capture failed after {gdiMs}ms: {ex.Message}");
         }
+
+        totalSw.Stop();
+        double jpegKb = screenshot != null ? screenshot.ImageBytes.Length / 1024.0 : 0.0;
+        OrbitLogger.Info(
+            LogCategory,
+            $"CaptureObservationAsync completed in {totalSw.ElapsedMilliseconds}ms (UIA={uiaMs}ms, GDI={gdiMs}ms, JPEG={jpegKb:F1}KB, hints={elements.Count}, hasScreenshot={screenshot != null}).");
 
         int normCursorX = 0;
         int normCursorY = 0;
