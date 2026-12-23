@@ -81,6 +81,7 @@ public static class DesktopRiskClassifier
         {
             DesktopActionType.MoveMouse or
             DesktopActionType.MoveMouseRelative or
+            DesktopActionType.MovePath or
             DesktopActionType.Scroll or
             DesktopActionType.SelectElement or
             DesktopActionType.LaunchApp or

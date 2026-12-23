@@ -98,6 +98,9 @@ public partial class MainWindow : Window
     private readonly Orbit.Services.Mobile.IWindowsClipboardMonitorService? _windowsClipboardMonitor;
     private readonly Orbit.Services.DesktopInteraction.IDesktopVisualOverlayService? _desktopVisualOverlay;
     private readonly Orbit.Services.DesktopInteraction.IDesktopActionExecutor? _desktopActionExecutor;
+    private readonly Orbit.Services.DesktopInteraction.IAiCursorOverlayService? _aiCursorOverlay;
+    private bool _aiCursorHaltedByUserOrStop = false;
+    private bool _lastDesktopExecutorWorking = false;
     private bool _clipboardReactionsEnabled = false;
     private bool _hasMascotClipboardListener = false;
     private DispatcherTimer? _fileDockAutoCollapseTimer;
@@ -392,7 +395,8 @@ public partial class MainWindow : Window
         Orbit.Services.Mobile.Voice.IMobileVoiceService? mobileVoiceService = null,
         Orbit.Services.DesktopInteraction.IDesktopActionExecutor? desktopActionExecutor = null,
         VoiceConversationCoordinator? voiceConversationCoordinator = null,
-        Orbit.Services.DesktopInteraction.IDesktopVisualOverlayService? desktopVisualOverlay = null)
+        Orbit.Services.DesktopInteraction.IDesktopVisualOverlayService? desktopVisualOverlay = null,
+        Orbit.Services.DesktopInteraction.IAiCursorOverlayService? aiCursorOverlay = null)
     {
         InitializeComponent();
 
@@ -423,6 +427,7 @@ public partial class MainWindow : Window
         _windowsClipboardMonitor = windowsClipboardMonitor;
         _desktopVisualOverlay = desktopVisualOverlay;
         _desktopActionExecutor = desktopActionExecutor;
+        _aiCursorOverlay = aiCursorOverlay;
 
         _chargingCelebrationTimer = new DispatcherTimer
         {
@@ -467,7 +472,15 @@ public partial class MainWindow : Window
             _voiceConversationCoordinator.MicActiveChanged += _ => Dispatcher.BeginInvoke(SyncVoiceConversationVisuals);
             _voiceConversationCoordinator.StateChanged += _ => Dispatcher.BeginInvoke(SyncVoiceConversationVisuals);
             _voiceConversationCoordinator.UtteranceQueued += _ => Dispatcher.BeginInvoke(SyncVoiceConversationVisuals);
-            _voiceConversationCoordinator.UtteranceCompleted += (_, _) => Dispatcher.BeginInvoke(SyncVoiceConversationVisuals);
+            _voiceConversationCoordinator.UtteranceCompleted += (_, response) => Dispatcher.BeginInvoke(() =>
+            {
+                SyncVoiceConversationVisuals();
+                string summary = FormatVoiceReplyForMascotToast(response);
+                if (!string.IsNullOrWhiteSpace(summary) && DateTime.UtcNow >= _mascotErrorToastStickyUntilUtc)
+                {
+                    ShowMascotAnswerToast(summary);
+                }
+            });
             _voiceConversationCoordinator.ConversationError += err => Dispatcher.BeginInvoke(() =>
             {
                 ShowMascotOneLineError(err);
@@ -508,7 +521,23 @@ public partial class MainWindow : Window
                             _ => string.IsNullOrWhiteSpace(update.ActivityText) ? "Desktop action failed" : update.ActivityText
                         };
                         ShowMascotOneLineError(reason);
+
+                        if (update.Status is
+                            Orbit.Services.DesktopInteraction.DesktopExecutionStatus.InterruptedByUser or
+                            Orbit.Services.DesktopInteraction.DesktopExecutionStatus.EmergencyStopped)
+                        {
+                            _aiCursorHaltedByUserOrStop = true;
+                            _aiCursorOverlay?.HideImmediate();
+                        }
                     }
+
+                    bool isDesktopWorkingNow = IsDesktopExecutorWorkingStatus(update.Status);
+                    if (isDesktopWorkingNow && !_lastDesktopExecutorWorking && !(_desktopActionExecutor?.IsEmergencyStopped == true))
+                    {
+                        _aiCursorHaltedByUserOrStop = false;
+                    }
+                    _lastDesktopExecutorWorking = isDesktopWorkingNow;
+                    SyncAiCursorWorkingState();
 
                     // While the voice/AI agent is actively working (and not in an error/takeover halt),
                     // keep the green binary working animation uninterrupted instead of flashing Idle/Completed mid-task.
@@ -1362,7 +1391,9 @@ public partial class MainWindow : Window
         Dispatcher.Invoke(() =>
         {
             _isQwenTaskRunning = true;
+            _aiCursorHaltedByUserOrStop = false;
             _qwenTaskCompletionTimer?.Stop();
+            SyncAiCursorWorkingState();
 
             if (_lifecycleService.CurrentState == CompanionState.Collapsed || (IslandPanel != null && !IslandPanel.IsInAiMonitorView))
             {
@@ -1376,6 +1407,7 @@ public partial class MainWindow : Window
         Dispatcher.Invoke(() =>
         {
             _isQwenTaskRunning = false;
+            SyncAiCursorWorkingState();
 
             if (QwenTaskStatusIndicator != null && QwenTaskStatusIndicator.Visibility == Visibility.Visible)
             {
@@ -1389,6 +1421,7 @@ public partial class MainWindow : Window
         Dispatcher.Invoke(() =>
         {
             _isQwenTaskRunning = false;
+            SyncAiCursorWorkingState();
             HideQwenTaskIndicator();
         });
     }
@@ -3638,6 +3671,7 @@ public partial class MainWindow : Window
     }
 
     private DispatcherTimer? _mascotErrorToastTimer;
+    private DateTime _mascotErrorToastStickyUntilUtc = DateTime.MinValue;
 
     private void ShowMascotOneLineError(string? rawReason)
     {
@@ -3656,12 +3690,63 @@ public partial class MainWindow : Window
         PillMascot.SetAiState(Orbit.Models.AgentState.Error, cleaned);
         UpdateCompactNotchGlow(Orbit.Models.AgentState.Attention);
 
+        if (MascotErrorToastBorder != null)
+        {
+            MascotErrorToastBorder.Background = new SolidColorBrush(MediaColor.FromArgb(0xEE, 0x13, 0x09, 0x18));
+            MascotErrorToastBorder.BorderBrush = new SolidColorBrush(MediaColor.FromArgb(0xBB, 0xEF, 0x44, 0x44));
+        }
+        MascotErrorToastText.Foreground = new SolidColorBrush(MediaColor.FromRgb(0xFC, 0xA5, 0xA5));
         MascotErrorToastText.Text = cleaned;
         MascotErrorToastPopup.IsOpen = true;
+        _mascotErrorToastStickyUntilUtc = DateTime.UtcNow.AddSeconds(5.0);
 
+        RestartMascotToastTimer(5.0);
+    }
+
+    private void ShowMascotAnswerToast(string answer)
+    {
+        if (MascotErrorToastPopup == null || MascotErrorToastText == null) return;
+
+        string cleaned = answer.Trim();
+        if (string.IsNullOrWhiteSpace(cleaned)) return;
+
+        bool isYes = System.Text.RegularExpressions.Regex.IsMatch(cleaned, @"^yes\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        bool isNo = System.Text.RegularExpressions.Regex.IsMatch(cleaned, @"^no\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        if (MascotErrorToastBorder != null)
+        {
+            if (isYes)
+            {
+                MascotErrorToastBorder.Background = new SolidColorBrush(MediaColor.FromArgb(0xEE, 0x09, 0x18, 0x12));
+                MascotErrorToastBorder.BorderBrush = new SolidColorBrush(MediaColor.FromArgb(0xCC, 0x10, 0xB9, 0x81));
+                MascotErrorToastText.Foreground = new SolidColorBrush(MediaColor.FromRgb(0x6E, 0xE7, 0xB7));
+            }
+            else if (isNo)
+            {
+                MascotErrorToastBorder.Background = new SolidColorBrush(MediaColor.FromArgb(0xEE, 0x1A, 0x11, 0x08));
+                MascotErrorToastBorder.BorderBrush = new SolidColorBrush(MediaColor.FromArgb(0xCC, 0xF5, 0x9E, 0x0B));
+                MascotErrorToastText.Foreground = new SolidColorBrush(MediaColor.FromRgb(0xFD, 0xE6, 0x8A));
+            }
+            else
+            {
+                MascotErrorToastBorder.Background = new SolidColorBrush(MediaColor.FromArgb(0xEE, 0x13, 0x0D, 0x1E));
+                MascotErrorToastBorder.BorderBrush = new SolidColorBrush(MediaColor.FromArgb(0xCC, 0xA8, 0x55, 0xF7));
+                MascotErrorToastText.Foreground = new SolidColorBrush(MediaColor.FromRgb(0xE9, 0xD5, 0xFF));
+            }
+        }
+
+        MascotErrorToastText.Text = cleaned;
+        MascotErrorToastPopup.IsOpen = true;
+        _mascotErrorToastStickyUntilUtc = DateTime.UtcNow.AddSeconds(5.5);
+
+        RestartMascotToastTimer(5.5);
+    }
+
+    private void RestartMascotToastTimer(double seconds)
+    {
         if (_mascotErrorToastTimer == null)
         {
-            _mascotErrorToastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5.0) };
+            _mascotErrorToastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
             _mascotErrorToastTimer.Tick += (_, _) =>
             {
                 _mascotErrorToastTimer.Stop();
@@ -3669,7 +3754,38 @@ public partial class MainWindow : Window
             };
         }
         _mascotErrorToastTimer.Stop();
+        _mascotErrorToastTimer.Interval = TimeSpan.FromSeconds(seconds);
         _mascotErrorToastTimer.Start();
+    }
+
+    internal static string FormatVoiceReplyForMascotToast(string? rawResponse)
+    {
+        if (string.IsNullOrWhiteSpace(rawResponse)) return string.Empty;
+
+        string cleaned = rawResponse
+            .Replace("**", string.Empty, StringComparison.Ordinal)
+            .Replace("`", string.Empty, StringComparison.Ordinal)
+            .Replace("\r", " ", StringComparison.Ordinal)
+            .Replace("\n", " ", StringComparison.Ordinal);
+        cleaned = System.Text.RegularExpressions.Regex.Replace(cleaned, @"\s+", " ").Trim();
+        if (string.IsNullOrWhiteSpace(cleaned)) return string.Empty;
+
+        // For Yes/No answers (or short answers), show the first sentence cleanly right below the mascot.
+        bool isYesNo = System.Text.RegularExpressions.Regex.IsMatch(cleaned, @"^(?:yes|no)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (isYesNo || cleaned.Length > 110)
+        {
+            int sentenceEnd = cleaned.IndexOfAny(['.', '!', '?']);
+            if (sentenceEnd > 0 && sentenceEnd < 120)
+            {
+                cleaned = cleaned[..(sentenceEnd + 1)].Trim();
+            }
+        }
+
+        if (cleaned.Length > 120)
+        {
+            cleaned = cleaned[..117].TrimEnd() + "...";
+        }
+        return cleaned;
     }
 
     private void HideMascotOneLineError()
@@ -3698,6 +3814,30 @@ public partial class MainWindow : Window
         _voiceConversationCoordinator != null &&
         (_voiceConversationCoordinator.IsMicActive || _voiceConversationCoordinator.IsBusy);
 
+    private static bool IsDesktopExecutorWorkingStatus(Orbit.Services.DesktopInteraction.DesktopExecutionStatus status) =>
+        status is Orbit.Services.DesktopInteraction.DesktopExecutionStatus.WaitingForApproval or
+                  Orbit.Services.DesktopInteraction.DesktopExecutionStatus.Approved or
+                  Orbit.Services.DesktopInteraction.DesktopExecutionStatus.Executing or
+                  Orbit.Services.DesktopInteraction.DesktopExecutionStatus.Verifying;
+
+    private void SyncAiCursorWorkingState()
+    {
+        if (_aiCursorOverlay == null) return;
+
+        bool aiServiceWorking = _isQwenTaskRunning || _isAiGenerating || (_aiAssistantService?.IsGenerating == true);
+        bool voiceBusy = _voiceConversationCoordinator?.IsBusy == true;
+        bool desktopExecuting = _desktopActionExecutor != null &&
+                                IsDesktopExecutorWorkingStatus(_desktopActionExecutor.CurrentStatus);
+
+        if (!aiServiceWorking && !voiceBusy && !desktopExecuting)
+        {
+            _aiCursorHaltedByUserOrStop = false;
+        }
+
+        bool shouldHighlight = (aiServiceWorking || voiceBusy || desktopExecuting) && !_aiCursorHaltedByUserOrStop;
+        _aiCursorOverlay.SetWorkingHighlight(shouldHighlight);
+    }
+
     private void SyncVoiceConversationVisuals()
     {
         if (_voiceConversationCoordinator == null) return;
@@ -3707,11 +3847,15 @@ public partial class MainWindow : Window
         bool isError = _voiceConversationCoordinator.CurrentState == VoiceConversationState.Error;
         bool showGreenWorking = (micActive || busy) && !isError;
 
+        SyncAiCursorWorkingState();
         PillMascot.SetMicMode(micActive);
 
         if (showGreenWorking)
         {
-            HideMascotOneLineError();
+            if (DateTime.UtcNow >= _mascotErrorToastStickyUntilUtc)
+            {
+                HideMascotOneLineError();
+            }
             SetBinaryStreamAiColor(true);
             StartBinaryStreamAnimation();
             if (CollapsedNotchOutline != null) CollapsedNotchOutline.Stroke = BrushGreenNotchOutline;
@@ -6486,6 +6630,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _aiCursorOverlay?.HideImmediate();
         LowBatteryOutline?.BeginAnimation(OpacityProperty, null);
         StopProximityTracking();
         _proximityCursorTimer.Tick -= OnProximityCursorTimerTick;

@@ -8,6 +8,7 @@ public enum DesktopActionType
 {
     MoveMouse,
     MoveMouseRelative,
+    MovePath,
     ClickCoordinates,
     ClickElement,
     MouseDown,
@@ -109,7 +110,8 @@ public sealed record DesktopAction(
     double? StartAngleDeg = null,
     double? EndAngleDeg = null,
     bool SmoothPath = true,
-    double StrokeThickness = 4.0);
+    double StrokeThickness = 4.0,
+    int Loops = 1);
 
 public sealed record DesktopActionSequence(
     string SequenceId,

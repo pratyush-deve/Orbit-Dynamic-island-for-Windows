@@ -14,18 +14,19 @@
         Focusable="False"
         ResizeMode="NoResize">
     <Grid IsHitTestVisible="False">
-        <!-- Soft ambient purple outer glow surrounding the enlarged AI cursor -->
+        <!-- Disabled: user prefers clean glowing purple hardware arrow cursor without a floating circle aura -->
         <Ellipse x:Name="OuterAura"
-                 Width="84"
-                 Height="84"
-                 Opacity="0.88"
+                 Width="96"
+                 Height="96"
+                 Opacity="0"
+                 Visibility="Collapsed"
                  HorizontalAlignment="Center"
                  VerticalAlignment="Center">
             <Ellipse.Fill>
                 <RadialGradientBrush GradientOrigin="0.5,0.5" Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
-                    <GradientStop x:Name="AuraInnerStop" Color="#78C084FC" Offset="0.0"/>
-                    <GradientStop x:Name="AuraMidStop" Color="#3AA855F7" Offset="0.48"/>
-                    <GradientStop Color="#00A855F7" Offset="1.0"/>
+                    <GradientStop x:Name="AuraInnerStop" Color="#88A855F7" Offset="0.0"/>
+                    <GradientStop x:Name="AuraMidStop" Color="#447C3AED" Offset="0.46"/>
+                    <GradientStop Color="#007C3AED" Offset="1.0"/>
                 </RadialGradientBrush>
             </Ellipse.Fill>
         </Ellipse>
@@ -56,14 +57,16 @@
                  HorizontalAlignment="Center"
                  VerticalAlignment="Center"/>
 
-        <!-- Crisp purple halo ring around cursor hotspot -->
+        <!-- Disabled: keep only the clean purple arrow cursor -->
         <Border x:Name="PointerRing"
-                Width="28"
-                Height="28"
-                CornerRadius="14"
-                Background="#2EA855F7"
-                BorderBrush="#D8B4FE"
-                BorderThickness="1.8"
+                Width="32"
+                Height="32"
+                CornerRadius="16"
+                Background="#229333EA"
+                BorderBrush="#66C084FC"
+                BorderThickness="1.2"
+                Opacity="0"
+                Visibility="Collapsed"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"/>
     </Grid>

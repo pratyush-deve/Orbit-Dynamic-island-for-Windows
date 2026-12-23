@@ -39,6 +39,7 @@ public sealed class DesktopInteractionToolProvider : IDesktopInteractionToolProv
     public const string ToolLaunchApp = "launch_app";
     public const string ToolFocusWindow = "focus_window";
     public const string ToolMoveMouse = "move_mouse";
+    public const string ToolMovePath = "move_path";
     public const string ToolClickElement = "click_element";
     public const string ToolClickCoordinates = "click_coordinates";
     public const string ToolDoubleClick = "double_click";
@@ -73,7 +74,7 @@ public sealed class DesktopInteractionToolProvider : IDesktopInteractionToolProv
         {
             ["includeMinimized"] = new("boolean", "Include minimized windows (default true)")
         }),
-        new(ToolLaunchApp, "Safely launch an installed Windows application by name/id and wait for its window.", new Dictionary<string, DesktopAwarenessToolParam>
+        new(ToolLaunchApp, "Safely launch an installed Windows app by name/id (checks catalog AND automatically searches Windows Start Menu for an actual App — never a website). If it returns APP_NOT_FOUND, tell the user it doesn't exist without running shell searches.", new Dictionary<string, DesktopAwarenessToolParam>
         {
             ["app"] = new("string", "Application name or id (e.g. notepad, calculator, paint)", true)
         }),
@@ -87,6 +88,20 @@ public sealed class DesktopInteractionToolProvider : IDesktopInteractionToolProv
             ["x"] = new("integer", "Screen X coordinate", true),
             ["y"] = new("integer", "Screen Y coordinate", true),
             ["reason"] = new("string", "Why this move is needed")
+        }),
+        new(ToolMovePath, "Smoothly move/spin the cursor continuously along a circle, arc, box, or custom curved path WITHOUT clicking or drawing on screen. Use this instead of chaining many move_mouse calls.", new Dictionary<string, DesktopAwarenessToolParam>
+        {
+            ["points"] = new("array", "Optional array of {x, y} control points in 0..1000 coords for smooth custom curves"),
+            ["preset"] = new("string", "Optional preset path: 'circle', 'arc', 'smile', 'frown', or 'box' (uses x, y, width, height)"),
+            ["x"] = new("integer", "Preset top-left X (0..1000)"),
+            ["y"] = new("integer", "Preset top-left Y (0..1000)"),
+            ["width"] = new("integer", "Preset width (1..1000; note on 16:9 screens width < height makes a visually round circle, e.g. width=180, height=320)"),
+            ["height"] = new("integer", "Preset height (1..1000)"),
+            ["startAngle"] = new("number", "Optional arc start angle in degrees"),
+            ["endAngle"] = new("number", "Optional arc end angle in degrees"),
+            ["loops"] = new("integer", "Number of continuous repetitions (1..10, default 1)"),
+            ["smooth"] = new("boolean", "Smooth custom points with Catmull-Rom curve interpolation (default true)"),
+            ["reason"] = new("string", "Why this cursor motion is needed")
         }),
         new(ToolClickElement, "Click a UI Automation element by automationId and/or name (uses UIA Invoke/Toggle first, coordinate fallback only if valid).", new Dictionary<string, DesktopAwarenessToolParam>
         {
@@ -254,7 +269,7 @@ public sealed class DesktopInteractionToolProvider : IDesktopInteractionToolProv
     private static readonly HashSet<string> AllowedTools = new(StringComparer.Ordinal)
     {
         ToolListInstalledApps, ToolListOpenWindows, ToolLaunchApp, ToolFocusWindow,
-        ToolMoveMouse, ToolClickElement, ToolClickCoordinates, ToolDoubleClick, ToolRightClick, ToolDrag,
+        ToolMoveMouse, ToolMovePath, ToolClickElement, ToolClickCoordinates, ToolDoubleClick, ToolRightClick, ToolDrag,
         ToolTypeText, ToolKeyboardShortcut, ToolScroll, ToolInvokeElement, ToolSelectElement,
         ToolExpandElement, ToolWait, ToolLabel, ToolBox, ToolCircle, ToolLine, ToolArrow, ToolColorShape, ToolDrawPath, ToolClearOverlay,
         ToolGetExecutionStatus, ToolCancelExecution
@@ -423,7 +438,7 @@ public sealed class DesktopInteractionToolProvider : IDesktopInteractionToolProv
         sb.AppendLine("You receive automatic desktop observations (screenshot + 0..1000 normalized uiHints + activeWindow + cursor).");
         sb.AppendLine("Follow Observe -> Reason -> Act -> Verify -> Complete.");
         sb.AppendLine("VOICE STT TOLERANCE: User messages often come from offline speech-to-text (Sherpa-ONNX), which can produce phonetic homophones or near-misses (e.g., 'died'/'right' = 'write', 'friend' = 'front', 'raw'/'drop' = 'draw', 'gamera' = 'camera', ' clothes' = 'close'). Always infer the intended desktop or screen-drawing action from phonetic similarity and the current screenshot context rather than taking nonsensical STT words literally.");
-        sb.AppendLine("To open an app (e.g. Notepad, Calculator, Chrome, Camera, Settings), use launch_app directly instead of clicking the Start Menu.");
+        sb.AppendLine("To open an app (e.g. Notepad, Calculator, Chrome, Camera, Settings, Blender), ALWAYS call launch_app directly (no Start Menu clicking needed). launch_app checks installed apps AND automatically falls back to Windows Start Menu Search (strictly launching only an actual App, never a web result). If launch_app fails with APP_NOT_FOUND / doesn't exist, DO NOT call list_installed_apps or run PowerShell/terminal searches (run_command) — simply tell the user the app does not exist on this PC.");
         sb.AppendLine("To close an active app (e.g. Camera), focus_window if needed and use keyboard_shortcut [\"alt\",\"f4\"] or click its Close button.");
         sb.AppendLine("When clicking search bars, inputs, or buttons so the user sees live cursor movement and live typing, use click_coordinates (with 0..1000 centerX/centerY from uiHints or screenshot) followed by type_text and keyboard_shortcut (e.g. [\"enter\"]).");
         sb.AppendLine("To draw live shapes/cards/curves on screen (cards/labels, boxes, circles, arrows, lines, curves/smiles), use label, box, circle, arrow, line, draw_path, color_shape, and clear_overlay (0..1000 normalized coordinates, with optional color).");
@@ -438,7 +453,8 @@ public sealed class DesktopInteractionToolProvider : IDesktopInteractionToolProv
         sb.AppendLine("  2. Inspect the automatic post-action screenshot to verify the global chat search actually opened and shows the matching contact.");
         sb.AppendLine("  3. If Ctrl+F did NOT open chat search (e.g. cold start, in-chat search opened instead, or KEYBOARD_SEARCH_FALLBACK_REQUIRED was returned), fall back to the visible cursor workflow (Option A): click_coordinates on the WhatsApp search bar, type_text('<contact>'), verify on screenshot.");
         sb.AppendLine("  4. Once the contact is visible, always use click_coordinates (animated purple cursor) to select the contact, click the message compose box, type_text('<message>'), and click Send or press Enter.");
-        sb.AppendLine("All coordinate actions (move_mouse, click_coordinates, double_click, right_click, drag, label, box, circle, arrow, line, draw_path, color_shape) in batched steps use 0..1000 normalized screen space matching the screenshot and uiHints.");
+        sb.AppendLine("CURSOR-ONLY CURVED MOTION: Whenever the user asks to move, spin, wave, or orbit the cursor in a circle, arc, or smooth path WITHOUT drawing on screen (e.g. 'move the cursor in a circle 3 times'), ALWAYS use a single move_path call (e.g. preset:'circle', x:410, y:340, width:180, height:320, loops:3 — or custom points array). Do NOT batch dozens of move_mouse steps.");
+        sb.AppendLine("All coordinate actions (move_mouse, move_path, click_coordinates, double_click, right_click, drag, label, box, circle, arrow, line, draw_path, color_shape) in batched steps use 0..1000 normalized screen space matching the screenshot and uiHints.");
         sb.AppendLine("Prefer batched steps (1..50 actions) when predictable (e.g. draw complete outlines or multi-stroke drawings in fewer turns):");
         sb.AppendLine("{\"orbit_tool_call\":{\"request_id\":\"id\",\"steps\":[{\"action\":\"launch_app\",\"arguments\":{\"app\":\"chrome\"}},{\"action\":\"wait\",\"arguments\":{\"ms\":400}}]}}");
         sb.AppendLine("Single-tool form is also accepted: {\"orbit_tool_call\":{\"name\":\"<tool_name>\",\"arguments\":{...}}}");
@@ -531,6 +547,32 @@ public sealed class DesktopInteractionToolProvider : IDesktopInteractionToolProv
                     SmoothPath: !drawOutline,
                     PressMouse: pressMouse,
                     Reason: reason ?? $"Color inside {shapeKind}");
+            }
+
+            case ToolMovePath:
+            {
+                var pts = ReadPointArray(args, "points");
+                string? preset = ReadString(args, "preset") ?? ReadString(args, "shape");
+                bool smooth = ReadOptionalBool(args, "smooth") ?? true;
+                double? startAngle = ReadOptionalDouble(args, "startAngle");
+                double? endAngle = ReadOptionalDouble(args, "endAngle");
+                int loops = Math.Clamp(ReadOptionalInt(args, "loops") ?? 1, 1, 10);
+
+                if (pts != null)
+                {
+                    return new DesktopAction(actionId, DesktopActionType.MovePath,
+                        PathPoints: pts, SmoothPath: smooth, Loops: loops,
+                        Reason: reason ?? "Move cursor along smooth path");
+                }
+
+                int w = ReadOptionalInt(args, "width") ?? ReadOptionalInt(args, "w") ?? throw new ArgumentException("MovePath requires 'points' or preset 'width'.");
+                int h = ReadOptionalInt(args, "height") ?? ReadOptionalInt(args, "h") ?? w;
+                return new DesktopAction(actionId, DesktopActionType.MovePath,
+                    X: ReadRequiredInt(args, "x"), Y: ReadRequiredInt(args, "y"),
+                    Width: w, Height: h, ShapeKind: preset ?? "circle",
+                    StartAngleDeg: startAngle, EndAngleDeg: endAngle,
+                    SmoothPath: smooth, Loops: loops,
+                    Reason: reason ?? $"Move cursor along {preset ?? "circle"}");
             }
 
             case ToolDrawPath:

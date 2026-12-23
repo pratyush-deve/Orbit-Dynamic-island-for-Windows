@@ -605,7 +605,7 @@ public sealed class DesktopAppService : IDesktopAppService
             : (App: null, Score: 0.0);
 
         var chosen = best1.Score >= best2.Score ? best1 : best2;
-        if (chosen.App != null && chosen.Score >= 0.62)
+        if (chosen.App != null && chosen.Score >= 0.75)
         {
             OrbitLogger.Info(LogCategory, $"Highest-similarity actual app match: '{chosen.App.Name}' (score={chosen.Score:F2}, source={chosen.App.Source}).");
             return await LaunchAppAsync(chosen.App.Name, cancellationToken).ConfigureAwait(false);
@@ -719,7 +719,7 @@ public sealed class DesktopAppService : IDesktopAppService
                 await Task.Delay(14, ct).ConfigureAwait(false);
             }
 
-            await Task.Delay(500, ct).ConfigureAwait(false);
+            await Task.Delay(650, ct).ConfigureAwait(false);
 
             // Inspect Windows Search UIA tree on STA thread to find 1st ACTUAL APP (not a website!)
             string? invokedAppName = await InspectAndInvokeFirstSearchAppOnStaAsync(searchQuery, ct).ConfigureAwait(false);
@@ -733,7 +733,7 @@ public sealed class DesktopAppService : IDesktopAppService
             UserTakeoverMonitor.RecordAllowedTriggerActivity();
             sim.KeyDown(0x1B);
             sim.KeyUp(0x1B);
-            return new LaunchAppResult(false, searchQuery, 0, 0, string.Empty, false, $"App '{searchQuery}' not found");
+            return new LaunchAppResult(false, searchQuery, 0, 0, string.Empty, false, $"App '{searchQuery}' doesn't exist.");
         }
         finally
         {
@@ -795,6 +795,8 @@ public sealed class DesktopAppService : IDesktopAppService
                         combined.Contains(", App", StringComparison.OrdinalIgnoreCase) ||
                         combined.EndsWith(" App", StringComparison.OrdinalIgnoreCase) ||
                         combined.Contains("App,", StringComparison.OrdinalIgnoreCase) ||
+                        combined.Contains("Desktop app", StringComparison.OrdinalIgnoreCase) ||
+                        combined.Contains("Microsoft Store app", StringComparison.OrdinalIgnoreCase) ||
                         combined.Contains("System,", StringComparison.OrdinalIgnoreCase) ||
                         combined.Contains(", System", StringComparison.OrdinalIgnoreCase);
 

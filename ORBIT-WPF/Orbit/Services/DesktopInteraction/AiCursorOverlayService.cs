@@ -16,6 +16,8 @@ namespace Orbit.Services.DesktopInteraction;
 
 public interface IAiCursorOverlayService
 {
+    bool IsWorkingHighlightActive => false;
+    void SetWorkingHighlight(bool active) { }
     void ShowMove(int physicalX, int physicalY);
     void ShowClick(int physicalX, int physicalY, DesktopMouseButton button);
     void SetColoringMode(bool active, string? color = null) { }
@@ -34,12 +36,43 @@ public sealed class AiCursorOverlayService : IAiCursorOverlayService, IDisposabl
     private AiCursorOverlayWindow? _window;
     private CancellationTokenSource? _delayedHideCts;
     private readonly object _gate = new();
+    private volatile bool _workingHighlightActive;
     private bool _disposed;
+
+    public bool IsWorkingHighlightActive => _workingHighlightActive;
 
     public AiCursorOverlayService()
     {
         AppDomain.CurrentDomain.ProcessExit += (_, _) => Win32PurpleCursorManager.RestoreSystemCursors();
         AppDomain.CurrentDomain.UnhandledException += (_, _) => Win32PurpleCursorManager.RestoreSystemCursors();
+    }
+
+    public void SetWorkingHighlight(bool active)
+    {
+        if (_disposed) return;
+
+        if (active)
+        {
+            CancelPendingDelayedHide();
+            _workingHighlightActive = true;
+
+            var app = Application.Current;
+            if (app?.Dispatcher == null) return;
+
+            // Only swap the native Win32 cursor to the glowing purple arrow (no floating circle overlay).
+            Win32PurpleCursorManager.ActivatePurpleAiCursor();
+            return;
+        }
+
+        if (!_workingHighlightActive) return;
+        _workingHighlightActive = false;
+        CancelPendingDelayedHide();
+
+        var currentApp = Application.Current;
+        if (currentApp?.Dispatcher == null) return;
+
+        Win32PurpleCursorManager.RestoreSystemCursors();
+        currentApp.Dispatcher.InvokeAsync(HideOverlayWindow);
     }
 
     public void ShowMove(int physicalX, int physicalY)
@@ -49,13 +82,6 @@ public sealed class AiCursorOverlayService : IAiCursorOverlayService, IDisposabl
 
         CancelPendingDelayedHide();
         Win32PurpleCursorManager.ActivatePurpleAiCursor();
-
-        app.Dispatcher.InvokeAsync(() =>
-        {
-            if (_disposed) return;
-            _window ??= new AiCursorOverlayWindow();
-            _window.MoveToPhysicalPoint(physicalX, physicalY);
-        });
     }
 
     public void ShowClick(int physicalX, int physicalY, DesktopMouseButton button)
@@ -96,6 +122,12 @@ public sealed class AiCursorOverlayService : IAiCursorOverlayService, IDisposabl
 
     public void Hide()
     {
+        if (_workingHighlightActive)
+        {
+            // Keep the purple cursor and aura active for the entire AI working state.
+            return;
+        }
+
         var app = Application.Current;
         if (app?.Dispatcher == null)
         {
@@ -119,6 +151,7 @@ public sealed class AiCursorOverlayService : IAiCursorOverlayService, IDisposabl
             try
             {
                 await Task.Delay(180, cts.Token).ConfigureAwait(false);
+                if (_workingHighlightActive) return;
                 RestoreAndHideNow(app);
             }
             catch (OperationCanceledException)
@@ -129,39 +162,37 @@ public sealed class AiCursorOverlayService : IAiCursorOverlayService, IDisposabl
 
     public void HideImmediate()
     {
+        _workingHighlightActive = false;
         CancelPendingDelayedHide();
         Win32PurpleCursorManager.RestoreSystemCursors();
 
         var app = Application.Current;
         if (app?.Dispatcher == null) return;
 
-        app.Dispatcher.InvokeAsync(() =>
-        {
-            if (_window != null)
-            {
-                _window.SetColoringMode(false);
-                if (_window.IsVisible)
-                {
-                    _window.Hide();
-                }
-            }
-        });
+        app.Dispatcher.InvokeAsync(HideOverlayWindow);
     }
 
     private void RestoreAndHideNow(Application app)
     {
+        if (_workingHighlightActive) return;
         Win32PurpleCursorManager.RestoreSystemCursors();
         app.Dispatcher.InvokeAsync(() =>
         {
-            if (_window != null)
-            {
-                _window.SetColoringMode(false);
-                if (_window.IsVisible)
-                {
-                    _window.Hide();
-                }
-            }
+            if (_workingHighlightActive) return;
+            HideOverlayWindow();
         });
+    }
+
+    private void HideOverlayWindow()
+    {
+        if (_window != null)
+        {
+            _window.SetColoringMode(false);
+            if (_window.IsVisible)
+            {
+                _window.Hide();
+            }
+        }
     }
 
     private void CancelPendingDelayedHide()
@@ -195,9 +226,11 @@ internal static class Win32PurpleCursorManager
 
     private static readonly uint[] ManagedCursorIds =
     [
-        32512, // OCR_NORMAL (Arrow)
-        32513, // OCR_IBEAM  (Text select)
-        32649  // OCR_HAND   (Link / button hand)
+        32512, // OCR_NORMAL      (Arrow)
+        32513, // OCR_IBEAM       (Text select)
+        32514, // OCR_WAIT        (Busy spinner)
+        32649, // OCR_HAND        (Link / button hand)
+        32650  // OCR_APPSTARTING (Arrow + busy spinner)
     ];
 
     [StructLayout(LayoutKind.Sequential)]
@@ -354,9 +387,10 @@ internal static class Win32PurpleCursorManager
 
     private static Bitmap RenderGlowingPurpleArrowBitmap(out uint hotspotX, out uint hotspotY)
     {
-        // 64x64 ARGB canvas gives generous room for a soft neon purple glow around a ~33px tall enlarged pointer
+        // 64x64 ARGB canvas gives generous margin on all sides for the neon purple outer glow
+        // around a bold ~36px pointer matching the glowing purple-and-white-outline AI cursor.
         hotspotX = 14;
-        hotspotY = 12;
+        hotspotY = 11;
 
         var bmp = new Bitmap(64, 64, PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(bmp);
@@ -365,29 +399,29 @@ internal static class Win32PurpleCursorManager
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         g.Clear(DrawingColor.Transparent);
 
-        // Enlarged sleek arrow polygon (~1.55x larger than standard 20px Windows pointer)
+        // Bold classic AI cursor arrow with crisp wings and chunky tail
         DrawingPointF[] arrowPts =
         [
-            new(14f, 12f), // Tip (hotspot)
-            new(14f, 43f), // Left vertical edge bottom
-            new(21.5f, 35.5f), // Inner left notch
-            new(27f, 47.5f), // Tail left
-            new(32.5f, 45f), // Tail right
-            new(27f, 33.5f), // Inner right notch
-            new(37f, 33.5f)  // Right wing
+            new(14f, 11f),   // Tip (hotspot)
+            new(18.2f, 41.5f), // Left lower wing
+            new(26.2f, 36.2f), // Inner left notch
+            new(32.5f, 48.0f), // Tail left
+            new(39.0f, 44.5f), // Tail right
+            new(32.8f, 32.8f), // Inner right notch
+            new(42.5f, 29.8f)  // Right wing
         ];
 
         using var path = new GraphicsPath();
         path.AddPolygon(arrowPts);
 
-        // Multi-layered soft radial purple outer glow (#A855F7 / #C084FC)
+        // Multi-layered luminous neon purple outer glow (#A855F7 / #C084FC / #7C3AED)
         (float width, int alpha, int r, int gr, int b)[] glowRings =
         [
-            (18f, 18, 0xA8, 0x55, 0xF7),
-            (14f, 30, 0xA8, 0x55, 0xF7),
-            (10f, 48, 0xC0, 0x84, 0xFC),
-            (6.5f, 82, 0xC0, 0x84, 0xFC),
-            (3.8f, 130, 0xD8, 0xB4, 0xFE)
+            (20f, 22, 0x7C, 0x3A, 0xED),
+            (15.5f, 36, 0x93, 0x33, 0xEA),
+            (11.5f, 58, 0xA8, 0x55, 0xF7),
+            (8.0f, 92, 0xC0, 0x84, 0xFC),
+            (5.0f, 145, 0xD8, 0xB4, 0xFE)
         ];
 
         foreach (var (penWidth, alpha, r, gr, b) in glowRings)
@@ -399,29 +433,29 @@ internal static class Win32PurpleCursorManager
             g.DrawPath(glowPen, path);
         }
 
-        // Rich purple gradient fill (#E9D5FF tip sheen -> #A855F7 -> #6B21A8 deep purple tail)
+        // Rich vibrant neon purple fill matching reference (#B14EFF -> #8B3CF7 -> #7C3AED)
         using (var fillBrush = new LinearGradientBrush(
-                   new DrawingPointF(12f, 10f),
-                   new DrawingPointF(38f, 48f),
-                   DrawingColor.FromArgb(255, 0xD8, 0xB4, 0xFE),
-                   DrawingColor.FromArgb(255, 0x7E, 0x22, 0xCE)))
+                   new DrawingPointF(14f, 11f),
+                   new DrawingPointF(40f, 48f),
+                   DrawingColor.FromArgb(255, 0xA8, 0x55, 0xF7),
+                   DrawingColor.FromArgb(255, 0x7C, 0x3A, 0xED)))
         {
             var blend = new ColorBlend(3)
             {
                 Colors =
                 [
-                    DrawingColor.FromArgb(255, 0xE9, 0xD5, 0xFF),
                     DrawingColor.FromArgb(255, 0xA8, 0x55, 0xF7),
-                    DrawingColor.FromArgb(255, 0x6B, 0x21, 0xA8)
+                    DrawingColor.FromArgb(255, 0x93, 0x33, 0xEA),
+                    DrawingColor.FromArgb(255, 0x7E, 0x22, 0xCE)
                 ],
-                Positions = [0.0f, 0.45f, 1.0f]
+                Positions = [0.0f, 0.55f, 1.0f]
             };
             fillBrush.InterpolationColors = blend;
             g.FillPath(fillBrush, path);
         }
 
-        // Crisp luminous lavender-white border so the cursor stands out on both dark and light apps
-        using (var rimPen = new DrawingPen(DrawingColor.FromArgb(245, 0xFA, 0xF5, 0xFF), 2.1f)
+        // Crisp glowing pure-white outline so the arrow pops brightly on every background
+        using (var rimPen = new DrawingPen(DrawingColor.FromArgb(255, 0xFF, 0xFF, 0xFF), 2.6f)
                {
                    LineJoin = LineJoin.Round
                })

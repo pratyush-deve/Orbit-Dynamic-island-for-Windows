@@ -409,6 +409,7 @@ public sealed class DesktopActionExecutor : IDesktopActionExecutor
     private static string DescribeActivity(DesktopAction action) => action.Type switch
     {
         DesktopActionType.MoveMouse or DesktopActionType.MoveMouseRelative => "Moving pointer",
+        DesktopActionType.MovePath => "Moving pointer along path",
         DesktopActionType.ClickElement or DesktopActionType.ClickCoordinates or DesktopActionType.InvokeElement => "Clicking control",
         DesktopActionType.TypeText or DesktopActionType.SetElementValue => "Entering text",
         DesktopActionType.KeyboardShortcut or DesktopActionType.KeyPress => "Executing shortcut",

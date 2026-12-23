@@ -373,6 +373,138 @@ public sealed class ComputerUseOrchestrationV2Tests
         Assert.Equal("camera", AiAssistantService.ExtractSpokenAppQuery("Open up camera"), ignoreCase: true);
     }
 
+    [Fact]
+    public void AcpPermissionPopupWindow_FindSafeDenyOptionId_NeverSelectsAllowOption()
+    {
+        var withDeny = new Orbit.Services.Ai.Acp.Models.AcpPermissionRequest(
+            "1", "s1", "tc1", "run_command", default, "Run command",
+            new List<Orbit.Services.Ai.Acp.Models.AcpPermissionOption>
+            {
+                new("allow-once", "Allow once", "allow_once"),
+                new("reject-once", "Deny", "reject_once")
+            });
+        Assert.Equal("reject-once", Orbit.UI.AcpPermissionPopupWindow.FindSafeDenyOptionId(withDeny));
+
+        var allowOnly = new Orbit.Services.Ai.Acp.Models.AcpPermissionRequest(
+            "2", "s1", "tc2", "run_command", default, "Run command",
+            new List<Orbit.Services.Ai.Acp.Models.AcpPermissionOption>
+            {
+                new("allow-once", "Allow once", "allow_once")
+            });
+        Assert.Equal(string.Empty, Orbit.UI.AcpPermissionPopupWindow.FindSafeDenyOptionId(allowOnly));
+    }
+
+    [Fact]
+    public async Task LaunchApp_UsesLaunchBestActualAppAsync_AndReturnsAppNotFoundWhenMissing()
+    {
+        var appSvc = new StubBestAppService();
+        var sim = new StubGlideInputSimulator();
+        var uia = new StubUiaInteraction();
+        var svc = new DesktopInteractionService(sim, uia, appService: appSvc);
+
+        var res = await svc.ExecuteActionAsync(new DesktopAction("a1", DesktopActionType.LaunchApp, AppQuery: "nonexistentapp"));
+
+        Assert.True(appSvc.BestAppCalled);
+        Assert.False(res.Success);
+        Assert.Equal("APP_NOT_FOUND", res.ErrorCode);
+        Assert.Contains("doesn't exist", res.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void DesktopAppService_DoesNotFuzzyMatchBlenderToCalendar()
+    {
+        double score = DesktopAppService.ComputeSimilarity("blender", "calendar");
+        Assert.True(score < 0.75, $"Expected 'blender' vs 'calendar' similarity ({score:F3}) to stay below launch threshold 0.75.");
+    }
+
+    [Fact]
+    public void MainWindow_FormatVoiceReplyForMascotToast_ExtractsYesNoFirstSentenceAndStripsMarkdown()
+    {
+        string raw = "No, **Blender** is not installed on this PC. Checking the installed apps list shows it goes directly from **BleachBit** to **Calculator** and **Calendar**.";
+        string toast = Orbit.MainWindow.FormatVoiceReplyForMascotToast(raw);
+        Assert.Equal("No, Blender is not installed on this PC.", toast);
+
+        string yesRaw = "**Yes**, Chrome is already open on your desktop.";
+        Assert.Equal("Yes, Chrome is already open on your desktop.", Orbit.MainWindow.FormatVoiceReplyForMascotToast(yesRaw));
+    }
+
+    private sealed class StubBestAppService : IDesktopAppService
+    {
+        public bool BestAppCalled { get; private set; }
+        public IReadOnlyList<InstalledAppInfo> ListInstalledApps(string? query = null, int limit = 30) => Array.Empty<InstalledAppInfo>();
+        public IReadOnlyList<OpenWindowInfo> ListOpenWindows(bool includeMinimized = true, bool excludeSelfProcess = true) => Array.Empty<OpenWindowInfo>();
+        public Task<LaunchAppResult> LaunchAppAsync(string appNameOrId, CancellationToken ct = default) =>
+            Task.FromResult(new LaunchAppResult(false, appNameOrId, 0, 0, "", false, "should use LaunchBestActualAppAsync"));
+        public Task<LaunchAppResult> LaunchBestActualAppAsync(string primaryQuery, string? fallbackQuery = null, CancellationToken ct = default)
+        {
+            BestAppCalled = true;
+            return Task.FromResult(new LaunchAppResult(false, primaryQuery, 0, 0, "", false, $"App '{primaryQuery}' doesn't exist."));
+        }
+        public FocusWindowResult FocusWindow(long? windowHandle = null, string? titleOrProcessQuery = null) =>
+            new(false, 0, "", "", "none");
+    }
+
+    [Fact]
+    public void AiCursorOverlayService_KeepsWorkingHighlightThroughHide_AndClearsOnStopOrTakeover()
+    {
+        using var service = new AiCursorOverlayService();
+        Assert.False(service.IsWorkingHighlightActive);
+
+        service.SetWorkingHighlight(true);
+        Assert.True(service.IsWorkingHighlightActive);
+
+        // Normal per-batch Hide() must not drop the highlight while AI is still working.
+        service.Hide();
+        Assert.True(service.IsWorkingHighlightActive);
+
+        // Ending the AI working state restores cleanly.
+        service.SetWorkingHighlight(false);
+        Assert.False(service.IsWorkingHighlightActive);
+
+        // Emergency stop / user takeover (HideImmediate) overrides working highlight immediately.
+        service.SetWorkingHighlight(true);
+        Assert.True(service.IsWorkingHighlightActive);
+        service.HideImmediate();
+        Assert.False(service.IsWorkingHighlightActive);
+    }
+
+    [Fact]
+    public async Task MovePath_MovesCursorSmoothlyInContinuousCircleLoopsWithoutClickingOrDrawing()
+    {
+        var fastOpts = new DesktopInteractionOptions(
+            MinCursorGlideDurationMs: 20,
+            MaxCursorGlideDurationMs: 40,
+            CursorGlideFrameMs: 0,
+            ColoringFrameMs: 0);
+        var sim = new StubGlideInputSimulator();
+        var uia = new StubUiaInteraction();
+        var overlay = new StubVisualOverlay();
+        var cursorOverlay = new StubCursorOverlay();
+        var interaction = new DesktopInteractionService(sim, uia, fastOpts, cursorOverlay: cursorOverlay, visualOverlay: overlay, isPaintCanvasActive: () => true);
+        var perms = new DesktopPermissionService(uiPromptHandler: (req, _) =>
+            Task.FromResult(new DesktopPermissionDecision(req.RequestId, req.Sequence.SequenceId, true)));
+        var executor = new DesktopActionExecutor(interaction, perms, new StubTakeoverMonitor(), inputSimulator: sim, cursorOverlay: cursorOverlay);
+        var provider = new DesktopInteractionToolProvider(executor, uia);
+
+        using var circleDoc = JsonDocument.Parse("{\"preset\":\"circle\",\"x\":410,\"y\":340,\"width\":180,\"height\":320,\"loops\":3}");
+        var res = await provider.InvokeBatchAsync(new[] { ("move_path", (JsonElement?)circleDoc.RootElement.Clone()) }, "spin-circle");
+
+        Assert.True(res.Success);
+        Assert.True(sim.MoveCount >= 140); // Initial glide + 3 seamless 48-segment loops
+        Assert.Equal(0, sim.MouseDownCount); // Never clicks even when MS Paint is foreground!
+        Assert.Equal(0, sim.MouseUpCount);
+        Assert.Empty(overlay.Events); // Never draws on visual overlay!
+        Assert.Equal(0, overlay.AnimatedPathSegmentCount);
+        Assert.DoesNotContain(cursorOverlay.Events, e => e.StartsWith("coloring:", StringComparison.Ordinal));
+
+        // Verify mid-path user takeover immediately aborts with USER_TAKEOVER and calls HideImmediate()
+        sim.SimulateUserNudgeOnMoveNumber = sim.MoveCount + 12;
+        var interrupted = await provider.InvokeBatchAsync(new[] { ("move_path", (JsonElement?)circleDoc.RootElement.Clone()) }, "spin-takeover");
+        Assert.False(interrupted.Success);
+        Assert.True(AntigravityAcpBackendProvider.IsUserControlOrEmergencyHalt(interrupted));
+        Assert.True(cursorOverlay.ImmediateHideCount >= 1);
+    }
+
     private sealed class StubCatalogAppService : IDesktopAppService
     {
         public IReadOnlyList<InstalledAppInfo> ListInstalledApps(string? query = null, int limit = 30) =>

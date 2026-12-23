@@ -623,6 +623,84 @@ public sealed class MouseController
         }
     }
 
+    /// <summary>
+    /// Smoothly glides the cursor along a continuous curve, circle, arc, or polyline without
+    /// clicking, dragging, or drawing on screen overlays (no per-vertex stops or chord wobble).
+    /// </summary>
+    public async Task<DesktopActionResult> MovePathAsync(
+        string actionId,
+        IReadOnlyList<(int NormX, int NormY)> rawPoints,
+        bool smoothCurve,
+        int loops,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var bounds = _simulator.GetVirtualScreenBounds();
+        var points = smoothCurve && rawPoints.Count >= 3
+            ? BuildCatmullRomCurve(rawPoints, subdivisionsPerSegment: 6)
+            : SubdivideLinearSegments(rawPoints, maxStepNorm: 25.0);
+
+        if (points.Count < 2)
+        {
+            return new DesktopActionResult(actionId, false, "Input", "MovePath requires at least 2 points.", "INVALID_ARGS");
+        }
+
+        int totalLoops = Math.Clamp(loops, 1, 10);
+        var (startNormX, startNormY) = points[0];
+        var (startPhysX, startPhysY) = CoordinateConverter.NormalizedToPhysical(
+            startNormX, startNormY, bounds.Left, bounds.Top, bounds.Width, bounds.Height);
+
+        var moveStart = await MoveAbsoluteAsync(actionId, startPhysX, startPhysY, ct).ConfigureAwait(false);
+        if (!moveStart.Success) return moveStart;
+
+        int lastPhysX = startPhysX;
+        int lastPhysY = startPhysY;
+        int frameDelayMs = _options.CursorGlideFrameMs > 0 ? Math.Max(10, _options.CursorGlideFrameMs) : 0;
+        _consecutiveDriftCount = 0;
+
+        for (int loop = 0; loop < totalLoops; loop++)
+        {
+            // Skip duplicate seam point between consecutive loops for seamless motion.
+            for (int i = 1; i < points.Count; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (DidUserNudgePointer(lastPhysX, lastPhysY, nameof(MovePathAsync)))
+                {
+                    _cursorOverlay?.HideImmediate();
+                    return new DesktopActionResult(actionId, false, "Input", "Interrupted: User took control.", "USER_TAKEOVER");
+                }
+
+                var (curNormX, curNormY) = points[i];
+                var (physX, physY) = CoordinateConverter.NormalizedToPhysical(
+                    curNormX, curNormY, bounds.Left, bounds.Top, bounds.Width, bounds.Height);
+
+                physX = ClampToBoundsX(bounds, physX);
+                physY = ClampToBoundsY(bounds, physY);
+
+                if (_simulator.MoveCursorAbsolute(physX, physY))
+                {
+                    var (obsStepX, obsStepY) = _simulator.GetCursorPosition();
+                    _cursorOverlay?.ShowMove(obsStepX, obsStepY);
+                    lastPhysX = obsStepX;
+                    lastPhysY = obsStepY;
+                }
+
+                if (frameDelayMs > 0)
+                {
+                    await Task.Delay(frameDelayMs, ct).ConfigureAwait(false);
+                }
+            }
+        }
+
+        return new DesktopActionResult(
+            actionId,
+            true,
+            "Input",
+            totalLoops > 1
+                ? $"Moved pointer smoothly along path ({points.Count} steps x {totalLoops} loops)."
+                : $"Moved pointer smoothly along path ({points.Count} steps).");
+    }
+
     internal static IReadOnlyList<(int NormX, int NormY)> BuildPresetShapePoints(
         string preset,
         int normX,
@@ -630,7 +708,8 @@ public sealed class MouseController
         int normW,
         int normH,
         double? startAngleDeg = null,
-        double? endAngleDeg = null)
+        double? endAngleDeg = null,
+        int circleSegments = 28)
     {
         string kind = preset.Trim().ToLowerInvariant();
         if (kind is "box" or "rect" or "rectangle" or "square")
@@ -655,7 +734,7 @@ public sealed class MouseController
         bool isArc = kind is "arc" or "smile" or "curve" or "frown";
         double a0 = startAngleDeg ?? (kind == "frown" ? 200.0 : isArc ? 20.0 : 0.0);
         double a1 = endAngleDeg ?? (kind == "frown" ? 340.0 : isArc ? 160.0 : 360.0);
-        int segments = isArc ? 18 : 28;
+        int segments = isArc ? Math.Max(18, circleSegments / 2) : Math.Max(12, circleSegments);
 
         var pts = new List<(int NormX, int NormY)>(segments + 1);
         for (int i = 0; i <= segments; i++)

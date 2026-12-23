@@ -56,9 +56,9 @@ public partial class AiCursorOverlayWindow : Window
         double scaleX = source?.CompositionTarget?.TransformFromDevice.M11 ?? (96.0 / Math.Max(1.0, VisualTreeHelper.GetDpi(this).PixelsPerInchX));
         double scaleY = source?.CompositionTarget?.TransformFromDevice.M22 ?? (96.0 / Math.Max(1.0, VisualTreeHelper.GetDpi(this).PixelsPerInchY));
 
-        // Offset slightly (+6,+8 px) so the ambient glow surrounds the full body of the enlarged purple arrow cursor
-        double targetLeft = (physX + 6) * scaleX - (Width / 2.0);
-        double targetTop = (physY + 8) * scaleY - (Height / 2.0);
+        // Offset slightly (+13,+18 px) so the ambient glow surrounds the full body of the glowing purple arrow cursor
+        double targetLeft = (physX + 13) * scaleX - (Width / 2.0);
+        double targetTop = (physY + 18) * scaleY - (Height / 2.0);
 
         // Set directly without animation lag so the glow stays locked to the real cursor at 60+ FPS
         Left = targetLeft;
@@ -88,7 +88,7 @@ public partial class AiCursorOverlayWindow : Window
             ColoringBrushRing.BeginAnimation(OpacityProperty, null);
             ColoringBrushRing.Opacity = 0.0;
             BrushSpinTransform.BeginAnimation(RotateTransform.AngleProperty, null);
-            AuraInnerStop.Color = Color.FromArgb(0x78, 0xC0, 0x84, 0xFC);
+            AuraInnerStop.Color = Color.FromArgb(0x88, 0xA8, 0x55, 0xF7);
             return;
         }
 
@@ -106,16 +106,8 @@ public partial class AiCursorOverlayWindow : Window
 
     private void StartBreathingIfNeeded()
     {
-        if (_breathingStarted) return;
+        // Ambient circle aura disabled; only the glowing purple Win32 arrow cursor is shown.
         _breathingStarted = true;
-
-        var breathe = new DoubleAnimation(0.68, 1.0, TimeSpan.FromMilliseconds(750))
-        {
-            AutoReverse = true,
-            RepeatBehavior = RepeatBehavior.Forever,
-            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
-        };
-        OuterAura.BeginAnimation(OpacityProperty, breathe);
     }
 
     private static Color ResolvePaintColor(string? colorName)

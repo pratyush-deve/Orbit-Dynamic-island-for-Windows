@@ -114,6 +114,9 @@ public sealed class DesktopInteractionService : IDesktopInteractionService
                     return new DesktopActionResult(action.ActionId, false, "Input", "MoveMouseRelative requires delta X and Y.", "INVALID_ARGS");
                 return await _mouse.MoveRelativeAsync(action.ActionId, action.X.Value, action.Y.Value, cancellationToken).ConfigureAwait(false);
 
+            case DesktopActionType.MovePath:
+                return await ExecuteMovePathAsync(action, cancellationToken).ConfigureAwait(false);
+
             case DesktopActionType.ClickCoordinates:
                 if (!action.X.HasValue || !action.Y.HasValue)
                     return new DesktopActionResult(action.ActionId, false, "CoordinateFallback", "ClickCoordinates requires X and Y.", "INVALID_ARGS");
@@ -170,13 +173,17 @@ public sealed class DesktopInteractionService : IDesktopInteractionService
             case DesktopActionType.LaunchApp:
                 if (_appService == null)
                     return new DesktopActionResult(action.ActionId, false, "AppService", "Application service unavailable.", "APP_SERVICE_UNAVAILABLE");
-                var launchRes = await _appService.LaunchAppAsync(action.AppQuery ?? action.Text ?? string.Empty, cancellationToken).ConfigureAwait(false);
+                string launchQuery = action.AppQuery ?? action.Text ?? string.Empty;
+                var launchRes = await _appService.LaunchBestActualAppAsync(launchQuery, cancellationToken: cancellationToken).ConfigureAwait(false);
+                bool appMissing = !launchRes.Success &&
+                                  (launchRes.Message.Contains("doesn't exist", StringComparison.OrdinalIgnoreCase) ||
+                                   launchRes.Message.Contains("not found", StringComparison.OrdinalIgnoreCase));
                 return new DesktopActionResult(
                     action.ActionId,
                     launchRes.Success,
                     "AppService",
                     launchRes.Message,
-                    launchRes.Success ? null : "APP_LAUNCH_FAILED");
+                    launchRes.Success ? null : (appMissing ? "APP_NOT_FOUND" : "APP_LAUNCH_FAILED"));
 
             case DesktopActionType.FocusWindow:
                 if (_appService == null)
@@ -293,6 +300,33 @@ public sealed class DesktopInteractionService : IDesktopInteractionService
             onSegment: (fx, fy, tx, ty) => _visualOverlay.AddAnimatedPathSegment(pathId, fx, fy, tx, ty, action.Color, action.StrokeThickness),
             onComplete: () => _visualOverlay.CompleteAnimatedPath(pathId, withArrowHead, tailX, tailY, tipX, tipY),
             ct).ConfigureAwait(false);
+    }
+
+    private Task<DesktopActionResult> ExecuteMovePathAsync(DesktopAction action, CancellationToken ct)
+    {
+        IReadOnlyList<(int NormX, int NormY)> points;
+        bool smoothCurve = action.SmoothPath;
+
+        if (action.PathPoints != null && action.PathPoints.Count >= 2)
+        {
+            points = action.PathPoints;
+        }
+        else
+        {
+            string preset = action.ShapeKind ?? "circle";
+            points = MouseController.BuildPresetShapePoints(
+                preset,
+                action.X ?? 350,
+                action.Y ?? 300,
+                action.Width ?? 200,
+                action.Height ?? 200,
+                action.StartAngleDeg,
+                action.EndAngleDeg,
+                circleSegments: 48);
+            smoothCurve = false; // Preset trig points are already densely sampled for smooth continuous cursor motion
+        }
+
+        return _mouse.MovePathAsync(action.ActionId, points, smoothCurve, action.Loops, ct);
     }
 
     private Task<DesktopActionResult> ExecuteDrawPathAsync(DesktopAction action, CancellationToken ct)

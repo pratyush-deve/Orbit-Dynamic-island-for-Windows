@@ -341,7 +341,8 @@ public sealed class DesktopInteractionTests
         var executor = new DesktopActionExecutor(svc, approvePerm, takeover, inputSimulator: sim);
         var toolProvider = new DesktopInteractionToolProvider(executor, uia);
 
-        Assert.Equal(27, toolProvider.GetToolDefinitions().Count);
+        Assert.Equal(28, toolProvider.GetToolDefinitions().Count);
+        Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolMovePath));
         Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolDoubleClick));
         Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolRightClick));
         Assert.True(toolProvider.IsAllowedTool(DesktopInteractionToolProvider.ToolDrag));

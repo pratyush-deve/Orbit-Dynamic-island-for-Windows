@@ -168,6 +168,31 @@ public sealed class DesktopActionValidator
                 }
                 break;
 
+            case DesktopActionType.MovePath:
+                if (action.Loops < 1 || action.Loops > 10)
+                    return new DesktopValidationResult(false, "MovePath loops must be between 1 and 10.");
+                if (action.PathPoints != null && action.PathPoints.Count > 0)
+                {
+                    if (action.PathPoints.Count < 2)
+                        return new DesktopValidationResult(false, "MovePath requires at least 2 points.");
+                    if (action.PathPoints.Count > 120)
+                        return new DesktopValidationResult(false, "MovePath exceeds maximum of 120 control points.");
+                    foreach (var (px, py) in action.PathPoints)
+                    {
+                        if (px < 0 || px > 1000 || py < 0 || py > 1000)
+                            return new DesktopValidationResult(false, "MovePath points must be within 0..1000.");
+                    }
+                }
+                else
+                {
+                    if (!action.X.HasValue || !action.Y.HasValue || !action.Width.HasValue || !action.Height.HasValue)
+                        return new DesktopValidationResult(false, "MovePath requires either 'points' or preset bounds (x, y, width, height).");
+                    if (action.X.Value < 0 || action.X.Value > 1000 || action.Y.Value < 0 || action.Y.Value > 1000 ||
+                        action.Width.Value < 1 || action.Width.Value > 1000 || action.Height.Value < 1 || action.Height.Value > 1000)
+                        return new DesktopValidationResult(false, "MovePath bounds must be within 0..1000.");
+                }
+                break;
+
             case DesktopActionType.DrawPath:
                 if (action.PathPoints != null && action.PathPoints.Count > 0)
                 {

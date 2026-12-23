@@ -1924,19 +1924,21 @@
                StaysOpen="True"
                IsOpen="False"
                Focusable="False">
-            <Border Background="#EE130918"
+            <Border x:Name="MascotErrorToastBorder"
+                    Background="#EE130918"
                     BorderBrush="#BBEF4444"
                     BorderThickness="1"
                     CornerRadius="10"
-                    Padding="10,4"
-                    MaxWidth="320"
+                    Padding="12,5"
+                    MaxWidth="340"
                     HorizontalAlignment="Center"
                     IsHitTestVisible="False">
                 <TextBlock x:Name="MascotErrorToastText"
                            Foreground="#FCA5A5"
                            FontSize="11.5"
                            FontWeight="SemiBold"
-                           TextWrapping="NoWrap"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
                            TextTrimming="CharacterEllipsis"
                            HorizontalAlignment="Center"/>
             </Border>

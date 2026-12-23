@@ -118,6 +118,7 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
     private readonly Dictionary<string, AiToolActivityCard> _activeToolCards = new();
     private TaskCompletionSource<string>? _pendingPermissionTcs;
     private AiPermissionCard? _currentPermissionCard;
+    private AcpPermissionPopupWindow? _activePermissionPopup;
 
     public string CurrentBackendId
     {
@@ -1295,6 +1296,8 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
             _aiAssistantService.CancelActiveGeneration();
             StopCurrentLoadingIndicator();
             _currentPermissionCard?.MarkDenied("Cancelled by user.");
+            _activePermissionPopup?.DismissWithoutDecision();
+            _activePermissionPopup = null;
             _pendingPermissionTcs?.TrySetResult("deny");
             _pendingPermissionTcs = null;
             _currentPermissionCard = null;
@@ -1806,12 +1809,41 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
         });
     }
 
+    private bool IsMonitorChatActivelyVisible()
+    {
+        if (!IsVisible) return false;
+        var host = Window.GetWindow(this);
+        return host is { IsVisible: true, ActualHeight: > 120, WindowState: not WindowState.Minimized };
+    }
+
     private Task<string> OnPermissionRequestedAsync(AcpPermissionRequest request)
     {
         return Dispatcher.InvokeAsync(() =>
         {
+            _activePermissionPopup?.DismissWithoutDecision();
+            _activePermissionPopup = null;
+
             var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             _pendingPermissionTcs = tcs;
+
+            // When AI Monitor chat panel is collapsed/hidden (e.g. Copilot voice mode),
+            // show a visible topmost approval popup with auto-deny countdown instead of
+            // hiding the card inside MessagesContainer where it deadlocks silently.
+            if (!IsMonitorChatActivelyVisible())
+            {
+                var popup = new AcpPermissionPopupWindow(request, optionId =>
+                {
+                    if (ReferenceEquals(_pendingPermissionTcs, tcs))
+                    {
+                        _pendingPermissionTcs = null;
+                    }
+                    _activePermissionPopup = null;
+                    tcs.TrySetResult(optionId);
+                });
+                _activePermissionPopup = popup;
+                popup.Show();
+                return tcs.Task;
+            }
 
             var card = new AiPermissionCard(request, optionId =>
             {
@@ -1914,6 +1946,8 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
             StopCurrentLoadingIndicator();
 
             _currentPermissionCard?.MarkDenied("Failed or cancelled.");
+            _activePermissionPopup?.DismissWithoutDecision();
+            _activePermissionPopup = null;
             _pendingPermissionTcs?.TrySetResult("deny");
             _pendingPermissionTcs = null;
             _currentPermissionCard = null;
@@ -1964,6 +1998,8 @@ public partial class AiAgentMonitorView : UserControl, IDisposable
         if (_disposed) return;
         _disposed = true;
 
+        _activePermissionPopup?.DismissWithoutDecision();
+        _activePermissionPopup = null;
         _pendingPermissionTcs?.TrySetResult("deny");
         _pendingPermissionTcs = null;
 
